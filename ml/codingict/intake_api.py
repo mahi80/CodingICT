@@ -80,3 +80,14 @@ async def hospital_bill(request: Request) -> dict:
         return await run_in_threadpool(parse_bill, intake._decode(data)[0])
     except intake.IntakeError as e:
         raise HTTPException(422, str(e)) from e
+
+
+@router.post("/policy-calc")
+async def policy_calc(request: Request) -> dict:
+    """{"bill": <result of /intake/bill>, "policy": {...}, "room_days": 3} -> payable estimate with every step shown."""
+    from . import policy
+    try:
+        body = await request.json()
+        return await run_in_threadpool(policy.calculate, body["bill"], body["policy"], body.get("room_days"))
+    except (KeyError, TypeError, ValueError) as e:
+        raise HTTPException(422, f"Need bill and policy: {e}") from e

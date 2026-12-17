@@ -1,0 +1,50 @@
+# Backlog (from Blueprint v2 and the Optum benchmark, 17 Dec 2026)
+
+Status key: **Done** built and tested on synthetic data. **Open** not started. **Partial** some of it exists.
+Everything measured so far is synthetic. Nothing here claims real-world accuracy.
+
+## Build items
+
+| # | Item | Ref | Status |
+|---|---|---|---|
+| 1 | Blueprint scenarios T-001..T-015 each have a test | App. B | **Done** (`test_blueprint_scenarios.py`, `test_blueprint_gaps.py`) |
+| 2 | India payable estimate: room cap, proportionate deduction, sub-limits, co-pay, sum insured, every step shown | §26.2 | **Done**, `policy.py`, `POST /intake/policy-calc`, demo `data/demo/policy_1.json` |
+| 3 | Policy catalogue UI: author, version and approve policies (rules are JSON today) | §24 `:PolicyRule` | Open |
+| 4 | Documentation query (CDI) workflow: draft, send, answer, resume (UI-05) | §4, Optum Integrity One | Partial (reject sends a query; no answer loop) |
+| 5 | STP report: coverage, selective risk, false-accept by risk tier | §14, §27 | Partial (calibration and routing curves exist) |
+| 6 | Drift monitoring and conformal prediction | §9, §12 | Open |
+| 7 | Out-of-time and patient-level validation reports on real data | §14 | Open (needs real data) |
+| 8 | Neptune loader and benchmark (graph is NetworkX today) | §24 | Open (needs a decision on AWS) |
+| 9 | Tokenization vault, Presidio PHI detection, regional data planes | §23, §30 | Open |
+| 10 | Layout-aware OCR (Docling / PaddleOCR) benchmarked on Indian and US documents | §23 | Open |
+| 11 | NHCX / ABDM FHIR profiles for pre-auth, claim, discharge | §29 | Open (needs the official guide and sandbox) |
+| 12 | X12 837I, HL7 v2, SFTP intake with malware scan | §29 | Open |
+| 13 | LCD/NCD medical-necessity checks | §26.1 | Open |
+| 14 | Modifier logic checked against documentation support | §26.1 | Partial (NCCI modifier indicators only) |
+| 15 | Pre-bill claim completeness check (unbilled services, missing fields) | Optum Claims Manager | Partial (`missing` list on FHIR/X12) |
+| 16 | Model registry, signed artifacts, shadow/canary, rollback | §16 | Partial (flow versions, shadow flow) |
+| 17 | SBOM, dependency scanning, signed images | §15 | Open (versions are pinned) |
+| 18 | Backup/restore drill with RTO/RPO written down | §16 | Partial (scripts exist, no drill) |
+| 19 | Two-domain multi-tenant test in production, cross-tenant red-team set | §15.1 | Partial (T-007 passes locally) |
+| 20 | Date-of-service-aware code sets (e.g. L30.81 and L30.89 valid from 2027-04-01) | §12 | Open |
+| 21 | Better retrieval ranking, or pgvector with an embedding model | §8 | Partial (TF-IDF plus graph) |
+| 22 | Upload screen for the bill extractor and policy calculator | UI | Open (API only) |
+| 23 | Benchmark against a baseline before any "better than X" claim | Optum §8 | Open |
+| 24 | Real-time eligibility, claim status, prior auth adapters | Optum Real | Open (`ELIGIBILITY_URL` seam) |
+| 25 | Terraform and Kubernetes files applied once to a real subscription or cluster | docs/DEPLOY.md | Open (syntax checked only) |
+| 26 | JEPA, DPO, GRPO R&D track | §10, §11 | Open, gated by design |
+| 27 | Welcome page: looping demo video beside the headline | UI | Open |
+
+## Needs the owner (not code)
+
+| Item | Why |
+|---|---|
+| Confirm the Render API deploy and run the live Excludes1 check (E11.9 + E10.9) | Last deploy not confirmed live |
+| Reject test encounter `enc-5e93bb40eb` | Leftover synthetic note |
+| New OpenRouter key before 24 Dec 2026 | Current key expires |
+| First specialty, first design partners (one US BPO, one Indian TPA) | §20.1 |
+| AMA CPT licence including AI terms; SNOMED CT affiliate licence | §31 |
+| Real, de-identified, coder-adjudicated encounters | Needed for every real accuracy claim |
+| Insurer policy schedules and a decision-authority agreement | §26.2 |
+| A real `.sas7bdat`, a real `.sas` program, real Indian bills | Only synthetic files tested |
+| Cloud choice: Neptune implies AWS; Terraform is written for Azure | Item 8 |

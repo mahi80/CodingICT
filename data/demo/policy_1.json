@@ -1,0 +1,14 @@
+{
+  "_note": "SYNTHETIC DEMO POLICY - invented values, not any insurer's product",
+  "source": "Demo Policy Schedule (fictional)",
+  "version": "demo-1",
+  "sum_insured": 300000,
+  "used_sum_insured": 0,
+  "copay_pct": 10,
+  "room_rent_cap_per_day": 3500,
+  "proportionate_deduction": true,
+  "proportionate_categories": ["surgery", "consultation", "investigation"],
+  "sub_limits": {"pharmacy": 8000},
+  "non_payable": [{"match": "registration|admission kit|file charge", "clause": "Demo schedule item 4: administrative charges"}],
+  "tax_payable": true
+}
