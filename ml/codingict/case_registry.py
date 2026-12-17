@@ -8,6 +8,9 @@ claim and its US claim each kept their own id. This registry keeps, per tenant (
   (two documents, a claim and its corrected claim);
 - an append-only event log.
 
+Every row carries the tenant and every query filters on it. Locally each tenant has its own file, but with
+DATABASE_URL all tenants share one schema, so the filter is what keeps one client's cases from another's.
+
 The organisation on a case is a reference, not an identity: a hospital typed on a pre-authorisation is recorded with
 `metadata.organisation_verified = false` until it is linked to a verified organisation. Linking never grants access to anything.
 """
@@ -40,17 +43,17 @@ class CaseRegistry:
         pg = self.db.kind == "postgres"
         self.db.execute("create table if not exists canonical_cases (case_id text primary key, tenant text not null,"
                         " body text not null, created_by text not null, created_at double precision not null)")
-        self.db.execute("create table if not exists case_links (source text not null, source_id text not null,"
-                        " case_id text not null, linked_by text not null, linked_at double precision not null,"
-                        " primary key (source, source_id))")
+        self.db.execute("create table if not exists case_links (tenant text not null, source text not null,"
+                        " source_id text not null, case_id text not null, linked_by text not null,"
+                        " linked_at double precision not null, primary key (tenant, source, source_id))")
         self.db.execute(("create table if not exists case_events (id bigserial primary key," if pg else
                          "create table if not exists case_events (id integer primary key autoincrement,") +
-                        " case_id text not null, at double precision not null, actor text not null, kind text not null,"
-                        " body text)")
+                        " tenant text not null, case_id text not null, at double precision not null, actor text not null,"
+                        " kind text not null, body text)")
 
     def _event(self, case_id: str, actor: str, kind: str, **body) -> None:
-        self.db.execute("insert into case_events (case_id, at, actor, kind, body) values (?, ?, ?, ?, ?)",
-                        (case_id, time.time(), actor, kind, json.dumps(body, default=str)))
+        self.db.execute("insert into case_events (tenant, case_id, at, actor, kind, body) values (?, ?, ?, ?, ?, ?)",
+                        (self.tenant, case_id, time.time(), actor, kind, json.dumps(body, default=str)))
 
     def create(self, actor: str, *, market: str, payer: str, product: str, service_date: str | dt.date,
                setting: str, organisation: dict, patient_ref: str | None = None, metadata: dict | None = None,
@@ -59,7 +62,7 @@ class CaseRegistry:
                              payer=payer or "unknown", product=product or "unknown", service_date=service_date,
                              setting=setting, organisation=OrganisationRef(**organisation), patient_ref=patient_ref,
                              metadata=metadata or {})
-        if self.db.execute("select 1 from canonical_cases where case_id = ?", (case.case_id,)).fetchone():
+        if self.db.execute("select 1 from canonical_cases where case_id = ?", (case.case_id,)).fetchone():  # ids are global
             raise CaseRegistryError(f"case {case.case_id} already exists")
         self.db.execute("insert into canonical_cases (case_id, tenant, body, created_by, created_at) values (?, ?, ?, ?, ?)",
                         (case.case_id, self.tenant, case.model_dump_json(), actor, time.time()))
@@ -72,41 +75,43 @@ class CaseRegistry:
         sid = str(source_id or "").strip()[:120]
         if not sid:
             raise CaseRegistryError("source_id is required")
-        if not self.db.execute("select 1 from canonical_cases where case_id = ?", (case_id,)).fetchone():
+        if not self.db.execute("select 1 from canonical_cases where case_id = ? and tenant = ?",
+                               (case_id, self.tenant)).fetchone():
             raise LookupError(case_id)
         old = self.case_of(source, sid)
         if old == case_id:
             return self.get(case_id)
         if old:
             raise CaseRegistryError(f"{source} {sid} already belongs to {old}")
-        self.db.execute("insert into case_links (source, source_id, case_id, linked_by, linked_at) values (?, ?, ?, ?, ?)",
-                        (source, sid, case_id, actor, time.time()))
+        self.db.execute("insert into case_links (tenant, source, source_id, case_id, linked_by, linked_at)"
+                        " values (?, ?, ?, ?, ?, ?)", (self.tenant, source, sid, case_id, actor, time.time()))
         self._event(case_id, actor, "linked", source=source, source_id=sid)
         return self.get(case_id)
 
     def case_of(self, source: str, source_id: str | None) -> str | None:
         if not source_id:
             return None
-        r = self.db.execute("select case_id from case_links where source = ? and source_id = ?",
-                            (source, str(source_id))).fetchone()
+        r = self.db.execute("select case_id from case_links where tenant = ? and source = ? and source_id = ?",
+                            (self.tenant, source, str(source_id))).fetchone()
         return r[0] if r else None
 
     def get(self, case_id: str) -> dict:
-        r = self.db.execute("select body, created_by, created_at from canonical_cases where case_id = ?",
-                            (case_id,)).fetchone()
+        r = self.db.execute("select body, created_by, created_at from canonical_cases where case_id = ? and tenant = ?",
+                            (case_id, self.tenant)).fetchone()
         if not r:
             raise LookupError(case_id)
         out = {**json.loads(r[0]), "created_by": r[1], "created_at": r[2]}
-        links = self.db.execute("select source, source_id, linked_by, linked_at from case_links where case_id = ?"
-                                " order by linked_at", (case_id,)).fetchall()
+        links = self.db.execute("select source, source_id, linked_by, linked_at from case_links where tenant = ?"
+                                " and case_id = ? order by linked_at", (self.tenant, case_id)).fetchall()
         out["links"] = [{"source": a, "source_id": b, "linked_by": c, "linked_at": d} for a, b, c, d in links]
-        ev = self.db.execute("select at, actor, kind, body from case_events where case_id = ? order by id",
-                             (case_id,)).fetchall()
+        ev = self.db.execute("select at, actor, kind, body from case_events where tenant = ? and case_id = ? order by id",
+                             (self.tenant, case_id)).fetchall()
         out["events"] = [{"at": a, "actor": b, "kind": c, **json.loads(d or "{}")} for a, b, c, d in ev]
         return out
 
     def list(self, limit: int = 200) -> list[dict]:
-        rows = self.db.execute("select case_id from canonical_cases order by created_at desc limit ?", (int(limit),)).fetchall()
+        rows = self.db.execute("select case_id from canonical_cases where tenant = ? order by created_at desc limit ?",
+                               (self.tenant, int(limit))).fetchall()
         return [self.get(r[0]) for r in rows]
 
     def attach(self, actor: str, source: str, source_id: str, *, via: tuple[str, str | None] | None = None,
