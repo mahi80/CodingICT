@@ -99,9 +99,9 @@ def recommend(view: dict, codes: list[str], em: str | None) -> list[dict]:
     # 5. Safety checks and claim edits
     for f in r.get("validation") or []:
         if f.get("severity") == "hard":
-            add("act", "Fix before approving", f["message"], f.get("code"))
+            add("act", f["message"], "Safety check that must be cleared before approving.", f.get("code"))
         elif f.get("severity") == "soft":
-            add("check", "Check", f["message"], f.get("code"))
+            add("check", f["message"], "Safety check: worth a second look.", f.get("code"))
     for f in (r.get("edits") or {}).get("findings", []):
         add("act" if f["severity"] == "deny" else "check", f["title"], f["message"])
     # 6. E/M
