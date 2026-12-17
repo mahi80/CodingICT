@@ -1,0 +1,15 @@
+SYNTHETIC SAMPLE - Demo Health Shield (fictional insurer). Not a real product.
+Section 1. Sum Insured: Rs. 5,00,000 per policy year on floater basis.
+Section 2.1 Room Rent: Room rent, boarding and nursing expenses are payable up to 1% of the sum insured per day.
+ICU charges are payable up to 2% of the sum insured per day.
+Section 2.2 If the insured opts for a room with rent higher than the eligible limit, all associated medical expenses shall be reduced proportionately in the ratio of eligible room rent to actual room rent, except pharmacy, implants and consumables.
+Section 2.3 Pre-hospitalisation medical expenses incurred up to 30 days before admission are covered.
+Section 2.4 Post-hospitalisation medical expenses incurred up to 60 days after discharge are covered.
+Section 3.1 Cataract treatment is limited to Rs. 40,000 per eye.
+Section 3.2 Knee replacement surgery is covered up to a maximum of Rs. 1,50,000 per policy year.
+Section 4.1 Any illness contracted within the first 30 days from the date of commencement of the policy is excluded, except accidents. This waiting period does not apply on renewal.
+Section 4.2 Pre-existing diseases shall be covered after 36 months of continuous coverage.
+Section 4.3 Specified diseases and procedures such as cataract, hernia, joint replacement and kidney stones are covered after a waiting period of 24 months.
+Section 4.4 Maternity expenses are not covered under this policy.
+Section 5.1 A co-payment of 20% shall apply on every admissible claim where the insured person is aged 61 years or above.
+Section 5.2 Consumables and non-medical items listed in Annexure I are not payable.

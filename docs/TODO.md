@@ -71,8 +71,8 @@ retrieval, policies, router/training), **O** = owner decision or purchase.
 |---|---|---|---|---|---|
 | 37 | Market setting per tenant (US or IN): code set, procedure codes, rule pack, claim format, time limits; UI shows only that market's screens | Both | Process doc | First | A (tenant field, UI) + B (rule packs in `policies/`) |
 | 38 | WHO ICD-10 code set and India rule pack; PM-JAY/CGHS package-rate tables | IN | v4 §6.2 | First for IN | B |
-| 39 | IRDAI timers: 1 h pre-auth, 3 h discharge, breach alerts and on-time % | IN | Process doc | First for IN | A |
-| 40 | Waiting-period and pre-existing-disease check at pre-auth (call existing policy rules, no edits to `policies/`) | IN | Process doc | High | A |
+| 39 | IRDAI timers: 1 h pre-auth, 3 h discharge, breach alerts and on-time % | IN | Process doc | **Done** (`tpa/clocks.py`, `/tpa/timeliness`, countdown on the cashless screen); alerts by message still open | A |
+| 40 | Waiting-period and pre-existing-disease check at pre-auth (call existing policy rules, no edits to `policies/`) | IN | Process doc | **Done** (`tpa/eligibility.py`; approving over it needs a reason) | A |
 | 41 | Claim-file checklist, missing-document letters, reminders; reimbursement-claim route | IN | Process doc | High | A |
 | 42 | Encounter assembly: merge documents of one visit, split multi-patient scans, patient-ID match, duplicate warning | Both | Process doc | High | A |
 | 43 | Work assignment and ageing, specialty queues; desk approval limit and must-sign list enforced | Both | Process doc | High | A |
@@ -92,6 +92,8 @@ retrieval, policies, router/training), **O** = owner decision or purchase.
 | 57 | NHCX FHIR profiles and ABHA ID with consent artefacts | IN | v4 §6.2, item 11 | Medium | B |
 | 58 | Payment to hospital, TDS, payment advice, reconciliation; investigation and grievance tracking | IN | Process doc | Medium | A |
 | 59 | Code-set update calendar: test run and sign-off before 1 Oct (ICD-10-CM), 1 Jan (CPT), each NCCI quarter | Both | v4 §1 | High | B |
+
+| 60 | Mediclaim Check: public policy-wording explainer for Indian buyers (`advisor/`), shares the policy engine | IN | Owner idea | **Done v1** (term finding with page and sentence, red flags, six admissions, tests); Hindi, policy compare, hosting, consent and payments open | A |
 
 ### Owner decisions added by v4
 

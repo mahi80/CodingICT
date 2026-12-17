@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mediclaim Check: read your health policy before the hospital does</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Mukta:wght@400;500;600;800&display=swap" rel="stylesheet">
+<style>
+:root{--ink:#1d2a3a;--paper:#f6f7f4;--line:#d9ddd6;--muted:#5b6672;--pay:#13795b;--you:#c8452c;--mark:#f2b134;--card:#fff}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:17px/1.55 Mukta,system-ui,sans-serif}
+main{max-width:980px;margin:0 auto;padding:40px 22px 80px}
+h1{font-size:clamp(34px,5.4vw,58px);line-height:1.02;font-weight:800;letter-spacing:-.02em;margin:0 0 14px;max-width:15ch}
+h2{font-size:26px;font-weight:800;margin:46px 0 10px;letter-spacing:-.01em}
+p.lead{font-size:20px;color:var(--muted);max-width:56ch;margin:0 0 26px}
+.drop{border:2px dashed #9aa3a0;border-radius:14px;background:var(--card);padding:26px;display:grid;gap:14px}
+.drop.over{border-color:var(--ink)}
+textarea{width:100%;min-height:110px;font:15px/1.5 Mukta,sans-serif;border:1px solid var(--line);border-radius:8px;padding:10px}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+button,.btn{font:600 16px Mukta,sans-serif;border-radius:999px;border:1.5px solid var(--ink);background:var(--card);color:var(--ink);padding:8px 18px;cursor:pointer}
+button.go{background:var(--ink);color:#fff}
+button[aria-pressed=true]{background:var(--ink);color:#fff}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid var(--mark);outline-offset:2px}
+label.f{display:grid;gap:3px;font-size:14px;color:var(--muted)}
+label.f input,label.f select{font:16px Mukta,sans-serif;padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:#fff;color:var(--ink);min-width:120px}
+.small{font-size:14px;color:var(--muted)}
+.err{background:#fdeceb;border-left:4px solid var(--you);padding:10px 14px;border-radius:6px}
+.flags{list-style:none;padding:0;margin:0;display:grid;gap:2px}
+.flag{background:var(--card);padding:14px 18px;border-left:6px solid var(--line)}
+.flag:first-child{border-radius:10px 10px 0 0}.flag:last-child{border-radius:0 0 10px 10px}
+.flag.high{border-left-color:var(--you)}.flag.medium{border-left-color:var(--mark)}.flag.good{border-left-color:var(--pay)}.flag.ask{border-left-color:#6c7a89}
+.flag strong{font-size:19px;display:block}
+.flag details{margin-top:6px}
+.flag blockquote{margin:6px 0 0;padding:6px 12px;background:#fbf4e2;border-radius:6px;font-size:15px}
+.lvl{font-size:13px;font-weight:600;color:var(--muted)}
+.bar{display:flex;height:64px;border-radius:12px;overflow:hidden;margin:16px 0 6px;font-weight:800;color:#fff}
+.bar div{display:flex;align-items:center;padding:0 16px;white-space:nowrap;transition:flex-basis .45s ease}
+.bar .ins{background:var(--pay)}.bar .you{background:var(--you)}
+.figs{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.figs b{font-size:30px;display:block;line-height:1.1}
+table{width:100%;border-collapse:collapse;background:var(--card);border-radius:10px;overflow:hidden;font-size:15px}
+td,th{padding:8px 12px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+td.n,th.n{text-align:right;white-space:nowrap}
+ol.ask li{margin:4px 0}
+footer{margin-top:60px;font-size:14px;color:var(--muted);border-top:1px solid var(--line);padding-top:14px}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){.bar div{transition:none}}
+</style>
+</head>
+<body>
+<main>
+  <h1>Read your health policy before the hospital does.</h1>
+  <p class="lead">Upload the policy wording. You will see, page by page, the clauses that cut cashless claims: room rent caps, co-pay, waiting periods and treatment limits. Then see what you would pay for a real admission.</p>
+
+  <section class="drop" id="drop" aria-label="Policy wording">
+    <div class="row">
+      <label class="btn" for="pdf">Choose policy PDF</label>
+      <input id="pdf" type="file" accept="application/pdf" hidden>
+      <span class="small" id="fname">or drop the PDF here, or paste the text below</span>
+    </div>
+    <textarea id="txt" placeholder="Paste the policy wording here if the PDF is a scan"></textarea>
+    <div class="row">
+      <label class="f">Age of the oldest person covered<input id="age" inputmode="numeric" placeholder="e.g. 45"></label>
+      <button class="go" id="run">Check my policy</button>
+      <button id="sample" type="button">Try a sample policy</button>
+    </div>
+    <div id="err" class="err" role="alert" hidden></div>
+  </section>
+
+  <section id="out" hidden aria-live="polite">
+    <h2>What this policy will not pay in full</h2>
+    <p class="small" id="meta"></p>
+    <ul class="flags" id="flags"></ul>
+
+    <h2>What would you pay?</h2>
+    <p class="small">Illustrative hospital bills with round figures, not any hospital's tariff. Change the room and see how the policy reacts.</p>
+    <div class="row" id="scen" role="group" aria-label="Admission"></div>
+    <div class="row" style="margin-top:12px" id="rooms" role="group" aria-label="Room"></div>
+    <div class="row" style="margin-top:12px">
+      <label class="f">City<select id="city"><option value="metro">Metro</option><option value="tier2">Tier-2 city</option></select></label>
+      <label class="f">Months since you first bought this cover<input id="held" inputmode="numeric" value="12"></label>
+      <label class="f">Sum insured (₹)<input id="si" inputmode="numeric" placeholder="from the policy"></label>
+      <label style="display:flex;gap:8px;align-items:center;margin-top:18px;font-size:15px"><input type="checkbox" id="ped"> I had this condition before buying</label>
+    </div>
+    <div id="res"></div>
+
+    <h2>Ask the insurer in writing</h2>
+    <ol class="ask" id="ask"></ol>
+    <h2>Before a planned admission</h2>
+    <ol class="ask">
+      <li>Confirm the hospital is in your insurer's network for cashless, for this treatment.</li>
+      <li>Ask the hospital which room categories fall within your room rent limit, and choose one of those.</li>
+      <li>Send the pre-authorisation request before admission; carry your health card, photo ID and policy number.</li>
+      <li>Tell the hospital desk about every earlier illness you declared; an undeclared condition is a common reason for denial.</li>
+      <li>Keep all bills, reports and prescriptions from before and after the stay for the reimbursement part.</li>
+    </ol>
+  </section>
+  <footer id="disc">Mediclaim Check explains a policy wording you supply. It is not insurance advice and not a claim decision.</footer>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const inr = (n) => "₹" + Math.round(n).toLocaleString("en-IN");
+let TERMS = null, state = { scenario: "appendix", room: "single" };
+let file = null;
+
+$("pdf").onchange = (e) => { file = e.target.files[0] || null; $("fname").textContent = file ? file.name : ""; };
+const drop = $("drop");
+drop.ondragover = (e) => { e.preventDefault(); drop.classList.add("over"); };
+drop.ondragleave = () => drop.classList.remove("over");
+drop.ondrop = (e) => { e.preventDefault(); drop.classList.remove("over"); file = e.dataTransfer.files[0]; $("fname").textContent = file ? file.name : ""; };
+$("sample").onclick = async () => { $("txt").value = (await (await fetch("/api/sample")).json()).text; file = null; $("fname").textContent = "Sample: a fictional policy"; analyse(); };
+$("run").onclick = analyse;
+
+async function analyse() {
+  $("err").hidden = true;
+  const fd = new FormData();
+  if (file) fd.append("file", file); else fd.append("text", $("txt").value);
+  if ($("age").value) fd.append("age", $("age").value);
+  $("run").disabled = true; $("run").textContent = "Reading…";
+  try {
+    const r = await fetch("/api/analyse", { method: "POST", body: fd });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.detail || "Could not read this policy.");
+    TERMS = j.terms; show(j);
+  } catch (e) { $("err").textContent = e.message; $("err").hidden = false; }
+  finally { $("run").disabled = false; $("run").textContent = "Check my policy"; }
+}
+
+const LEVEL = { high: "Costs you money", medium: "Watch for this", ask: "Not found in the wording", info: "Good to know", good: "In your favour" };
+function show(j) {
+  $("out").hidden = false;
+  $("meta").textContent = `Read ${j.pages} page${j.pages > 1 ? "s" : ""}. Each point links to the sentence it comes from.`;
+  $("flags").innerHTML = "";
+  for (const f of j.flags) {
+    const li = document.createElement("li"); li.className = "flag " + f.level;
+    li.innerHTML = `<span class="lvl"></span><strong></strong><div></div>`;
+    li.querySelector(".lvl").textContent = LEVEL[f.level];
+    li.querySelector("strong").textContent = f.title;
+    li.querySelector("div").textContent = f.meaning;
+    if (f.quote) {
+      const d = document.createElement("details");
+      d.innerHTML = `<summary class="small"></summary><blockquote></blockquote>`;
+      d.querySelector("summary").textContent = `From page ${f.page}`;
+      d.querySelector("blockquote").textContent = f.quote;
+      li.appendChild(d);
+    }
+    $("flags").appendChild(li);
+  }
+  $("ask").innerHTML = "";
+  const asks = j.flags.filter((f) => f.ask).map((f) => f.ask);
+  asks.push("Which hospitals near me are in the cashless network, and is there a co-pay outside it?");
+  for (const a of asks) { const li = document.createElement("li"); li.textContent = a; $("ask").appendChild(li); }
+  if (j.terms.sum_insured) $("si").placeholder = inr(j.terms.sum_insured.value);
+  $("disc").textContent = j.disclaimer;
+  scenario();
+  $("out").scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+}
+
+async function loadChoices() {
+  const j = await (await fetch("/api/scenarios")).json();
+  const mk = (box, items, key) => {
+    $(box).innerHTML = "";
+    for (const [k, v] of Object.entries(items)) {
+      const b = document.createElement("button"); b.type = "button"; b.textContent = v;
+      b.setAttribute("aria-pressed", String(state[key] === k));
+      b.onclick = () => { state[key] = k; [...$(box).children].forEach((c) => c.setAttribute("aria-pressed", String(c === b))); scenario(); };
+      $(box).appendChild(b);
+    }
+  };
+  mk("scen", j.scenarios, "scenario"); mk("rooms", j.rooms, "room");
+}
+["city", "held", "si", "ped", "age"].forEach((id) => $(id).addEventListener("change", () => TERMS && scenario()));
+
+async function scenario() {
+  if (!TERMS) return;
+  const body = { terms: TERMS, scenario: state.scenario, room: state.room, city: $("city").value,
+    months_held: Number($("held").value) || 0, existing_condition: $("ped").checked,
+    sum_insured: Number(String($("si").value).replace(/[^\d.]/g, "")) || null, age: Number($("age").value) || null };
+  const r = await fetch("/api/scenario", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const j = await r.json();
+  const res = $("res");
+  if (!r.ok) { res.innerHTML = `<p class="err"></p>`; res.firstChild.textContent = j.detail; return; }
+  const ins = j.insurer_pays / j.billed;
+  res.innerHTML = `<div class="bar" role="img"><div class="ins"></div><div class="you"></div></div>
+    <div class="figs"><div><span class="small">Insurer pays</span><b style="color:var(--pay)"></b></div>
+    <div><span class="small">Bill</span><b></b></div><div style="text-align:right"><span class="small">You pay</span><b style="color:var(--you)"></b></div></div>
+    <div id="why"></div>`;
+  const [bi, by] = res.querySelectorAll(".bar div");
+  bi.style.flexBasis = (ins * 100) + "%"; by.style.flexBasis = ((1 - ins) * 100) + "%";
+  if (ins > 0.12) bi.textContent = Math.round(ins * 100) + "%";
+  if (1 - ins > 0.12) by.textContent = Math.round((1 - ins) * 100) + "%";
+  res.querySelector(".bar").setAttribute("aria-label", `Insurer pays ${inr(j.insurer_pays)}, you pay ${inr(j.you_pay)}`);
+  const b = res.querySelectorAll(".figs b");
+  b[0].textContent = inr(j.insurer_pays); b[1].textContent = inr(j.billed); b[2].textContent = inr(j.you_pay);
+  const why = res.querySelector("#why");
+  if (j.not_covered) {
+    why.innerHTML = `<p class="err"><strong>Not covered yet.</strong> </p>`;
+    why.firstChild.append(j.reasons.join(" "));
+  } else if (j.reasons.length) {
+    const t = document.createElement("table");
+    t.innerHTML = `<thead><tr><th>Where your share comes from</th><th class="n">Cut</th><th>Why</th></tr></thead><tbody></tbody>`;
+    for (const x of j.reasons) {
+      const tr = document.createElement("tr");
+      tr.innerHTML = `<td></td><td class="n"></td><td class="small"></td>`;
+      tr.children[0].textContent = x.line; tr.children[1].textContent = inr(x.cut); tr.children[2].textContent = x.why;
+      t.tBodies[0].appendChild(tr);
+    }
+    why.appendChild(t);
+  } else { why.innerHTML = `<p>Nothing is cut on this bill.</p>`; }
+}
+loadChoices();
+</script>
+</body>
+</html>
