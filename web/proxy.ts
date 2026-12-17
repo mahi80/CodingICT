@@ -2,7 +2,7 @@
 import { NextResponse } from "next/server";
 import { auth, AUTH_DISABLED } from "@/auth";
 
-const PUBLIC = ["/welcome", "/signin", "/api/auth", "/intro.mp4", "/intro.vtt", "/intro-poster.jpg"];
+const PUBLIC = ["/welcome", "/signin", "/api/auth", "/walkthrough.mp4", "/walkthrough.vtt", "/walkthrough-poster.jpg"];
 
 export default auth((req) => {
   if (AUTH_DISABLED) return NextResponse.next();
