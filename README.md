@@ -143,6 +143,10 @@ Database: with `DATABASE_URL` set, nothing else needs configuring. CodingICT cre
 
 Plans: the API uses `standard` (2 GB RAM) because PyTorch, the models and RL fine-tuning need it; private services and disks need a paid plan. The first API deploy builds a large image (CPU PyTorch) and takes several minutes.
 
+## To do and who builds it
+
+The backlog is in [docs/TODO.md](docs/TODO.md). The 17 Dec 2026 additions (items 37-59) come from the RCM blueprint v4.0 and the operating-process review: a US-or-India market setting per tenant, IRDAI 1-hour and 3-hour timers, encounter assembly, clearinghouse and 835 denial handling, date-of-service code sets and calibrated auto-coding. Each item names its owner: this bot for intake, outbox, end-to-end and the TPA screens; the other bot for validation, the graph store, retrieval, policies and the router.
+
 ## Repository
 
 ```

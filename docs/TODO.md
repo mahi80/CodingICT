@@ -59,3 +59,55 @@ Everything measured so far is synthetic. Nothing here claims real-world accuracy
 | Insurer policy schedules and a decision-authority agreement | §26.2 |
 | A real `.sas7bdat`, a real `.sas` program, real Indian bills | Only synthetic files tested |
 | Cloud choice: Neptune implies AWS; Terraform is written for Azure | Item 8 |
+
+## Blueprint v4.0 and operating-process gaps (17 Dec 2026)
+
+Source: *Autonomous Medical Coding & RCM Platform Blueprint v4.0* (RCM-ARCH-2026-V4) and the operating-process doc
+(US and India flows, 21 patient cases). The blueprint's STP, handling-time and ROI figures are its targets, not our results.
+Owner column: **A** = this bot (ingest, outbox, e2e, tpa, web run/showcase), **B** = other bot (validate, graphstore,
+retrieval, policies, router/training), **O** = owner decision or purchase.
+
+| # | Item | Market | Ref | Priority | Owner |
+|---|---|---|---|---|---|
+| 37 | Market setting per tenant (US or IN): code set, procedure codes, rule pack, claim format, time limits; UI shows only that market's screens | Both | Process doc | First | A (tenant field, UI) + B (rule packs in `policies/`) |
+| 38 | WHO ICD-10 code set and India rule pack; PM-JAY/CGHS package-rate tables | IN | v4 §6.2 | First for IN | B |
+| 39 | IRDAI timers: 1 h pre-auth, 3 h discharge, breach alerts and on-time % | IN | Process doc | First for IN | A |
+| 40 | Waiting-period and pre-existing-disease check at pre-auth (call existing policy rules, no edits to `policies/`) | IN | Process doc | High | A |
+| 41 | Claim-file checklist, missing-document letters, reminders; reimbursement-claim route | IN | Process doc | High | A |
+| 42 | Encounter assembly: merge documents of one visit, split multi-patient scans, patient-ID match, duplicate warning | Both | Process doc | High | A |
+| 43 | Work assignment and ageing, specialty queues; desk approval limit and must-sign list enforced | Both | Process doc | High | A |
+| 44 | Lanes named green/yellow/red in UI; charge cap on auto-coding; 2-5% of auto-coded claims to QA weekly with agreement score | Both | v4 §4 | High | A (UI, sampling) + B (router cap) |
+| 45 | Calibrated gate: precision per code family from QA audits; LLM second opinion must agree before auto | Both | v4 §4 | High | B |
+| 46 | Extraction schema: status confirmed/negated/hypothetical/family history, POA flag, char span, page box | US | v4 §3.2 | High | B (`validate/` evidence check) |
+| 47 | Date-of-service code sets: valid_from/valid_to on codes, NCCI and Excludes1 edges; load FY2026; combination codes (E11.22) | US | v4 §3.1, item 20 | High | B (`graphstore/`) |
+| 48 | Time-based E/M levels; borderline MDM level goes to yellow lane | US | v4 §3.4 | Medium | B |
+| 49 | Clearinghouse sandbox adapter: send 837P, read 999/277CA; claim status for claims silent over 30 days | US | v4 §5 | First for US | A (outbox) |
+| 50 | 835 reader, CARC/RARC grouping (contractual / coding / medical necessity), denial queue, corrected claim (freq. 7), appeal packet from evidence spans | US | v4 §5 | High | A |
+| 51 | Denials and QA results labelled by a person, then fed to learning | Both | Process doc | Medium | B |
+| 52 | Audit bundle per sent claim: chart hash, model version, code-set snapshot, rule trace, coder, signed | Both | v4 §6.1 | High | A |
+| 53 | EHR write-back adapter (FHIR first) behind the outbox | US | v4 Tier 3 | Medium | A |
+| 54 | Layout OCR tables and word-level boxes; Hindi and handwriting via vision engine | Both | v4 Tier 1 | Medium | A |
+| 55 | Notifications (coder, team lead, hospital, patient); downtime fallback route | Both | Process doc | Medium | A |
+| 56 | KPIs on Measure: clean-claim rate, DNFB days, coder handling time, external audit accuracy | Both | v4 §8 | Medium | A (once 835 exists) |
+| 57 | NHCX FHIR profiles and ABHA ID with consent artefacts | IN | v4 §6.2, item 11 | Medium | B |
+| 58 | Payment to hospital, TDS, payment advice, reconciliation; investigation and grievance tracking | IN | Process doc | Medium | A |
+| 59 | Code-set update calendar: test run and sign-off before 1 Oct (ICD-10-CM), 1 Jan (CPT), each NCCI quarter | Both | v4 §1 | High | B |
+
+### Owner decisions added by v4
+
+| Item | Why |
+|---|---|
+| Licensed DRG grouper (3M/Solventum, Optum or TruCode) | Inpatient DRG must not be hand-built |
+| Clearinghouse account with a sandbox (for example Stedi, Waystar, Availity) | Needed for items 49-50 |
+| US-only deployment region and BAA with the LLM provider for US clients | Data residency, v4 §6.1 |
+| Offshore access policy (locked-down remote desktop, watermark, no copy/print) agreed with the client | v4 §6.1 |
+| Which market the first client is in | Decides whether 39-41 or 49-50 come first |
+
+### Suggested next batch for the other bot (B)
+
+1. Item 47: date-keyed code sets and edges in `graphstore/`, FY2026 loaded, combination codes.
+2. Item 46: the extraction schema with assertion status and POA, checked in `validate/evidence_check.py`.
+3. Item 45 + router part of 44: per-family calibration and the charge cap.
+4. Item 38: WHO ICD-10 code set and India rule pack in `policies/`, keyed by tenant market from item 37.
+
+This bot (A) takes 37 (tenant field and UI), 39, 40, 42, then 49-50.
