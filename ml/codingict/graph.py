@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import re
 import threading
 import time
@@ -20,8 +21,9 @@ from typing import Any
 from langgraph.types import Command
 
 from .codes import EM_LEVELS
-from .db import DB
+from .db import DB, DEFAULT_TENANT
 from .flow import Ctx, FlowError, compile_flow, default_flows, validate_flow
+from . import logsafe
 from .pipeline import CodingPipeline, specialty_of
 
 _SLUG = re.compile(r"[^a-z0-9-]+")
@@ -29,6 +31,7 @@ _ICD_FORMAT = re.compile(r"^[A-Z][0-9][0-9A-Z](\.[0-9A-Z]{1,4})?$")
 _QUEUE_FORMAT = re.compile(r"^[a-z0-9][a-z0-9_-]{0,39}$")
 _REVIEW_ACTIONS = {"approve", "edit", "reject", "escalate"}
 UNSET = object()  # "field not sent" sentinel, distinct from an explicit null (which clears the E/M)
+logger = logging.getLogger("codingict.notes")
 
 
 def slug(s: str) -> str:
@@ -37,8 +40,9 @@ def slug(s: str) -> str:
 
 class Workspace:
     def __init__(self, root: Path, default_model: str = "synthetic-v1", db_url: str | None = None,
-                 db_schema: str | None = None):
+                 db_schema: str | None = None, tenant: str | None = None):
         self.root = Path(root)
+        self.tenant = tenant or DEFAULT_TENANT
         self.models_dir = self.root / "models"
         self.flows_dir = self.root / "flows"
         self.feedback_path = self.root / "feedback.jsonl"
@@ -49,17 +53,20 @@ class Workspace:
         self._pipes: dict[str, CodingPipeline] = {}
         self._graphs: dict[str, tuple[float, Any]] = {}
         # SQLite file by default; PostgreSQL when DATABASE_URL is set (see db.py).
-        self.conn = DB(self.root / "workflow.sqlite", db_url, db_schema)
+        self.conn = DB(self.root / "workflow.sqlite", db_url, db_schema, tenant=self.tenant)
         self._review_locks = [threading.Lock() for _ in range(64)]  # one reviewer at a time per encounter
         self.conn.execute("""CREATE TABLE IF NOT EXISTS encounters (
-            id TEXT PRIMARY KEY, created DOUBLE PRECISION, flow_id TEXT, specialty TEXT, status TEXT,
-            decision TEXT, router_score DOUBLE PRECISION, n_codes INTEGER, queue TEXT, preview TEXT)""")
+            id TEXT NOT NULL, created DOUBLE PRECISION, flow_id TEXT, specialty TEXT, status TEXT,
+            decision TEXT, router_score DOUBLE PRECISION, n_codes INTEGER, queue TEXT, preview TEXT,
+            tenant_id TEXT NOT NULL DEFAULT 'default', PRIMARY KEY (tenant_id, id))""")
         # Append-only decision log (blueprint EventEnvelope): what happened, who did it, under which versions.
         self.conn.execute("""CREATE TABLE IF NOT EXISTS events (
             event_id TEXT PRIMARY KEY, encounter_id TEXT, event_type TEXT, occurred_at DOUBLE PRECISION,
-            producer TEXT, actor TEXT, payload TEXT, versions TEXT)""")
+            producer TEXT, actor TEXT, payload TEXT, versions TEXT, tenant_id TEXT NOT NULL DEFAULT 'default')""")
         self.conn.execute("CREATE INDEX IF NOT EXISTS events_enc ON events(encounter_id, occurred_at)")
+        self._ensure_tenant_columns()
         self.conn.commit()
+        self.conn.enable_rls(["encounters", "events"])
         self.saver = self.conn.checkpointer()
         # Seed each built-in flow once (new ones appear after an upgrade; ones a user deleted stay deleted).
         seeded_path = self.flows_dir / ".seeded"
@@ -70,6 +77,20 @@ class Workspace:
                 self.save_flow(f)
             seeded.add(f["id"])
         seeded_path.write_text(json.dumps(sorted(seeded)))
+
+    def _ensure_tenant_columns(self) -> None:
+        """Older tables predate tenant_id; migrate them in place and add the lookup index."""
+        if self.conn.kind == "sqlite":
+            cols = {r[1] for r in self.conn.execute("PRAGMA table_info(encounters)").fetchall()}
+            if "tenant_id" not in cols:
+                self.conn.execute("ALTER TABLE encounters ADD COLUMN tenant_id TEXT NOT NULL DEFAULT 'default'")
+            cols = {r[1] for r in self.conn.execute("PRAGMA table_info(events)").fetchall()}
+            if "tenant_id" not in cols:
+                self.conn.execute("ALTER TABLE events ADD COLUMN tenant_id TEXT NOT NULL DEFAULT 'default'")
+        else:
+            self.conn.execute("ALTER TABLE encounters ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT 'default'")
+            self.conn.execute("ALTER TABLE events ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT 'default'")
+        self.conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS encounters_tenant_id_id ON encounters(tenant_id, id)")
 
     # ------------------------------------------------------------------ models
     def models(self) -> list[dict]:
@@ -181,12 +202,13 @@ class Workspace:
         return self.graph(fid).get_graph().draw_mermaid()
 
     # ------------------------------------------------------------------ encounters
-    @staticmethod
-    def _cfg(eid: str) -> dict:
-        return {"configurable": {"thread_id": eid}}
+    def _cfg(self, eid: str) -> dict:
+        thread = eid if self.tenant == DEFAULT_TENANT else f"{self.tenant}:{eid}"
+        return {"configurable": {"thread_id": thread}}
 
     def _flow_of(self, eid: str) -> str | None:
-        row = self.conn.execute("SELECT flow_id FROM encounters WHERE id=?", (eid,)).fetchone()
+        row = self.conn.execute("SELECT flow_id FROM encounters WHERE id=? AND tenant_id=?",
+                                (eid, self.tenant)).fetchone()
         return row[0] if row else None
 
     def view(self, eid: str) -> dict | None:
@@ -210,13 +232,15 @@ class Workspace:
         view = self.view_raw(eid, fid)
         r = view.get("result") or {}
         self.conn.execute(
-            "INSERT INTO encounters VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT (id) DO UPDATE SET "
+            "INSERT INTO encounters (id, created, flow_id, specialty, status, decision, router_score, "
+            "n_codes, queue, preview, tenant_id) VALUES (?,?,?,?,?,?,?,?,?,?,?) "
+            "ON CONFLICT (tenant_id, id) DO UPDATE SET "
             "created=excluded.created, flow_id=excluded.flow_id, specialty=excluded.specialty, "
             "status=excluded.status, decision=excluded.decision, router_score=excluded.router_score, "
             "n_codes=excluded.n_codes, queue=excluded.queue, preview=excluded.preview",
             (eid, created, fid, specialty_of(view.get("text") or ""), view["status"], r.get("decision"),
              r.get("router_score"), len((view.get("claim") or {}).get("icd10") or r.get("codes") or []),
-             (view.get("pending") or {}).get("queue"), (view.get("text") or "")[:180]))
+             (view.get("pending") or {}).get("queue"), (view.get("text") or "")[:180], self.tenant))
         self.conn.commit()
         return self.view(eid)
 
@@ -230,14 +254,17 @@ class Workspace:
     # ------------------------------------------------------------------ audit
     def _event(self, eid: str, event_type: str, payload: dict, actor: str | None = None,
                versions: dict | None = None) -> None:
-        self.conn.execute("INSERT INTO events VALUES (?,?,?,?,?,?,?,?)",
-                          (f"evt-{uuid.uuid4().hex}", eid, event_type, time.time(), "codingict-api", actor,
-                           json.dumps(payload, default=str), json.dumps(versions or {}, default=str)))
+        self.conn.execute(
+            "INSERT INTO events (event_id, encounter_id, event_type, occurred_at, producer, actor, payload, "
+            "versions, tenant_id) VALUES (?,?,?,?,?,?,?,?,?)",
+            (f"evt-{uuid.uuid4().hex}", eid, event_type, time.time(), "codingict-api", actor,
+             json.dumps(payload, default=str), json.dumps(versions or {}, default=str), self.tenant))
         self.conn.commit()
 
     def audit(self, eid: str) -> list[dict]:
         rows = self.conn.execute("SELECT event_id, event_type, occurred_at, producer, actor, payload, versions "
-                                 "FROM events WHERE encounter_id=? ORDER BY occurred_at", (eid,)).fetchall()
+                                 "FROM events WHERE encounter_id=? AND tenant_id=? ORDER BY occurred_at",
+                                 (eid, self.tenant)).fetchall()
         return [{"event_id": r[0], "event_type": r[1], "occurred_at": r[2], "producer": r[3], "actor": r[4],
                  "payload": json.loads(r[5]), "versions": json.loads(r[6])} for r in rows]
 
@@ -269,9 +296,13 @@ class Workspace:
         dos = date_of_service or time.strftime("%Y-%m-%d")
         self._event(eid, "EncounterReceived", {"flow_id": flow_id, "chars": len(text), "payer": payer or "none",
                                                "date_of_service": dos}, actor)
-        g.invoke({"encounter_id": eid, "flow_id": flow_id, "text": text, "payer": payer or "none",
-                  "date_of_service": dos, "trace": [], "ports": {}, "outputs": {}}, self._cfg(eid))
-        out = self._index(eid, flow_id, created)
+        started = time.perf_counter()
+        with logsafe.protect(text):
+            g.invoke({"encounter_id": eid, "flow_id": flow_id, "text": text, "payer": payer or "none",
+                      "date_of_service": dos, "trace": [], "ports": {}, "outputs": {}}, self._cfg(eid))
+            out = self._index(eid, flow_id, created)
+            logger.info("encounter %s processed flow=%s chars=%d status=%s latency_ms=%.1f",
+                        eid, flow_id, len(text), out["status"], (time.perf_counter() - started) * 1000)
         self._log_outcome(eid, out, actor)
         return out
 
@@ -332,7 +363,8 @@ class Workspace:
         proposed_em = (before.get("em") or {}).get("code")
         final_em = payload.get("em", proposed_em) if action == "edit" else None
         self.graph(fid).invoke(Command(resume=payload), self._cfg(eid))
-        created = self.conn.execute("SELECT created FROM encounters WHERE id=?", (eid,)).fetchone()[0]
+        created = self.conn.execute("SELECT created FROM encounters WHERE id=? AND tenant_id=?",
+                                    (eid, self.tenant)).fetchone()[0]
         out = self._index(eid, fid, created)
         self._event(eid, "HumanReviewCompleted" if action != "escalate" else "HumanReviewEscalated",
                     {"action": action, "reason": reason, "note": note, "to_queue": payload.get("to_queue"),
@@ -345,7 +377,7 @@ class Workspace:
         return out
 
     def encounters(self, status: str | None = None, queue: str | None = None, limit: int = 200) -> list[dict]:
-        q, args = "SELECT * FROM encounters WHERE 1=1", []
+        q, args = "SELECT * FROM encounters WHERE tenant_id=?", [self.tenant]
         if status:
             q += " AND status=?"
             args.append(status)
@@ -380,7 +412,8 @@ class Workspace:
                 "removed": sorted(m for _, m in key(then) - key(now))}
 
     def stats(self) -> dict:
-        rows = self.conn.execute("SELECT status, COUNT(*) FROM encounters GROUP BY status").fetchall()
+        rows = self.conn.execute("SELECT status, COUNT(*) FROM encounters WHERE tenant_id=? GROUP BY status",
+                                 (self.tenant,)).fetchall()
         return {k: int(v) for k, v in rows}
 
 

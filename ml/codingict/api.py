@@ -98,7 +98,7 @@ def _shared_ws() -> Workspace:
 
 @lru_cache(maxsize=64)
 def _tenant_ws(tenant: str) -> Workspace:
-    return Workspace(tenancy.root_for(ARTIFACTS, tenant), DEFAULT_MODEL)
+    return Workspace(tenancy.root_for(ARTIFACTS, tenant), DEFAULT_MODEL, tenant=tenant)
 
 
 def ws() -> Workspace:

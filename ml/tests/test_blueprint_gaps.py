@@ -36,7 +36,25 @@ def test_T007_cross_tenant_access_is_denied(pipe, tmp_path, monkeypatch):  # noq
         r = c.get(f"/encounters/{eid}/audit", headers=b)
         assert r.status_code in (403, 404) or not r.json()      # beta sees none of alpha's audit trail
         assert [i["encounter_id"] for i in c.get("/encounters", headers=b).json()["items"]] == []
+        assert c.get("/encounters", headers=b).json()["stats"] == {}
         assert c.get("/encounters").status_code == 401           # no tenant header at all
+        # Every other read/action on alpha's encounter is denied for beta, including review and claims.
+        for path in (f"/encounters/{eid}/graph", f"/encounters/{eid}/claim/fhir",
+                     f"/encounters/{eid}/claim/x12", f"/encounters/{eid}/edits/replay"):
+            assert c.get(path, headers=b).status_code == 404, path
+        assert c.post(f"/encounters/{eid}/review", json={"action": "approve"}, headers=b).status_code in (403, 404)
+        # Flows live in per-tenant object storage, and the tenant workspace cache is keyed by tenant.
+        flow = {"name": "Alpha private flow", "description": "", "settings": {},
+                "nodes": [{"id": "note", "type": "input.note", "position": {"x": 0, "y": 0}, "config": {}}],
+                "edges": []}
+        fid = c.post("/flows", json=flow, headers=a).json()["flow"]["id"]
+        assert c.get(f"/flows/{fid}", headers=a).status_code == 200
+        assert c.get(f"/flows/{fid}", headers=b).status_code == 404
+        assert fid not in {f["id"] for f in c.get("/flows", headers=b).json()}
+        assert (tmp_path / "tenants" / "alpha-com" / "flows" / f"{fid}.json").exists()
+        assert not (tmp_path / "tenants" / "beta-com" / "flows" / f"{fid}.json").exists()
+        assert api._tenant_ws("alpha-com") is not api._tenant_ws("beta-com")
+        assert api._tenant_ws("alpha-com") is api._tenant_ws("alpha-com")
     finally:
         api.ws.cache_clear()
 

@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Any
 
 _SCHEMA_OK = re.compile(r"^[a-z_][a-z0-9_]{0,62}$")
+DEFAULT_TENANT = "default"
 
 
 def database_url() -> str | None:
@@ -51,8 +52,10 @@ class _Rows:
 class DB:
     """execute(sql, params) -> rows with fetchone/fetchall; commit() is a no-op on Postgres (autocommit)."""
 
-    def __init__(self, sqlite_path: Path, url: str | None = None, schema: str | None = None):
+    def __init__(self, sqlite_path: Path, url: str | None = None, schema: str | None = None,
+                 tenant: str | None = None):
         self.url = url if url is not None else database_url()
+        self.tenant = tenant
         self._lock = threading.RLock()
         if self.url:
             self.kind = "postgres"
@@ -71,6 +74,12 @@ class DB:
         conn.execute("PRAGMA journal_mode=WAL")  # this connection and the checkpointer's don't block each other's reads
         return conn
 
+    def current_tenant(self) -> str:
+        if self.tenant is not None:
+            return self.tenant
+        from . import tenant as tenancy
+        return tenancy.current.get() or DEFAULT_TENANT
+
     def execute(self, sql: str, params: Any = ()) -> _Rows:
         if self.kind == "sqlite":
             with self._lock:  # one statement at a time on this connection, committed before the lock is released
@@ -78,8 +87,18 @@ class DB:
                 self.conn.commit()
                 return _Rows(rows)
         with self.pool.connection() as conn:
+            # Session-scoped, but set on every checkout before the statement so a pooled connection never
+            # carries another request's tenant. RLS compares rows with current_setting('app.tenant').
+            conn.execute("SELECT set_config('app.tenant', %s, false)", (self.current_tenant(),))
             cur = conn.execute(sql.replace("?", "%s"), tuple(params))
             return _Rows(cur.fetchall() if cur.description else [])
+
+    def enable_rls(self, tables: list[str]) -> None:
+        """Tenant row-level security on Postgres: rows are visible only when tenant_id matches
+        current_setting('app.tenant'). A connection that never sets it sees no rows."""
+        if self.kind != "postgres":
+            return
+        apply_rls(self.pool, self.schema, tables)
 
     def commit(self) -> None:
         if self.kind == "sqlite":
@@ -98,6 +117,29 @@ class DB:
         saver = PostgresSaver(postgres_pool(self.url, self.schema, dict_rows=True))
         saver.setup()
         return saver
+
+
+def apply_rls(pool, schema: str, tables: list[str]) -> list[str]:
+    """Enable and force RLS, and install the tenant policy, on each table. Returns the SQL emitted."""
+    if not _SCHEMA_OK.match(schema):
+        raise ValueError(f"invalid schema identifier: {schema!r}")
+    statements = []
+    for table in tables:
+        if not _SCHEMA_OK.match(table):
+            raise ValueError(f"invalid table identifier: {table!r}")
+        qualified = f'"{schema}"."{table}"'
+        statements += [
+            f"ALTER TABLE {qualified} ENABLE ROW LEVEL SECURITY",
+            f"ALTER TABLE {qualified} FORCE ROW LEVEL SECURITY",
+            f"DROP POLICY IF EXISTS tenant_isolation ON {qualified}",
+            f"CREATE POLICY tenant_isolation ON {qualified} FOR ALL "
+            f"USING (tenant_id = current_setting('app.tenant', true)) "
+            f"WITH CHECK (tenant_id = current_setting('app.tenant', true))",
+        ]
+    with pool.connection() as conn:
+        for sql in statements:
+            conn.execute(sql)
+    return statements
 
 
 _POOLS: dict[tuple, Any] = {}
