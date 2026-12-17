@@ -72,13 +72,18 @@ def parse_bill(text: str) -> dict:
         findings.append(f"Lines add up to {line_total:,.2f}" + (f" plus tax {gst:,.2f}" if gst else "") + f", but the bill total is {total:,.2f}.")
     if not items:
         findings.append("No itemised charges were found.")
+    from .bill_checks import check as _line_checks
+    partial = {"items": items, "admission_date": _date(text, "date of admission", "admission date", "doa", "admitted"),
+               "discharge_date": _date(text, "date of discharge", "discharge date", "dod", "discharged")}
+    line_checks = _line_checks(partial)
+    findings += [c["message"] for c in line_checks]
     return {"patient": _label(text, "patient name", "name of patient", "patient"), "uhid": _label(text, "uhid", "mrn", "ip no", "ip number"),
             "policy_no": _label(text, "policy no", "policy number", "policy"), "tpa_or_insurer": tpa,
             "admission_date": _date(text, "date of admission", "admission date", "doa", "admitted"),
             "discharge_date": _date(text, "date of discharge", "discharge date", "dod", "discharged"),
             "items": items, "category_totals": sums, "line_total": line_total, "tax": gst, "bill_total": total,
             "icd10_codes": sorted(set(_ICD.findall(text))), "clinical_text": "\n".join(clinical)[:6000],
-            "checks": {"ok": not findings, "findings": findings}}
+            "checks": {"ok": not findings, "findings": findings, "line_checks": line_checks}}
 
 
 def check_eligibility(policy_no: str, payer: str) -> dict:

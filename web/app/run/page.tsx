@@ -30,8 +30,8 @@ CGST/SGST 5% 2,220.00
 Grand Total 46,620.00`;
 
 const LABEL: Record<string, string> = { coding: "Coding", eligibility: "Eligibility", bill: "Bill", estimate: "Policy estimate", billing: "Send to billing" };
-const TONE: Record<string, string> = { done: "#1f7a4d", queued: "#1f7a4d", needs_coder: "#a86200", blocked: "#b42318", skipped: "#6b7280", not_configured: "#6b7280" };
-const STATUS: Record<string, string> = { done: "Done", queued: "Queued", blocked: "Blocked", needs_coder: "Waiting for a coder", skipped: "Skipped", not_configured: "Not connected" };
+const TONE: Record<string, string> = { check: "#a86200", done: "#1f7a4d", queued: "#1f7a4d", needs_coder: "#a86200", blocked: "#b42318", skipped: "#6b7280", not_configured: "#6b7280" };
+const STATUS: Record<string, string> = { check: "Read, check the findings", done: "Done", queued: "Queued", blocked: "Blocked", needs_coder: "Waiting for a coder", skipped: "Skipped", not_configured: "Not connected" };
 const money = (n: number) => n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
@@ -168,6 +168,7 @@ export default function RunPage() {
               </tr>))}
             </tbody>
           </table>
+          {run.steps.flatMap((s) => s.warnings ?? []).map((w, k) => <div key={k} className="err" role="status">{w}</div>)}
           {run.stage === "needs_coder" && (
             <div className="row">
               <a className="primary" href="/queue">Open the review queue</a>

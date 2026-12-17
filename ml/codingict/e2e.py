@@ -58,7 +58,7 @@ def _finish(ws, eid: str, ctx: dict, steps: list[dict]) -> dict:
     est = None
     if ctx.get("bill_text"):
         parsed = _bill.parse_bill(ctx["bill_text"])
-        steps.append(_step("bill", "done", f"{len(parsed.get('items', []))} line(s) read", warnings=parsed.get("warnings", [])))
+        steps.append(_step("bill", "done" if parsed["checks"]["ok"] else "check", f"{len(parsed.get('items', []))} line(s) read", warnings=parsed["checks"]["findings"]))
         policy = ctx.get("policy")
         if policy and parsed.get("items"):
             est = _policy.calculate(parsed, policy, ctx.get("room_days"))
