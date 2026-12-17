@@ -37,7 +37,10 @@ def _image(text: str, fmt="PNG", size=(1400, 360)) -> bytes:
     from PIL import Image, ImageDraw, ImageFont
     im = Image.new("RGB", size, "white")
     d = ImageDraw.Draw(im)
-    f = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 30)
+    try:
+        f = ImageFont.truetype("DejaVuSans.ttf", 30)      # found on Linux; Windows and macOS fall back below
+    except OSError:
+        f = ImageFont.load_default(size=30)
     y = 20
     for line in text.split("\n"):
         d.text((30, y), line, fill="black", font=f)
