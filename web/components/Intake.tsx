@@ -27,6 +27,12 @@ function Lamp({ s }: { s: "green" | "amber" | "red" }) {
   );
 }
 
+type SasProgram = {
+  formats: Record<string, Record<string, string>>; format_entries: number; icd10_codes: string[];
+  libraries: { name: string; path: string }[]; datasets_read: string[]; datasets_written: string[];
+  logic_rules: number; macros: string[]; not_converted: string[];
+};
+
 async function upload<T>(path: string, file: File): Promise<T> {
   const res = await fetch(`/api${path}`, { method: "POST", body: file, headers: { "Content-Type": "application/octet-stream" }, cache: "no-store" });
   if (!res.ok) {
@@ -46,6 +52,7 @@ export default function Intake({ onText, flowId, payer, dos }: {
   const [name, setName] = useState("");
   const [doc, setDoc] = useState<DocResult | null>(null);
   const [csv, setCsv] = useState<CsvResult | null>(null);
+  const [sas, setSas] = useState<SasProgram | null>(null);
   const [col, setCol] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [out, setOut] = useState<Outcome[]>([]);
@@ -54,10 +61,15 @@ export default function Intake({ onText, flowId, payer, dos }: {
 
   async function pick(f: File | undefined, column?: string) {
     if (!f) return;
-    setBusy(true); setErr(null); setDoc(null); setCsv(null); setOut([]); setName(f.name); setFile(f);
+    setBusy(true); setErr(null); setDoc(null); setCsv(null); setSas(null); setOut([]); setName(f.name); setFile(f);
     try {
-      if (/\.csv$/i.test(f.name)) {
-        const r = await upload<CsvResult>(`/intake/csv${column ? `?note_column=${encodeURIComponent(column)}` : ""}`, f);
+      const sasData = /\.(sas7bdat|xpt)$/i.test(f.name);
+      if (/\.sas$/i.test(f.name)) {
+        setSas(await upload<SasProgram>("/intake/sas-program", f));
+      } else if (sasData || /\.csv$/i.test(f.name)) {
+        const q = new URLSearchParams(sasData ? { filename: f.name } : {});
+        if (column) q.set("note_column", column);
+        const r = await upload<CsvResult>(`/intake/${sasData ? "sas" : "csv"}${q.size ? `?${q}` : ""}`, f);
         setCsv(r); setCol(r.note_column);
       } else {
         const r = await upload<DocResult>(`/intake/document?filename=${encodeURIComponent(f.name)}`, f);
@@ -93,10 +105,10 @@ export default function Intake({ onText, flowId, payer, dos }: {
       >
         <div>
           <strong>Upload a document</strong>
-          <div className="small muted">PDF, scan (PNG, JPG, TIFF), Word, text, or a CSV with one note per row. Up to 12 MB and 30 pages.</div>
+          <div className="small muted">PDF, scan (PNG, JPG, TIFF), Word, text, a CSV with one note per row, or SAS data (.sas7bdat, .xpt) and programs (.sas). Up to 12 MB and 30 pages.</div>
         </div>
         <button type="button" onClick={() => input.current?.click()} disabled={busy}>{busy ? "Reading…" : "Choose file"}</button>
-        <input ref={input} type="file" hidden accept=".pdf,.docx,.txt,.csv,.png,.jpg,.jpeg,.tif,.tiff"
+        <input ref={input} type="file" hidden accept=".pdf,.docx,.txt,.csv,.png,.jpg,.jpeg,.tif,.tiff,.sas7bdat,.xpt,.sas"
           onChange={(e) => { void pick(e.target.files?.[0]); e.target.value = ""; }} />
       </div>
       {err && <div className="err" style={{ marginTop: 8 }}>{err}</div>}
@@ -124,6 +136,17 @@ export default function Intake({ onText, flowId, payer, dos }: {
         </div>
       )}
 
+      {sas && (
+        <div className="verdict" style={{ borderColor: sas.not_converted.length ? COLOR.amber : COLOR.green }}>
+          <strong>SAS program read</strong> <span className="muted small">{name}</span>
+          <div className="small" style={{ marginTop: 6 }}>
+            {sas.format_entries} lookup entries in {Object.keys(sas.formats).length} format(s), {sas.icd10_codes.length} ICD-10 code(s) mentioned
+            {sas.datasets_read.length ? `, reads ${sas.datasets_read.slice(0, 4).join(", ")}` : ""}.
+          </div>
+          {sas.icd10_codes.length > 0 && <div className="row" style={{ marginTop: 6 }}>{sas.icd10_codes.slice(0, 24).map((c) => <span key={c} className="badge">{c}</span>)}</div>}
+          {sas.not_converted.map((m, i) => <div key={i} className="small muted" style={{ marginTop: 4 }}>{m}</div>)}
+        </div>
+      )}
       {csv && (
         <div style={{ marginTop: 10 }}>
           <div className="row" style={{ gap: 10, marginBottom: 8 }}>

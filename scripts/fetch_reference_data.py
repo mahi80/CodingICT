@@ -66,6 +66,29 @@ def cmd_icd10cm(a: argparse.Namespace) -> None:
     print(f"Done. ICD-10-CM {year} is in {out} and may be committed (public domain).")
 
 
+def cmd_tabular(a: argparse.Namespace) -> None:
+    """The ICD-10-CM tabular XML (Excludes1, Code first and Use additional code notes). Public domain."""
+    year = str(a.year)
+    if a.file:
+        blob = Path(a.file).read_bytes()
+    else:
+        if not a.url:
+            sys.exit(f"CMS changes its file names each year. Open {CMS_PAGE}, find 'Code Tables, Tabular and Index', and pass the zip with --url or --file.")
+        print(f"Downloading {a.url}")
+        blob = get(a.url)
+    out = ROOT / "icd10cm" / year
+    out.mkdir(parents=True, exist_ok=True)
+    try:
+        z = zipfile.ZipFile(io.BytesIO(blob))
+    except zipfile.BadZipFile:
+        sys.exit("That is not a zip file.")
+    names = [n for n in z.namelist() if "tabular" in n.lower() and n.lower().endswith(".xml") and "addenda" not in n.lower()]
+    if not names:
+        sys.exit("No tabular XML found in the zip. Expected icd10cm_tabular_<year>.xml.")
+    (out / Path(names[0]).name).write_bytes(z.read(names[0]))
+    print(f"Saved {out / Path(names[0]).name}. The graph loads its Excludes1 notes from it on the next start.")
+
+
 def cmd_rxnorm(a: argparse.Namespace) -> None:
     """Ingredient and clinical-drug names from NLM's RxNav (no key needed)."""
     out = ROOT / "rxnorm"
@@ -119,6 +142,11 @@ def main() -> None:
     i.add_argument("--url")
     i.add_argument("--file", help="a zip you already downloaded")
     i.set_defaults(fn=cmd_icd10cm)
+    t = s.add_parser("tabular")
+    t.add_argument("--year", default="2027")
+    t.add_argument("--url")
+    t.add_argument("--file")
+    t.set_defaults(fn=cmd_tabular)
     s.add_parser("rxnorm").set_defaults(fn=cmd_rxnorm)
     n = s.add_parser("snomed")
     n.add_argument("--rf2", required=True, help="folder you unzipped from your licensed SNOMED CT release")
