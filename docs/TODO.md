@@ -34,6 +34,9 @@ Everything measured so far is synthetic. Nothing here claims real-world accuracy
 | 25 | Terraform and Kubernetes files applied once to a real subscription or cluster | docs/DEPLOY.md | Open (syntax checked only) |
 | 26 | JEPA, DPO, GRPO R&D track | §10, §11 | Open, gated by design |
 | 27 | Welcome page: looping demo video beside the headline | UI | Done (by the other bot: 75 s walkthrough filmed from the live app, loops, optional browser voice, shown in the film section under the ticker, not beside the headline) |
+| 28 | End-to-end call: note (+ bill) to claim and policy estimate, stops at a coder only when unsure (`POST /e2e/run`, `GET /e2e/{eid}`, `GET /policies`) | Product | Done (API + tests); no UI yet; eligibility still "not_configured"; policies are synthetic |
+| 29 | AutoML zoo: Random Forest, Extra Trees, CatBoost beside logreg + transformer (`automl_zoo.py`) | ML | Experiment only. Random Forest measured: adds nothing (alone 0.18 dev claim match; blend weight 0). CatBoost and Extra Trees not yet measured. Not wired into training |
+| 30 | Self-training loop: consensus pseudo-labels, hard-case mining, small-model fine-tune, frozen scorer outside the loop | ML | Open. Fine-tuning a small LLM needs a rented GPU |
 
 ## Needs the owner (not code)
 
