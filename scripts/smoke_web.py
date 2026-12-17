@@ -63,7 +63,7 @@ def smoke_landing(page: Page, base: str, out: Path) -> None:
     page.wait_for_url("**/welcome**", timeout=30_000)
     page.get_by_role("heading", name="Medical coding you can see inside.").wait_for(timeout=30_000)
 
-    video = page.locator("section[aria-label='Walkthrough video'] video")
+    video = page.locator("video").first
     video.wait_for(state="visible", timeout=30_000)
     for _ in range(3):
         state = video.evaluate(
@@ -76,7 +76,7 @@ def smoke_landing(page: Page, base: str, out: Path) -> None:
     check(state["d"] > 1, f"video has no playable duration: {state}")
     page.wait_for_function(
         """() => {
-            const v = document.querySelector("section[aria-label='Walkthrough video'] video");
+            const v = document.querySelector("video");
             return !!v && !v.paused && v.currentTime > 0.1;
         }""",
         timeout=30_000,
