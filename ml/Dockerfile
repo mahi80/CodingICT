@@ -13,6 +13,7 @@ RUN pip install --no-cache-dir ./ml
 COPY artifacts/models ./seed/models
 # Public-domain ICD-10-CM order file (about 14 MB) for the /reference endpoints.
 COPY data/reference/icd10cm ./data/reference/icd10cm
+COPY ml/refresh_seed.py ./refresh_seed.py
 COPY ml/entrypoint.sh ./entrypoint.sh
 ENV CODINGICT_ARTIFACTS=/app/artifacts
 WORKDIR /app/ml
