@@ -197,3 +197,90 @@ def test_reimbursement_within_waiting_period_needs_a_reason_to_pay(c):
     with pytest.raises(ClaimError):
         c.settle(k["id"], DESK, k["proposed_settlement"], "")
     assert c.settle(k["id"], DESK, 0, "excluded: pre-existing disease waiting period, schedule 5.3")["settled_amount"] == 0
+
+
+def _settled(c):
+    k = _new(c)
+    k = c.approve(k["id"], DESK, 30000)
+    k = c.discharge(k["id"], DOCTOR, BILL)
+    for d in k["documents"]["missing"]:
+        k = c.add_document(k["id"], DOCTOR, d, f"{d}.pdf")
+    return c.settle(k["id"], DESK, k["proposed_settlement"])
+
+
+def test_approval_limit_assignment_and_ageing(c):
+    k = _new(c, 150000)
+    with pytest.raises(ClaimError):
+        c.approve(k["id"], DESK, 120000, limit=100000)                    # above the desk limit
+    k = c.assign(k["id"], "lead@tpa.example", "Lead@TPA.example")
+    assert k["assigned_to"] == "lead@tpa.example"
+    base = c.now()
+    c.now = lambda: base + 5 * 3600
+    row = c.list()[0]
+    assert row["assigned_to"] == "lead@tpa.example" and row["waiting_hours"] >= 5
+    assert c.approve(k["id"], "lead@tpa.example", 120000, limit=None)["state"] == "approved"
+
+
+def test_payment_tds_advice_and_reconciliation(c):
+    k = _settled(c)
+    with pytest.raises(ClaimError):
+        c.pay(k["id"], DESK, "UTR123456789", "2026-12-18", 10)          # settler cannot also pay
+    with pytest.raises(ClaimError):
+        c.pay(k["id"], "finance@tpa.example", "x", "2026-12-18", 10)     # bad UTR
+    p = c.pay(k["id"], "finance@tpa.example", "UTR123456789", "2026-12-18", 10)
+    assert p["state"] == "paid" and p["payment"]["tds"] == round(k["settled_amount"] * 0.10, 2)
+    assert abs(p["payment"]["net"] + p["payment"]["tds"] - k["settled_amount"]) < 0.01
+    assert "UTR123456789" in p["advice"] and "TDS at 10%" in p["advice"]
+    r = c.reconcile([{"date": "2026-12-19", "amount": str(p["payment"]["net"]), "ref": "XYZ999999999"},
+                     {"date": "2026-12-19", "amount": "77.00", "ref": "NOPE00000000"}], "finance@tpa.example")
+    assert r["matched"] and r["matched"][0]["how"] == "amount and date"
+    assert len(r["statement_rows_unmatched"]) == 1 and r["payments_not_in_statement"] == []
+    assert c.get(k["id"])["payment"]["reconciled"]
+
+
+def test_reconcile_by_utr_and_amount_mismatch(c):
+    k = _settled(c)
+    p = c.pay(k["id"], "finance@tpa.example", "UTR555555555", "2026-12-18", 0)
+    bad = c.reconcile([{"date": "2026-12-25", "amount": "1.00", "ref": "UTR555555555"}], "f@x")
+    assert bad["matched"] == [] and "amount differs" in bad["statement_rows_unmatched"][0]["why"]
+    assert bad["payments_not_in_statement"][0]["claim"] == k["id"]
+    ok = c.reconcile([{"date": "2026-12-25", "amount": str(p["payment"]["net"]), "ref": "UTR555555555"}], "f@x")
+    assert ok["matched"][0]["how"] == "UTR"
+
+
+def test_api_reconcile_csv_and_settings(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from fastapi.testclient import TestClient
+
+    from codingict import api
+    monkeypatch.setattr(api, "ws", lambda *a, **k: SimpleNamespace(root=tmp_path))
+    monkeypatch.setenv("CODINGICT_TDS_PCT", "2")
+    cl = TestClient(api.app)
+    s = cl.get("/tpa/settings").json()
+    assert s["tds_pct"] == 2.0 and s["limits"]["coder"] == 100000.0
+    csv_text = "Txn Date,Narration,Debit Amount\n19/12/2026,NEFT/UTR777777777/DEMO HOSPITAL,1000.00\n"
+    r = cl.post("/tpa/reconcile", json={"csv": csv_text}).json()
+    assert r["statement_rows_unmatched"][0]["ref"] == "UTR777777777" and r["statement_rows_unmatched"][0]["date"] == "2026-12-19"
+    assert cl.post("/tpa/reconcile", json={"csv": "a,b\n1,2"}).status_code == 422
+
+
+def test_email_alerts_sent_once_to_assignee_or_desk(c, tmp_path):
+    from codingict.tpa.alerts import Sent, collect, run
+    k = _new(c)
+    c.assign(k["id"], DESK, "mo@tpa.example")
+    k2 = _new(c)
+    base = c.now()
+    c.now = lambda: base + 50 * 60                                        # 50 of 60 minutes used
+    a = collect(c)
+    assert {x["claim"] for x in a} == {k["id"], k2["id"]} and all("Due soon" in x["subject"] for x in a)
+    sent = Sent(tmp_path / "alerts.sqlite")
+    assert run(c, sent, settings=None)["configured"] is False
+    box = []
+    cfg = {"from": "alerts@tpa.example", "desk": ["desk@tpa.example"]}
+    r = run(c, sent, mailer=lambda m, s: box.append(m), settings=cfg)
+    assert r["sent"] == 2 and {m["To"] for m in box} == {"mo@tpa.example", "desk@tpa.example"}
+    assert run(c, sent, mailer=lambda m, s: box.append(m), settings=cfg)["sent"] == 0     # never repeated
+    c.now = lambda: base + 70 * 60                                        # now overdue: a new, urgent alert
+    r = run(c, sent, mailer=lambda m, s: box.append(m), settings=cfg)
+    assert r["sent"] == 2 and box[-1]["X-Priority"] == "1" and "Missed" in box[-1]["Subject"]

@@ -60,6 +60,11 @@ def process(data: bytes, filename: str, store_root: Path | None = None, engine=N
         reasons.append("no malware scanner configured")
     if rec.get("checks", {}).get("lines_without_source"):
         reasons.append(f"{rec['checks']['lines_without_source']} bill line(s) could not be traced to the page")
+    if q.get("likely_handwritten"):
+        reasons.append("looks handwritten: most lines read below 65% confidence; a person must confirm the text "
+                       "(the vision reader, engine 'both', reads handwriting better than Tesseract)")
+    if (q.get("script") or {}).get("language") in ("hi", "mixed"):
+        reasons.append("contains Hindi text: confirm the reading before coding")
     if lay["engine"].startswith("llm-vision") and cross is None:
         reasons.append("read by a vision model only, not cross-checked; use engine 'both' to compare with Tesseract")
     if cross and cross["agreement"] < min_agreement:

@@ -6,6 +6,9 @@ import { useCallback, useEffect, useState } from "react";
 
 type Ev = { at: number; kind: string; actor: string | null; [k: string]: unknown };
 type Claim = {
+  assigned_to?: string | null; waiting_hours?: number; net_paid?: number | null;
+  payment?: { utr: string; paid_on: string; gross: number; tds_pct: number; tds: number; net: number; payee: string; reconciled: boolean; reconciled_by?: string };
+  advice?: string;
   id: string; state: string; route?: "cashless" | "reimbursement"; patient: string; hospital: string; policy_id: string; diagnosis?: string; estimate: number;
   approved_total: number; sum_insured_left?: number; proposed_settlement?: number; settled_amount?: number; patient_share?: number;
   notes?: string[]; discharge_notes?: string[]; policy_estimate?: { payable: number; billed: number };
@@ -38,11 +41,11 @@ function ClockTag({ c, now }: { c?: Clock | null; now: number }) {
 const money = (n?: number | null) => (n ?? 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const STATE: Record<string, [string, string]> = {
   requested: ["Pre-auth requested", "#a86200"], approved: ["Approved", "#1f7a4d"], enhancement_requested: ["Enhancement requested", "#a86200"],
-  discharged: ["Final bill in, to settle", "#3b5bdb"], query: ["Query to hospital", "#a86200"], settled: ["Settled", "#1f7a4d"], denied: ["Denied", "#b42318"],
+  discharged: ["Final bill in, to settle", "#3b5bdb"], query: ["Query to hospital", "#a86200"], settled: ["Settled, to pay", "#3b5bdb"], paid: ["Paid", "#1f7a4d"], denied: ["Denied", "#b42318"],
 };
 const EVENT: Record<string, string> = {
   PreauthRequested: "Pre-auth requested", PreauthApproved: "Pre-auth approved", EnhancementRequested: "Enhancement requested",
-  EnhancementApproved: "Enhancement approved", FinalBillSubmitted: "Final bill submitted", DocumentReceived: "Document received", DocumentsRequested: "Missing documents requested", ReimbursementSubmitted: "Reimbursement claim submitted", Settled: "Settled", QueryRaised: "Query raised", Denied: "Denied",
+  EnhancementApproved: "Enhancement approved", FinalBillSubmitted: "Final bill submitted", DocumentReceived: "Document received", DocumentsRequested: "Missing documents requested", Assigned: "Assigned", Unassigned: "Unassigned", Paid: "Paid", Reconciled: "Matched in bank statement", ReimbursementSubmitted: "Reimbursement claim submitted", Settled: "Settled", QueryRaised: "Query raised", Denied: "Denied",
 };
 const DEMO_BILL = `SYNTHETIC DEMO DATA - not a real patient
 Demo Hospital (fictional)
@@ -82,6 +85,13 @@ export default function TpaPage() {
   const [rbill, setRbill] = useState("");
   const [admission, setAdmission] = useState(() => new Date().toISOString().slice(0, 10));
   const [times, setTimes] = useState<Timeliness | null>(null);
+  const [desk, setDesk] = useState<{ limits: Record<string, number | null>; tds_pct: number; your_role: string | null; your_limit: number | null; note: string } | null>(null);
+  const [alerts, setAlerts] = useState<{ configured: boolean; alerts: { key: string; subject: string; urgent: boolean }[] } | null>(null);
+  const [alertNote, setAlertNote] = useState<string | null>(null);
+  const [pay, setPay] = useState({ utr: "", paid_on: new Date().toISOString().slice(0, 10), tds: "" });
+  const [assignTo, setAssignTo] = useState("");
+  const [stmt, setStmt] = useState("");
+  const [recon, setRecon] = useState<{ matched: { claim: string; payee: string; amount: number; how: string }[]; statement_rows_unmatched: Record<string, string>[]; payments_not_in_statement: { claim: string; payee: string; amount: number; utr: string }[] } | null>(null);
   const [reminders, setReminders] = useState<{ id: string; patient: string; missing: string[] }[]>([]);
   const [now, setNow] = useState(() => Date.now() / 1000);
   useEffect(() => { const t = setInterval(() => setNow(Date.now() / 1000), 30_000); return () => clearInterval(t); }, []);
@@ -89,6 +99,8 @@ export default function TpaPage() {
   const load = useCallback(async () => {
     setList(await call<Claim[]>("/tpa/claims").catch(() => []));
     setTimes(await call<Timeliness>("/tpa/timeliness").catch(() => null));
+    setDesk(await call<typeof desk>("/tpa/settings").catch(() => null));
+    setAlerts(await call<typeof alerts>("/tpa/alerts").catch(() => null));
     setReminders(await call<{ id: string; patient: string; missing: string[] }[]>("/tpa/reminders").catch(() => []));
   }, []);
   useEffect(() => {
@@ -120,6 +132,38 @@ export default function TpaPage() {
           <div className="muted small" style={{ maxWidth: 360 }}>Limits: 1 hour to decide a cashless request or enhancement, 3 hours for final authorisation at discharge (IRDAI, May 2024). A query to the hospital does not stop the clock.</div>
         </div>
       )}
+      <div className="grid g2" style={{ alignItems: "start" }}>
+        <section className="card grid" style={{ gap: 6 }}>
+          <div className="row" style={{ justifyContent: "space-between" }}>
+            <h2 style={{ margin: 0 }}>Email alerts</h2>
+            <button disabled={busy || !alerts?.alerts.length} onClick={async () => {
+              const r = await call<{ configured: boolean; sent: number; new: number; note?: string }>("/tpa/alerts/send", {}).catch((e) => ({ configured: false, sent: 0, new: 0, note: (e as Error).message }));
+              setAlertNote(r.configured ? `Sent ${r.sent} new alert${r.sent === 1 ? "" : "s"}.` : r.note ?? "Email is not configured."); load();
+            }}>Send alerts now</button>
+          </div>
+          <p className="muted small" style={{ margin: 0 }}>{alerts?.configured ? "Email is set up. Each alert goes once, to the person the claim is with, or to the desk list." : "Email is not set up yet (SMTP settings on the server). Alerts are listed here meanwhile."} Your approval limit: {desk ? (desk.your_limit == null ? "no limit" : money(desk.your_limit)) : "-"}.</p>
+          {alertNote && <div className="small" role="status">{alertNote}</div>}
+          <ul className="small" style={{ margin: 0, paddingLeft: 18 }}>
+            {(alerts?.alerts ?? []).map((x) => <li key={x.key} style={{ color: x.urgent ? "#b42318" : undefined }}>{x.subject}</li>)}
+            {!alerts?.alerts.length && <li className="muted">Nothing due.</li>}
+          </ul>
+        </section>
+        <section className="card grid" style={{ gap: 6 }}>
+          <h2 style={{ margin: 0 }}>Bank reconciliation</h2>
+          <textarea rows={3} value={stmt} onChange={(e) => setStmt(e.target.value)} placeholder={"Paste the bank statement as CSV: date, narration or UTR, amount"} aria-label="Bank statement CSV" />
+          <div className="row"><button disabled={busy || stmt.trim().length < 5} onClick={async () => {
+            setBusy(true); setErr(null);
+            try { setRecon(await call("/tpa/reconcile", { csv: stmt })); await load(); } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
+          }}>Match payments</button></div>
+          {recon && (
+            <div className="small">
+              <div><strong>{recon.matched.length}</strong> matched{recon.matched.length ? `: ${recon.matched.map((m) => `${m.payee} ${money(m.amount)} (by ${m.how})`).join("; ")}` : ""}</div>
+              <div style={{ color: recon.statement_rows_unmatched.length ? "#a86200" : undefined }}><strong>{recon.statement_rows_unmatched.length}</strong> statement line(s) with no payment{recon.statement_rows_unmatched.map((r, i) => <div key={i} className="muted">{r.date} {r.amount} {r.ref}{r.why ? `: ${r.why}` : ""}</div>)}</div>
+              <div style={{ color: recon.payments_not_in_statement.length ? "#a86200" : undefined }}><strong>{recon.payments_not_in_statement.length}</strong> payment(s) not in this statement{recon.payments_not_in_statement.length ? `: ${recon.payments_not_in_statement.map((p) => `${p.payee} ${money(p.amount)} UTR ${p.utr}`).join("; ")}` : ""}</div>
+            </div>
+          )}
+        </section>
+      </div>
       {err && <div className="err" role="alert">{err}</div>}
       <div className="grid g2" style={{ alignItems: "start" }}>
         <section className="card grid">
@@ -159,15 +203,16 @@ export default function TpaPage() {
           )}
           <h2 style={{ margin: "8px 0 0" }}>Claims</h2>
           <table className="t">
-            <thead><tr><th>Claim</th><th>Patient</th><th>State</th><th>Time limit</th><th style={{ textAlign: "right" }}>Approved</th></tr></thead>
+            <thead><tr><th>Claim</th><th>Patient</th><th>State</th><th>Time limit</th><th>With</th><th style={{ textAlign: "right" }}>Approved</th></tr></thead>
             <tbody>{list.map((c) => (
               <tr key={c.id} className={`click ${sel?.id === c.id ? "sel" : ""}`} onClick={() => open(c.id)}>
                 <td className="mono small">{c.id}{c.route === "reimbursement" && <div className="muted">reimbursement</div>}</td><td>{c.patient}</td>
                 <td style={{ color: STATE[c.state]?.[1] }}>{STATE[c.state]?.[0] ?? c.state}</td>
                 <td className="small"><ClockTag c={c.clock} now={now} />{c.waiting_period_blocking && <div style={{ color: "#b42318" }}>waiting period not served</div>}</td>
+                <td className="small">{c.assigned_to ?? <span className="muted">unassigned</span>}{c.waiting_hours != null && !["paid", "denied"].includes(c.state) && <div className="muted">waiting {c.waiting_hours < 24 ? `${c.waiting_hours} h` : `${Math.floor(c.waiting_hours / 24)} d`}</div>}</td>
                 <td style={{ textAlign: "right" }}>{money(c.approved_total)}</td>
               </tr>))}
-              {!list.length && <tr><td colSpan={5} className="muted">No claims yet. Request a pre-authorisation to start.</td></tr>}
+              {!list.length && <tr><td colSpan={6} className="muted">No claims yet. Request a pre-authorisation to start.</td></tr>}
             </tbody>
           </table>
         </section>
@@ -236,6 +281,33 @@ export default function TpaPage() {
                 </div>
               </div>
             )}
+            {!["paid", "denied"].includes(sel.state) && (
+              <div className="row small" style={{ gap: 8 }}>
+                <span className="muted">With: <strong>{sel.assigned_to ?? "nobody"}</strong></span>
+                <button className="ghost" style={{ padding: "1px 8px" }} disabled={busy} onClick={() => go("assign", { to: "me" })}>Take it</button>
+                <input placeholder="or assign to (email)" value={assignTo} onChange={(e) => setAssignTo(e.target.value)} style={{ maxWidth: 200 }} />
+                <button className="ghost" style={{ padding: "1px 8px" }} disabled={busy || !assignTo.includes("@")} onClick={() => go("assign", { to: assignTo })}>Assign</button>
+              </div>
+            )}
+            {sel.state === "settled" && (
+              <div className="grid">
+                <h3 style={{ margin: "4px 0 0" }}>Payment to {sel.route === "reimbursement" ? "the patient" : "the hospital"}</h3>
+                <div className="row">
+                  <input placeholder="Bank reference (UTR)" value={pay.utr} onChange={(e) => setPay({ ...pay, utr: e.target.value })} />
+                  <input type="date" value={pay.paid_on} onChange={(e) => setPay({ ...pay, paid_on: e.target.value })} />
+                  <input inputMode="decimal" style={{ maxWidth: 110 }} placeholder={`TDS ${desk?.tds_pct ?? 10}%`} value={pay.tds} onChange={(e) => setPay({ ...pay, tds: e.target.value })} aria-label="TDS percent" />
+                  <button className="primary" disabled={busy || pay.utr.length < 6} onClick={() => go("pay", { utr: pay.utr, paid_on: pay.paid_on, tds_pct: pay.tds === "" ? null : Number(pay.tds) })}>Record payment</button>
+                </div>
+                <p className="muted small" style={{ margin: 0 }}>The person who settled the claim cannot release its payment. TDS rate is your finance team's setting.</p>
+              </div>
+            )}
+            {sel.payment && (
+              <div className="small">
+                Paid {money(sel.payment.net)} to {sel.payment.payee} on {sel.payment.paid_on} (UTR {sel.payment.utr}; TDS {money(sel.payment.tds)}).{" "}
+                <span style={{ color: sel.payment.reconciled ? "#1f7a4d" : "#a86200", fontWeight: 600 }}>{sel.payment.reconciled ? `Matched in the bank statement (by ${sel.payment.reconciled_by})` : "Not yet matched in a bank statement"}</span>
+              </div>
+            )}
+            {sel.advice && <pre className="small" style={{ whiteSpace: "pre-wrap", background: "#f6f7f4", padding: 10, borderRadius: 6, margin: 0 }}>{sel.advice}</pre>}
             {sel.state === "discharged" && (
               <div className="grid">
                 <div className="row">
@@ -273,7 +345,7 @@ export default function TpaPage() {
               <tbody>{(sel.events ?? []).map((e, k) => (
                 <tr key={k}><td style={{ whiteSpace: "nowrap" }}>{new Date(e.at * 1000).toLocaleString()}</td><td>{EVENT[e.kind] ?? e.kind}</td>
                   <td className="muted">{e.actor}</td>
-                  <td className="muted">{["approved_total", "estimate", "amount", "proposed_settlement"].filter((k2) => typeof e[k2] === "number").map((k2) => money(e[k2] as number)).join(" · ")}{e.note ? ` · ${e.note}` : ""}{e.reason ? ` · ${e.reason}` : ""}{e.question ? ` · ${e.question}` : ""}{typeof e.name === "string" ? ` · ${e.name}` : ""}</td></tr>))}
+                  <td className="muted">{["approved_total", "estimate", "amount", "proposed_settlement"].filter((k2) => typeof e[k2] === "number").map((k2) => money(e[k2] as number)).join(" · ")}{e.note ? ` · ${e.note}` : ""}{e.reason ? ` · ${e.reason}` : ""}{e.question ? ` · ${e.question}` : ""}{typeof e.name === "string" ? ` · ${e.name}` : ""}{typeof e.to === "string" ? ` · to ${e.to}` : ""}{typeof e.utr === "string" ? ` · UTR ${e.utr}` : ""}</td></tr>))}
               </tbody>
             </table>
           </section>

@@ -75,7 +75,7 @@ retrieval, policies, router/training), **O** = owner decision or purchase.
 | 40 | Waiting-period and pre-existing-disease check at pre-auth (call existing policy rules, no edits to `policies/`) | IN | Process doc | **Done** (`tpa/eligibility.py`; approving over it needs a reason) | A |
 | 41 | Claim-file checklist, missing-document letters, reminders; reimbursement-claim route | IN | Process doc | **Done**: checklist, letter, reminder list, settlement needs a complete file or a note (`tpa/documents.py`); reimbursement route (`POST /tpa/reimbursements`, no hour clock, assessed from bills); sending letters by email/SMS still open | A |
 | 42 | Encounter assembly: merge documents of one visit, split multi-patient scans, patient-ID match, duplicate warning | Both | Process doc | **Done** (`ingest/assemble.py`, `POST /ingest/document?assemble=true`, `/ingest/cases`, Cases page); coding a whole case as one encounter still open | A |
-| 43 | Work assignment and ageing, specialty queues; desk approval limit and must-sign list enforced | Both | Process doc | High | A |
+| 43 | Work assignment and ageing, specialty queues; desk approval limit and must-sign list enforced | Both | Process doc | **Done for TPA** (assign/take, waiting hours, approval and settlement limits by role via `CODINGICT_TPA_LIMITS`); coding-queue assignment open | A |
 | 44 | Lanes named green/yellow/red in UI; charge cap on auto-coding; 2-5% of auto-coded claims to QA weekly with agreement score | Both | v4 §4 | High | A (UI, sampling) + B (router cap) |
 | 45 | Calibrated gate: precision per code family from QA audits; LLM second opinion must agree before auto | Both | v4 §4 | High | B |
 | 46 | Extraction schema: status confirmed/negated/hypothetical/family history, POA flag, char span, page box | US | v4 §3.2 | High | B (`validate/` evidence check) |
@@ -86,14 +86,34 @@ retrieval, policies, router/training), **O** = owner decision or purchase.
 | 51 | Denials and QA results labelled by a person, then fed to learning | Both | Process doc | Medium | B |
 | 52 | Audit bundle per sent claim: chart hash, model version, code-set snapshot, rule trace, coder, signed | Both | v4 §6.1 | High | A |
 | 53 | EHR write-back adapter (FHIR first) behind the outbox | US | v4 Tier 3 | Medium | A |
-| 54 | Layout OCR tables and word-level boxes; Hindi and handwriting via vision engine | Both | v4 Tier 1 | Medium | A |
-| 55 | Notifications (coder, team lead, hospital, patient); downtime fallback route | Both | Process doc | Medium | A |
+| 54 | Layout OCR tables and word-level boxes; Hindi and handwriting via vision engine | Both | v4 Tier 1 | **Hindi done** (eng+hin OCR, script detection, Hindi identity labels, Hindi pages go to a person); handwriting is detected and sent to a person, not read reliably; tables and word boxes open | A |
+| 55 | Notifications (coder, team lead, hospital, patient); downtime fallback route | Both | Process doc | **Email alerts done** (`tpa/alerts.py`: due-soon/missed limits and document reminders, sent once, SMTP_* settings); SMS, hospital/patient messages and downtime fallback open | A |
 | 56 | KPIs on Measure: clean-claim rate, DNFB days, coder handling time, external audit accuracy | Both | v4 §8 | Medium | A (once 835 exists) |
 | 57 | NHCX FHIR profiles and ABHA ID with consent artefacts | IN | v4 §6.2, item 11 | Medium | B |
-| 58 | Payment to hospital, TDS, payment advice, reconciliation; investigation and grievance tracking | IN | Process doc | Medium | A |
+| 58 | Payment to hospital, TDS, payment advice, reconciliation; investigation and grievance tracking | IN | Process doc | **Payment done** (UTR, TDS at the finance team's rate, advice, payer cannot be settler, bank CSV reconciliation by UTR or amount+date); payment instruction vs confirmation split, failed payments, investigation and grievance open | A |
 | 59 | Code-set update calendar: test run and sign-off before 1 Oct (ICD-10-CM), 1 Jan (CPT), each NCCI quarter | Both | v4 §1 | High | B |
 
 | 60 | Mediclaim Check: public policy-wording explainer for Indian buyers (`advisor/`), shares the policy engine | IN | Owner idea | **Done v1** (term finding with page and sentence, red flags, six admissions, tests); Hindi, policy compare, hosting, consent and payments open | A |
+
+## Handoff review (CodingICT_Implementation_Handoff, 17 Dec 2026)
+
+Gaps the handoff names that the backlog did not already cover. Owner: A = this bot, B = other bot, O = owner.
+
+| # | Item | Handoff ref | Priority | Owner |
+|---|---|---|---|---|
+| 61 | docs/BASELINE_AUDIT.md: commit SHA, test/typecheck/build results, env vars, which modules use Postgres vs SQLite vs files, live smoke test | WP-00 | P0 | B |
+| 62 | Canonical case model: one case ID across intake (Cases), coding encounter, e2e run, TPA claim, claim export and outbox; typed schemas with market, country, payer, product, service date, setting, tenant, organisation | WP-01, 5.1 | P0 | A (case links) + B (schemas) |
+| 63 | Organisation identity: hospitals, TPAs, insurers as verified organisations with memberships; replace the free-text `hospital:<name>` actor with an authenticated hospital user or service account | WP-02, 5.3 | P0 | B (identity) + A (TPA wiring) |
+| 64 | Transaction consistency: TPA claim state and outbox in one store (or a recoverable link); timeouts become "unknown, reconcile" | 5.4 | P0 | A |
+| 65 | Payment instruction and payment confirmation as separate events; failed and returned payments; no double payment on retry | WP-05.6 | P0 | A |
+| 66 | Denial letter with clause and evidence, appeal and grievance with deadlines, communication history | WP-05.7 | High | A |
+| 67 | Policy coverage check at pre-auth: policy active on admission date, member matches, sum insured left | 9.2 #1-2 | High | A |
+| 68 | Enhancement keeps original and revised approvals separately with the delta and its documents | WP-05.3 | Medium | A |
+| 69 | Rule registry: effective dates, source, licence, author/reviewer/approver, status; no silent fallback to another market | 5.2 | P0 | B |
+| 70 | Document corrections: before/after value and reviewer for every OCR fix; versioned extractions; retention and deletion | 5.5 | High | A |
+| 71 | Security and privacy pack: threat model, data-flow inventory, PHI-safe logging check, retention/deletion, backup restore drill | WP-09 | P0 | B |
+| 72 | Docs the handoff asks for: TARGET_ARCHITECTURE, API_CONTRACTS, OPERATIONS_RUNBOOK, SECURITY_AND_DATA_PROTECTION, VALIDATION_REPORT, RELEASE_READINESS | 12.4 | High | B (docs) |
+| 73 | Europe: country-ready fields only; no country workflow until a launch country and partner are chosen | 4.3, WP-11 | P2 | O decides |
 
 ### Owner decisions added by v4
 

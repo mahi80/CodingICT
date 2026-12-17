@@ -51,6 +51,20 @@ services:
         sync: false
       - key: OUTBOX_WORKER_SECONDS       # send queued claims every N seconds (needs the secret)
         value: "60"
+      - key: SMTP_HOST                   # email alerts for cashless time limits and document reminders
+        sync: false
+      - key: SMTP_PORT
+        value: "587"
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASSWORD
+        sync: false
+      - key: ALERT_FROM                  # sender address for alerts
+        sync: false
+      - key: ALERT_TO                    # desk list when a claim has no assignee (comma separated)
+        sync: false
+      - key: ALERT_EVERY_SECONDS         # check for alerts every N seconds (needs SMTP_HOST)
+        value: "300"
       - key: CODINGICT_OCR_LLM           # vision-model OCR: off | ollama | openrouter
         value: "off"
       - key: OCR_LLM_MODEL               # vision model id for that provider

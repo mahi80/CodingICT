@@ -8,7 +8,28 @@ from pydantic import BaseModel, Field
 
 from .tpa import ClaimError, Claims
 
-router = APIRouter(prefix="/tpa", tags=["tpa"])
+def _alert_loop(every: float) -> None:
+    import time as _t
+    from .tpa.alerts import Sent, run
+    while True:
+        _t.sleep(every)
+        try:
+            from .api import _shared_ws
+            root = _shared_ws().root
+            run(_claims(str(root)), Sent(root / "alerts.sqlite"))
+        except Exception:  # never kill the worker; the next run retries
+            pass
+
+
+def _start_alerts() -> None:
+    import os
+    import threading
+    every = float(os.environ.get("ALERT_EVERY_SECONDS", "0") or 0)
+    if every > 0 and os.environ.get("SMTP_HOST"):
+        threading.Thread(target=_alert_loop, args=(every,), name="tpa-alerts", daemon=True).start()
+
+
+router = APIRouter(prefix="/tpa", tags=["tpa"], on_startup=[_start_alerts])
 
 
 @lru_cache(maxsize=4)
@@ -150,9 +171,58 @@ def preauth(body: Preauth, x_user_email: str | None = Header(default=None)) -> d
                  [d[:80] for d in body.declared])
 
 
+DEFAULT_LIMITS = {"coder": 100000.0, "auditor": 0.0, "supervisor": None, "tenant_admin": None, "platform_admin": None}
+
+
+def settings() -> dict:
+    """Desk settings from the environment: approval limits by role (null = no limit) and the TDS rate on payments."""
+    import json
+    import os
+    limits = dict(DEFAULT_LIMITS)
+    try:
+        limits.update(json.loads(os.environ.get("CODINGICT_TPA_LIMITS") or "{}"))
+    except ValueError:
+        pass
+    tds = float(os.environ.get("CODINGICT_TDS_PCT", "10"))
+    return {"limits": limits, "tds_pct": tds,
+            "note": "Limits and the TDS rate are your organisation's settings (CODINGICT_TPA_LIMITS, CODINGICT_TDS_PCT); "
+                    "confirm the TDS rate with your finance team."}
+
+
+def _role(email: str | None) -> str | None:
+    from .api import BACKEND_TOKEN, users
+    if not BACKEND_TOKEN or not email:
+        return None
+    u = users().get(email.lower())
+    return u["role"] if u else None
+
+
+def _limit(email: str | None) -> float | None:
+    role = _role(email)
+    return None if role is None else settings()["limits"].get(role)
+
+
+@router.get("/alerts")
+def alerts_preview() -> dict:
+    from .tpa.alerts import collect, smtp_settings
+    return {"configured": smtp_settings() is not None, "alerts": collect(claims())}
+
+
+@router.post("/alerts/send")
+def alerts_send(x_user_email: str | None = Header(default=None)) -> dict:
+    from .api import ws
+    from .tpa.alerts import Sent, run
+    return run(claims(), Sent(ws().root / "alerts.sqlite"))
+
+
+@router.get("/settings")
+def desk_settings(x_user_email: str | None = Header(default=None)) -> dict:
+    return {**settings(), "your_role": _role(x_user_email), "your_limit": _limit(x_user_email)}
+
+
 @router.post("/claims/{cid}/approve")
 def approve(cid: str, body: Amount, x_user_email: str | None = Header(default=None)) -> dict:
-    return _call(claims().approve, cid, _who(x_user_email), body.amount, body.note)
+    return _call(claims().approve, cid, _who(x_user_email), body.amount, body.note, _limit(x_user_email))
 
 
 @router.post("/claims/{cid}/enhance")
@@ -179,4 +249,69 @@ def discharge(cid: str, body: Discharge, x_user_email: str | None = Header(defau
 
 @router.post("/claims/{cid}/settle")
 def settle(cid: str, body: Amount, x_user_email: str | None = Header(default=None)) -> dict:
-    return _call(claims().settle, cid, _who(x_user_email), body.amount, body.note)
+    return _call(claims().settle, cid, _who(x_user_email), body.amount, body.note, _limit(x_user_email))
+
+
+class Assign(BaseModel):
+    to: str | None = Field(default=None, max_length=200)
+
+
+@router.post("/claims/{cid}/assign")
+def assign(cid: str, body: Assign, x_user_email: str | None = Header(default=None)) -> dict:
+    to = _who(x_user_email) if (body.to or "").strip().lower() == "me" else body.to
+    return _call(claims().assign, cid, _who(x_user_email), to)
+
+
+class Pay(BaseModel):
+    utr: str = Field(max_length=30)
+    paid_on: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
+    tds_pct: float | None = Field(default=None, ge=0, le=30)
+    note: str = Field(default="", max_length=1000)
+
+
+@router.post("/claims/{cid}/pay")
+def pay(cid: str, body: Pay, x_user_email: str | None = Header(default=None)) -> dict:
+    tds = settings()["tds_pct"] if body.tds_pct is None else body.tds_pct
+    return _call(claims().pay, cid, _who(x_user_email), body.utr, body.paid_on, tds, body.note)
+
+
+class Statement(BaseModel):
+    csv: str = Field(min_length=5, max_length=2_000_000)
+
+
+@router.post("/reconcile")
+def reconcile(body: Statement, x_user_email: str | None = Header(default=None)) -> dict:
+    """Bank statement as CSV with columns date, amount and reference (UTR); headers are matched loosely."""
+    import csv
+    import io
+    rdr = csv.DictReader(io.StringIO(body.csv.strip()))
+    if not rdr.fieldnames:
+        raise HTTPException(422, "the statement has no header row")
+    col = {}
+    for f in rdr.fieldnames:
+        k = f.strip().lower()
+        if "date" in k and "date" not in col:
+            col["date"] = f
+        elif any(w in k for w in ("amount", "debit", "credit", "value")) and "amount" not in col:
+            col["amount"] = f
+        elif any(w in k for w in ("utr", "ref", "narration", "description", "cheque")) and "ref" not in col:
+            col["ref"] = f
+    if "amount" not in col:
+        raise HTTPException(422, "no amount column found (date, amount and reference/UTR are needed)")
+    rows = []
+    for r in rdr:
+        ref = r.get(col.get("ref", ""), "") or ""
+        m = __import__("re").search(r"[A-Z0-9]{10,30}", ref.upper())
+        rows.append({"date": _iso(r.get(col.get("date", ""), "")), "amount": r[col["amount"]], "ref": m.group(0) if m else ref.strip()})
+    return claims().reconcile(rows, _who(x_user_email))
+
+
+def _iso(s: str) -> str:
+    import datetime as dt
+    s = (s or "").strip()
+    for fmt in ("%Y-%m-%d", "%d/%m/%Y", "%d-%m-%Y", "%d-%b-%Y", "%d %b %Y", "%d/%m/%y"):
+        try:
+            return dt.datetime.strptime(s, fmt).date().isoformat()
+        except ValueError:
+            continue
+    return s

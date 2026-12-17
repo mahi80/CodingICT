@@ -53,8 +53,32 @@ def _osd_rotation(png: _P) -> int:
     return int(m.group(1)) if m and c and float(c.group(1)) >= 2.0 else 0
 
 
+def ocr_langs() -> str:
+    """Languages for OCR: CODINGICT_OCR_LANGS (e.g. 'eng+hin'), else English plus Hindi when the Hindi pack is installed."""
+    import os
+    want = os.environ.get("CODINGICT_OCR_LANGS")
+    if want:
+        return want
+    try:
+        r = _sp.run(["tesseract", "--list-langs"], capture_output=True, text=True, timeout=20, check=False)
+        have = set((r.stdout or "").split())
+    except (OSError, _sp.SubprocessError):
+        have = set()
+    return "eng+hin" if "hin" in have else "eng"
+
+
+_DEVANAGARI = _re.compile(r"[\u0900-\u097F]")
+
+
+def script_of(text: str) -> dict:
+    letters = [ch for ch in text if ch.isalpha()]
+    dev = sum(1 for ch in letters if _DEVANAGARI.match(ch))
+    share = dev / len(letters) if letters else 0.0
+    return {"devanagari_share": round(share, 3), "language": "hi" if share > 0.5 else "mixed" if share > 0.05 else "en"}
+
+
 def _ocr_lines(png: _P) -> list[dict]:
-    r = _sp.run(["tesseract", str(png), "stdout", "-l", "eng", "--psm", "3", "tsv"], capture_output=True, text=True,
+    r = _sp.run(["tesseract", str(png), "stdout", "-l", ocr_langs(), "--psm", "3", "tsv"], capture_output=True, text=True,
                 timeout=120, check=False)
     if r.returncode != 0:
         raise RuntimeError("the OCR engine could not read this image")
@@ -130,9 +154,12 @@ class TesseractEngine:
                                        "confidence": ln["confidence"]})
         confs = [b["confidence"] for b in blocks]
         low = sum(c < 0.8 for c in confs)
+        mean = round(sum(confs) / len(confs), 3) if confs else None
+        # Printed text reads at high confidence; handwriting typically leaves most lines low. Flag it, never guess.
+        handwritten = bool(confs) and mean is not None and mean < 0.65 and low >= max(2, len(confs) // 2)
         quality = {"status": "green" if blocks and not low else "amber" if blocks else "red",
-                   "mean_confidence": round(sum(confs) / len(confs), 3) if confs else None, "low_confidence_lines": low,
-                   "rotated_pages": rotations}
+                   "mean_confidence": mean, "low_confidence_lines": low, "rotated_pages": rotations,
+                   "languages": ocr_langs(), "script": script_of(text), "likely_handwritten": handwritten}
         return {"engine": self.name, "text": text, "blocks": blocks, "fields": fields, "quality": quality, "ocr_available": True,
                 "pages": pages,
                 "limits": ["boxes are per line, not per word", "no table structure", "small skew is left to the OCR engine"]}

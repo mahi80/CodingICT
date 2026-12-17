@@ -13,6 +13,7 @@ actor, time, amount and note.
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 import threading
 import time
@@ -86,6 +87,10 @@ class Claims:
             out.append({k: c.get(k) for k in ("id", "created", "state", "route", "patient", "hospital", "policy_id", "approved_total",
                                                "estimate", "proposed_settlement", "settled_amount")})
             out[-1]["clock"] = _clocks.current(_clocks.clocks(self._events(c["id"]), self.now()))
+            ev = self._events(c["id"])
+            out[-1]["assigned_to"] = c.get("assigned_to")
+            out[-1]["waiting_hours"] = round((self.now() - (ev[-1]["at"] if ev else c["created"])) / 3600, 1)
+            out[-1]["net_paid"] = (c.get("payment") or {}).get("net")
             out[-1]["waiting_period_blocking"] = bool((c.get("eligibility") or {}).get("blocking"))
         return out
 
@@ -138,7 +143,12 @@ class Claims:
         if raised_by and actor.lower() == raised_by.lower():
             raise ClaimError("the person who raised a request cannot approve it")
 
-    def approve(self, cid: str, actor: str, amount: float, note: str = "") -> dict:
+    @staticmethod
+    def _limit(amount: float, limit: float | None, what: str) -> None:
+        if limit is not None and amount > limit + 0.005:
+            raise ClaimError(f"{amount:,.2f} is above your {what} limit of {limit:,.2f}: a team lead must do this step")
+
+    def approve(self, cid: str, actor: str, amount: float, note: str = "", limit: float | None = None) -> dict:
         c = self.get(cid)
         if c["state"] not in ("requested", "enhancement_requested", "query"):
             raise ClaimError(f"nothing to approve: the claim is {c['state']}")
@@ -152,6 +162,7 @@ class Claims:
         if (c.get("eligibility") or {}).get("blocking") and c["state"] in ("requested", "query") and not note.strip():
             raise ClaimError("a waiting period is not served for this diagnosis: deny citing the clause, "
                              "or write why you are approving anyway")
+        self._limit(amount, limit, "approval")
         kind = "EnhancementApproved" if c["state"] == "enhancement_requested" else "PreauthApproved"
         c.update(state="approved", approved_total=_r(amount))
         with self.lock:
@@ -230,11 +241,12 @@ class Claims:
             self.db.commit()
         return self.get(cid)
 
-    def settle(self, cid: str, actor: str, amount: float, note: str = "") -> dict:
+    def settle(self, cid: str, actor: str, amount: float, note: str = "", limit: float | None = None) -> dict:
         c = self.get(cid)
         if c["state"] != "discharged":
             raise ClaimError("settlement comes after the final bill")
         self._approver(c, actor, c["requested_by"])
+        self._limit(amount, limit, "settlement")
         cap = c["sum_insured_left"] if c.get("route") == "reimbursement" else min(c["approved_total"], c["sum_insured_left"])
         if (c.get("eligibility") or {}).get("blocking") and amount > 0 and not note.strip():
             raise ClaimError("a waiting period is not served for this diagnosis: settle at zero citing the clause, or write why you pay")
@@ -293,3 +305,94 @@ class Claims:
                 out.append({"id": c["id"], "patient": c["patient"], "hospital": c["hospital"], "missing": still,
                             "remind_on": req["remind_on"]})
         return out
+
+    # ------------------------------------------------------------------ work assignment
+    def assign(self, cid: str, actor: str, to: str | None) -> dict:
+        c = self.get(cid)
+        if c["state"] in ("paid", "denied"):
+            raise ClaimError(f"the claim is already {c['state']}")
+        to = (to or "").strip().lower() or None
+        c["assigned_to"] = to
+        with self.lock:
+            self._save(c); self._event(cid, "Assigned" if to else "Unassigned", actor, {"to": to}); self.db.commit()
+        return self.get(cid)
+
+    # ------------------------------------------------------------------ payment and reconciliation
+    def pay(self, cid: str, actor: str, utr: str, paid_on: str, tds_pct: float = 0.0, note: str = "") -> dict:
+        """Record the bank payment to the hospital (or, for reimbursement, the patient). TDS is withheld at the rate the
+        finance team sets; this records it and does not decide it."""
+        import datetime as dt
+        c = self.get(cid)
+        if c["state"] != "settled":
+            raise ClaimError("payment comes after settlement")
+        if actor.lower() == (c.get("settled_by") or "").lower():
+            raise ClaimError("the person who settled the claim cannot also release the payment")
+        if not re.fullmatch(r"[A-Za-z0-9]{6,30}", utr or ""):
+            raise ClaimError("enter the bank reference (UTR): 6 to 30 letters or digits")
+        dt.date.fromisoformat(paid_on)
+        if not 0 <= tds_pct <= 30:
+            raise ClaimError("TDS rate must be between 0 and 30 percent")
+        gross = c["settled_amount"]
+        tds = _r(gross * tds_pct / 100)
+        payee = c["hospital"] if c.get("route") != "reimbursement" else c["patient"]
+        c.update(state="paid", payment={"utr": utr.upper(), "paid_on": paid_on, "gross": gross, "tds_pct": tds_pct, "tds": tds,
+                                        "net": _r(gross - tds), "payee": payee, "by": actor, "reconciled": False})
+        with self.lock:
+            self._save(c); self._event(cid, "Paid", actor, {"amount": c["payment"]["net"], "utr": utr.upper(), "tds": tds,
+                                                             "note": note}); self.db.commit()
+        out = self.get(cid)
+        out["advice"] = payment_advice(out)
+        return out
+
+    def reconcile(self, rows: list[dict], actor: str, days: int = 3) -> dict:
+        """Match bank statement credits/debits to recorded payments: by UTR first, then by exact amount within `days`."""
+        import datetime as dt
+        paid = []
+        for (b,) in self.db.execute("SELECT body FROM tpa_claims WHERE state='paid'").fetchall():
+            paid.append(json.loads(b))
+        open_ = {c["id"]: c for c in paid if not c["payment"].get("reconciled")}
+        matched, unmatched_rows = [], []
+        for r in rows:
+            ref = str(r.get("ref") or "").upper().strip()
+            amt = float(str(r.get("amount") or "0").replace(",", ""))
+            hit = next((c for c in open_.values() if ref and ref == c["payment"]["utr"]), None)
+            how = "UTR"
+            if hit is None:
+                try:
+                    d = dt.date.fromisoformat(str(r.get("date"))[:10])
+                except ValueError:
+                    d = None
+                cands = [c for c in open_.values() if abs(c["payment"]["net"] - abs(amt)) < 0.01 and d is not None
+                         and abs((dt.date.fromisoformat(c["payment"]["paid_on"]) - d).days) <= days]
+                hit = cands[0] if len(cands) == 1 else None
+                how = "amount and date"
+            if hit is None:
+                unmatched_rows.append(r)
+                continue
+            if abs(hit["payment"]["net"] - abs(amt)) >= 0.01:
+                unmatched_rows.append({**r, "why": f"UTR matches {hit['id']} but the amount differs ({hit['payment']['net']:,.2f})"})
+                continue
+            hit["payment"]["reconciled"] = True
+            hit["payment"]["reconciled_by"] = how
+            with self.lock:
+                self._save(hit); self._event(hit["id"], "Reconciled", actor, {"how": how, "ref": ref}); self.db.commit()
+            matched.append({"claim": hit["id"], "payee": hit["payment"]["payee"], "amount": hit["payment"]["net"], "how": how})
+            open_.pop(hit["id"])
+        return {"matched": matched, "statement_rows_unmatched": unmatched_rows,
+                "payments_not_in_statement": [{"claim": c["id"], "payee": c["payment"]["payee"], "amount": c["payment"]["net"],
+                                               "utr": c["payment"]["utr"], "paid_on": c["payment"]["paid_on"]} for c in open_.values()]}
+
+
+def payment_advice(c: dict) -> str:
+    p = c["payment"]
+    return "\n".join([
+        f"Payment advice for claim {c['id']}",
+        f"Patient: {c['patient']}    Hospital: {c['hospital']}",
+        f"Paid to: {p['payee']}    Date: {p['paid_on']}    Bank reference (UTR): {p['utr']}",
+        "",
+        f"Settled amount          {p['gross']:>14,.2f}",
+        f"TDS at {p['tds_pct']:g}%            {-p['tds']:>14,.2f}",
+        f"Amount paid             {p['net']:>14,.2f}",
+        "",
+        "Deductions from the bill are listed in the settlement letter with their policy clauses.",
+    ])

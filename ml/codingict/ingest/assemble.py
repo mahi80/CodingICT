@@ -46,8 +46,22 @@ def _norm_name(n: str | None) -> str | None:
     return n or None
 
 
+_HI_NAME = re.compile(r"(?:रोगी|मरीज़?)\s*का\s*नाम\s*[:\-]\s*([^\n|,]{2,60})")
+_HI_ADM = re.compile(r"भर्ती\s*(?:की)?\s*(?:तिथि|तारीख)\s*[:\-]?\s*" + _DATE)
+_HI_HID = re.compile(r"(?:यूएचआईडी|पंजीकरण\s*संख्या|आईपी\s*नंबर)\s*[:\-#]?\s*([A-Z0-9][A-Z0-9/\-]{3,24})", re.I)
+
+
 def identity(text: str) -> dict:
-    name = _NAME.search(text)
+    """Patient identity from English or Hindi labels (patient name, hospital ID, ABHA, admission date)."""
+    hi_name = _HI_NAME.search(text)
+    name = _NAME.search(text) or hi_name
+    hid = _HID.search(text) or _HI_HID.search(text)
+    abha = _ABHA.search(text)
+    adm = _ADM.search(text) or _HI_ADM.search(text)
+    if name is hi_name and hi_name:
+        n = hi_name.group(1).strip()
+        return {"name": n, "name_key": " ".join(n.split()).lower(), "hospital_id": hid.group(1).upper() if hid else None,
+                "abha": abha.group(1) if abha else None, "admission": _date(adm.group(1)) if adm else None}
     hid = _HID.search(text)
     abha = _ABHA.search(text)
     adm = _ADM.search(text)
