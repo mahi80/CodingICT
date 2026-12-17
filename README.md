@@ -17,8 +17,6 @@ regressions.
 
 *Preview above (silent). The narrated version with captions is [`web/public/intro.mp4`](web/public/intro.mp4) and plays on the app's landing page.*
 
-![landing](docs/img/landing.png)
-
 * **Neuro-symbolic pipeline**: a label-wise-attention transformer (PyTorch, optional JEPA pretraining) and a TF-IDF model extract clinical concepts; ICD-10-CM guideline rules and MDM rules turn them into billable codes and the E/M level.
 * **AutoML everywhere**: the extractor blend, decision threshold, router model family (logistic regression, random forest, extra trees, HistGradientBoosting, LightGBM, MLP) and router threshold are all chosen on held-out data.
 * **Human in the loop**: drag-and-drop flows compile to **LangGraph** graphs that pause at a review node and resume when a coder approves or corrects the claim.
