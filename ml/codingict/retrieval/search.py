@@ -147,4 +147,4 @@ def precision_at_k(retrieved_ids: list[str], relevant_ids, k: int) -> float:
     return len(set(top) & set(relevant_ids)) / len(top)
 
 
-__all__ = ["Retriever", "parse_query", "precision_at_k", "recall_at_k"]
+__all__ = ["CubeRetriever", "parse_query", "precision_at_k", "recall_at_k"]
