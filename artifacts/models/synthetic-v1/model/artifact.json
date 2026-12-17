@@ -1,0 +1,19 @@
+{
+  "algorithm": "hmac-sha256",
+  "files": {
+    "pipeline.json": "0fd2d27825082f50b24c9e0b26bfc280ff59a53551c4b783dd2147f142b0b7d9",
+    "router.json": "33b6d5ef77f32ad913d7047c69f9b761517a84317e5982e247ce34aec53968b2",
+    "router.pkl": "4d86cbceef9c19a1f807ef2c81f07ff0b16827b08f209e37c37ff167cbd61ed3",
+    "tfidf.pkl": "5c3bb7bacf2bd98665ce4858ea8b74956de11365a5eb0fc72adbfa4eef5715af",
+    "transformer.json": "bf4407e7b0f8e106eb21c3ec38ce8c85dd715a949c8338e23e306c17df6049b3",
+    "transformer.pt": "27954e6a8e2bb3b871ea053d8fdce739354dc4ab3ca50874a424e5c5be2b0c3d"
+  },
+  "format": 1,
+  "key_id": "default",
+  "lineage": {
+    "note": "synthetic demo model",
+    "shipped": true,
+    "version": "synthetic-v1"
+  },
+  "signature": "a3a58af40a82e52c4f2e2294054842b64b84cfb2c6be39a0751598bde3dac532"
+}

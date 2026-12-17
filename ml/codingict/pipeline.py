@@ -202,7 +202,8 @@ class CodingPipeline:
         return self.present(text, x["probs"], x["evidence"], concepts, rules, facts, em, mdm, feats, routing)
 
     # ---------------------------------------------------------------- persistence
-    def save(self, path: Path) -> None:
+    def save(self, path: Path, lineage: dict | None = None) -> None:
+        from .models.artifacts import sign_model
         path.mkdir(parents=True, exist_ok=True)
         self.transformer.save(path)
         self.baseline.save(path)
@@ -210,13 +211,19 @@ class CodingPipeline:
             self.router.save(path)
         (path / "pipeline.json").write_text(json.dumps(
             {"threshold": self.threshold, "blend": self.blend, "automl": self.automl}))
+        sign_model(path, {"version": path.parent.name if path.name == "model" else path.name,
+                          "threshold": self.threshold, "blend": self.blend, "automl": self.automl,
+                          **(lineage or {})})
 
     @classmethod
     def load(cls, path: Path) -> "CodingPipeline":
+        from .models.artifacts import verify_model
         path = Path(path)
+        manifest = verify_model(path)
         meta = json.loads((path / "pipeline.json").read_text())
         router = Router.load(path) if Router.exists(path) else None
         pipe = cls(TransformerCoder.load(path), TfidfCoder.load(path), router, meta["threshold"],
                    meta.get("blend", 1.0), meta.get("automl"))
         pipe.version = path.parent.name if path.name == "model" else path.name
+        pipe.artifact = manifest
         return pipe
