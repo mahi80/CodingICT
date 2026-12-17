@@ -1,6 +1,7 @@
 "use client";
 
 import { useSearchParams } from "next/navigation";
+import { shortReason } from "@/lib/reasons";
 import { Suspense, useCallback, useEffect, useState } from "react";
 import ClaimExport from "@/components/ClaimExport";
 import Guidance from "@/components/Guidance";
@@ -186,14 +187,6 @@ function Queue() {
       </div>
     </>
   );
-}
-
-// A reason that lists many codes ("Borderline confidence for: A, B, C ...") is cut to the first few so the panel stays readable.
-function shortReason(r: string, keep = 8): string {
-  const m = r.match(/^([^:]+:\s*)(.+)$/);
-  if (!m) return r;
-  const items = m[2].split(/,\s*/);
-  return items.length > keep ? `${m[1]}${items.slice(0, keep).join(", ")} and ${items.length - keep} more` : r;
 }
 
 export default function QueuePage() {

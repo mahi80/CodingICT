@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { shortReason } from "@/lib/reasons";
 import type { CodeItem, EditResult, EncounterView, Evidence } from "@/lib/api";
 import { pct } from "@/lib/api";
 
@@ -87,7 +88,7 @@ export default function ResultView({ view }: { view: EncounterView }) {
           <span className="small muted">{r.specialty} · {view.flow_id}{view.latency_ms ? ` · ${view.latency_ms} ms` : ""}</span>
         </div>
         {r.reasons.length > 0 && (
-          <ul className="reasons small">{r.reasons.map((x, i) => <li key={i}>{x}</li>)}</ul>
+          <ul className="reasons small">{r.reasons.map((x, i) => <li key={i}>{shortReason(x)}</li>)}</ul>
         )}
         {r.watch.length > 0 && (
           <div className="small muted" style={{ marginTop: 6 }}>Notes (did not block): {r.watch.join(" · ")}</div>
