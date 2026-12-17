@@ -95,3 +95,20 @@ def test_backfill_links_existing_claims_once(tmp_path):
     assert backfill(r, us.list(), full) == {"us_claim": 1, "tpa_claim": 1}
     assert backfill(r, us.list(), full) == {"us_claim": 0, "tpa_claim": 0}
     assert r.case_of("us_claim", u["id"]) == r.case_of("tpa_claim", k["id"]) == r.case_of("encounter", "enc-5")
+
+
+def test_two_tenants_in_one_store_never_see_each_other(tmp_path):
+    """The PostgreSQL case: all tenants share one database, so isolation must come from the queries."""
+    path = tmp_path / "shared.sqlite"
+    a, b = CaseRegistry(path, "alpha"), CaseRegistry(path, "beta")
+    ca = _new(a)
+    a.link(ca["case_id"], "us_claim", "us-1", "a@x")
+    assert b.list() == []
+    with pytest.raises(LookupError):
+        b.get(ca["case_id"])
+    with pytest.raises(LookupError):
+        b.link(ca["case_id"], "us_claim", "us-2", "b@x")
+    assert b.case_of("us_claim", "us-1") is None
+    cb = _new(b)
+    b.link(cb["case_id"], "us_claim", "us-1", "b@x")       # the same record id in another tenant is its own
+    assert a.case_of("us_claim", "us-1") == ca["case_id"]
