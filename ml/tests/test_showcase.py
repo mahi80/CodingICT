@@ -35,3 +35,23 @@ def test_seed_with_the_shipped_model_matches_every_story(tmp_path, monkeypatch):
     m2 = demo.seed(ws)                                 # reset makes fresh encounters and keeps the old ones
     assert not first & {c["encounter_id"] for c in m2["cases"]}
     assert all(ws.view(e) is not None for e in first)
+
+
+def test_showcase_uses_a_current_flow_when_the_stored_one_predates_the_llm_gate(tmp_path, monkeypatch):
+    from codingict import llm as llm_mod
+    from codingict.graph import Workspace
+    import shutil
+    monkeypatch.setattr(llm_mod, "review_codes", lambda *a, **k: {
+        "agree": True, "missing_codes": [], "unsupported_codes": [], "em_agree": True, "suggested_em": None,
+        "confidence": 1.0, "rationale": "agrees", "provider": "test", "model": "test"})
+    shutil.copytree(ROOT / "artifacts/models/synthetic-v1", tmp_path / "models/synthetic-v1")
+    ws = Workspace(tmp_path, default_model="synthetic-v1")
+    old = ws.get_flow("autonomous-coding")
+    old["nodes"] = [n for n in old["nodes"] if n["type"] != "llm.review"]
+    old["edges"] = [e for e in old["edges"] if "llm" not in (e["source"], e["target"])] + \
+        [{"id": "router-auto-claim", "source": "router", "sourceHandle": "auto", "target": "claim"}]
+    ws.save_flow(old)
+    assert demo.showcase_flow(ws) == demo.SHOWCASE_FLOW
+    assert not any(n["type"] == "llm.review" for n in ws.get_flow("autonomous-coding")["nodes"])   # user's flow untouched
+    m = demo.seed(ws)
+    assert m["all_as_expected"], {c["key"]: c["got"] for c in m["cases"]}
