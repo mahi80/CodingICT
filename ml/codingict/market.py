@@ -19,12 +19,13 @@ PROFILES = {
         "diagnosis_codes": "ICD-10-CM", "procedure_codes": "CPT and HCPCS", "rule_pack": "us-default",
         "claim_formats": ["X12 837P", "FHIR R4 Claim"], "privacy": "HIPAA, with a business associate agreement",
         "time_limits": [{"step": "Claim filed (Medicare)", "limit": "12 months from the date of service"}],
-        "screens": ["/flows", "/data", "/", "/cases", "/run", "/queue", "/metrics", "/learning", "/showcase"],
+        "screens": ["/flows", "/data", "/", "/cases", "/run", "/rcm", "/queue", "/metrics", "/learning", "/showcase"],
         "readiness": [
             {"item": "ICD-10-CM code set by date of service", "status": "built"},
             {"item": "CPT and HCPCS", "status": "partial", "note": "needs an AMA licence for full CPT"},
-            {"item": "837P claim file", "status": "built"},
-            {"item": "Clearinghouse send and 835 remittance", "status": "not_built"},
+            {"item": "Complete 837P with a structural validator", "status": "built"},
+            {"item": "999, 277CA and 835 reading, denial work list, corrected claims, appeals", "status": "built"},
+            {"item": "Live clearinghouse connection", "status": "not_built", "note": "a labelled sandbox answers until an account is connected"},
         ],
     },
     "IN": {

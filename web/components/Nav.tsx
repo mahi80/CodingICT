@@ -18,6 +18,7 @@ const LINKS: L[] = [
   { href: "/cases", label: "Cases", icon: I(<><path d="M3 7h6l2 2h10v10H3z" /><path d="M3 7V5h6l2 2" /></>) },
   { href: "/run", label: "End-to-end run", icon: I(<><path d="M4 12h12" /><path d="M12 6l6 6-6 6" /><path d="M20 5v14" /></>) },
   { href: "/billing", label: "Bill and policy", icon: I(<><path d="M6 3h12v18l-3-2-3 2-3-2-3 2z" /><path d="M9 8h6M9 12h6" /></>) },
+  { href: "/rcm", label: "US claims", icon: I(<><path d="M4 5h16v14H4z" /><path d="M4 9h16" /><path d="M8 13h4M8 16h8" /></>) },
   { href: "/tpa", label: "Cashless claims", icon: I(<><path d="M4 7h16v10H4z" /><path d="M4 11h16" /><path d="M8 15h3" /></>) },
   { href: "/queue", label: "Review queue", icon: I(<><path d="M5 12l4 4 10-10" /><rect x="3" y="3" width="18" height="18" rx="3" /></>), group: "Review" },
   { href: "/metrics", label: "Model metrics", icon: I(<><path d="M4 20V10M10 20V4M16 20v-7M22 20H2" /></>), group: "Measure" },

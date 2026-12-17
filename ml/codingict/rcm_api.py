@@ -1,0 +1,237 @@
+"""US claims API under /rcm: build an 837P from a coded encounter, submit, read 999/277CA/835, work denials."""
+from __future__ import annotations
+
+from functools import lru_cache
+
+from fastapi import APIRouter, Header, HTTPException
+from pydantic import BaseModel, Field
+
+from .rcm.claims import RcmError, UsClaims
+
+router = APIRouter(prefix="/rcm", tags=["rcm"])
+
+
+@lru_cache(maxsize=4)
+def _store(root: str) -> UsClaims:
+    from pathlib import Path
+    return UsClaims(Path(root) / "us_claims.sqlite")
+
+
+def store() -> UsClaims:
+    from .api import ws
+    return _store(str(ws().root))
+
+
+def _who(x: str | None) -> str:
+    return (x or "local-user").lower()
+
+
+def _call(fn, *a, **kw):
+    try:
+        return fn(*a, **kw)
+    except LookupError as e:
+        raise HTTPException(404, str(e))
+    except RcmError as e:
+        raise HTTPException(409, str(e))
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+
+
+SYNTHETIC = {
+    "billing_provider": {"name": "Demo Family Practice (fictional)", "npi": "1234567893", "tax_id": "123456789",
+                         "address": {"line": "100 Example Ave", "city": "Springfield", "state": "IL", "zip": "62701"}},
+    "subscriber": {"first": "Alex", "last": "Demo", "member_id": "SBX000111", "dob": "1970-05-14", "sex": "F",
+                   "address": {"line": "12 Sample St", "city": "Springfield", "state": "IL", "zip": "62704"}},
+    "payer": {"name": "Sandbox Health Plan (fictional)", "payer_id": "SBX01"},
+    "place_of_service": "11", "claim_filing_code": "CI", "em_charge": 150.0,
+}
+
+
+@router.get("/synthetic-details")
+def synthetic_details() -> dict:
+    """Invented provider, patient and payer for demos. The NPI passes the check digit but belongs to no one."""
+    return SYNTHETIC
+
+
+class NewClaim(BaseModel):
+    encounter_id: str | None = Field(default=None, max_length=64)
+    billing_provider: dict
+    subscriber: dict
+    payer: dict
+    service_date: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
+    place_of_service: str = Field(default="11", max_length=2)
+    claim_filing_code: str = Field(default="CI", max_length=2)
+    diagnoses: list[str] | None = Field(default=None, max_length=12)
+    lines: list[dict] | None = Field(default=None, max_length=50)
+    em_charge: float | None = Field(default=None, gt=0, lt=1e7)
+    filing_limit_days: int | None = Field(default=None, ge=30, le=1095)
+    sandbox_scenario: str | None = Field(default=None, max_length=30)
+
+
+def _audit(eid: str | None, claim: dict | None) -> dict | None:
+    if not claim:
+        return None
+    import hashlib
+    import json
+    from .api import ws
+    v = ws().view(eid) or {}
+    text = (v.get("input") or {}).get("text") or v.get("text") or ""
+    return {"encounter_id": eid, "chart_sha256": hashlib.sha256(str(text).encode()).hexdigest() if text else None,
+            "model": claim.get("model") or v.get("model"), "codes": [d["code"] for d in claim.get("icd10", [])],
+            "em": (claim.get("em") or {}).get("code"), "source": claim.get("source"),
+            "reviewer": claim.get("reviewer") or claim.get("by"), "flow": v.get("flow_id") or v.get("flow"),
+            "rules": [r.get("rule") if isinstance(r, dict) else r for r in (claim.get("rules_applied") or [])][:50],
+            "codeset": json.dumps(claim.get("codeset") or "as configured")}
+
+
+@router.post("/claims")
+def create(body: NewClaim, x_user_email: str | None = Header(default=None)) -> dict:
+    enc = None
+    if body.encounter_id:
+        from .api import _final_claim
+        enc = _final_claim(body.encounter_id)
+    data = body.model_dump(exclude_none=True)
+    if not enc and not data.get("diagnoses"):
+        raise HTTPException(422, "give an encounter_id of a finalized encounter, or the diagnoses")
+    return _call(store().create, _who(x_user_email), data, enc, _audit(body.encounter_id, enc))
+
+
+@router.get("/claims")
+def listing() -> list[dict]:
+    return store().list()
+
+
+@router.get("/claims/{cid}")
+def one(cid: str) -> dict:
+    return _call(store().get, cid)
+
+
+@router.patch("/claims/{cid}")
+def edit(cid: str, body: dict, x_user_email: str | None = Header(default=None)) -> dict:
+    return _call(store().update, cid, _who(x_user_email), body)
+
+
+class Submit(BaseModel):
+    sandbox_scenario: str | None = Field(default=None, max_length=30)
+
+
+@router.post("/claims/{cid}/submit")
+def submit(cid: str, body: Submit, x_user_email: str | None = Header(default=None)) -> dict:
+    from .rcm import adapters, sandbox
+    s = store()
+    if body.sandbox_scenario:
+        if body.sandbox_scenario not in sandbox.SCENARIOS:
+            raise HTTPException(422, f"scenario must be one of {', '.join(sandbox.SCENARIOS)}")
+        c = _call(s.get, cid)
+        c["sandbox_scenario"] = body.sandbox_scenario
+        with s.lock:
+            s._save(c); s.db.commit()
+    out = _call(s.submit, cid, _who(x_user_email))
+    out["dispatch"] = s.dispatch(adapters.configured(s))
+    return {**s.get(cid), "dispatch": out["dispatch"]}
+
+
+@router.get("/sandbox/scenarios")
+def scenarios() -> dict:
+    from .rcm import sandbox
+    return sandbox.SCENARIOS
+
+
+@router.get("/files/{fid}")
+def file(fid: str) -> dict:
+    return {"id": fid, "text": _call(store().file_text, fid)}
+
+
+class Inbound(BaseModel):
+    text: str = Field(min_length=106, max_length=5_000_000)
+
+
+@router.post("/inbound")
+def inbound(body: Inbound, x_user_email: str | None = Header(default=None)) -> dict:
+    """Paste or post a 999, 277CA or 835 received from the clearinghouse."""
+    return _call(store().receive, body.text, _who(x_user_email))
+
+
+class Corrected(BaseModel):
+    changes: dict = Field(default_factory=dict)
+    reason: str = Field(max_length=1000)
+
+
+@router.post("/claims/{cid}/corrected")
+def corrected(cid: str, body: Corrected, x_user_email: str | None = Header(default=None)) -> dict:
+    return _call(store().corrected_claim, cid, _who(x_user_email), body.changes, body.reason)
+
+
+def _evidence(c: dict) -> list[dict]:
+    if not c.get("encounter_id"):
+        return []
+    try:
+        from .api import ws
+        v = ws().view(c["encounter_id"]) or {}
+    except Exception:
+        return []
+    out = []
+    for d in ((v.get("claim") or {}).get("icd10") or []):
+        for e in (d.get("evidence") or [])[:2]:
+            out.append({"code": d["code"], "text": e.get("text") if isinstance(e, dict) else str(e)})
+    return out[:12]
+
+
+@router.get("/claims/{cid}/appeal-packet")
+def appeal_packet(cid: str) -> dict:
+    s = store()
+    c = _call(s.get, cid)
+    return _call(s.appeal_packet, cid, _evidence(c))
+
+
+class Appeal(BaseModel):
+    text: str = Field(min_length=20, max_length=50_000)
+
+
+@router.post("/claims/{cid}/appeal")
+def appeal(cid: str, body: Appeal, x_user_email: str | None = Header(default=None)) -> dict:
+    return _call(store().appeal, cid, _who(x_user_email), body.text)
+
+
+class Close(BaseModel):
+    outcome: str = Field(pattern="^(closed|written_off)$")
+    note: str = Field(max_length=2000)
+    approver: str | None = Field(default=None, max_length=200)
+
+
+@router.post("/claims/{cid}/close")
+def close(cid: str, body: Close, x_user_email: str | None = Header(default=None)) -> dict:
+    return _call(store().close, cid, _who(x_user_email), body.outcome, body.note, body.approver)
+
+
+@router.get("/outbox")
+def outbox(status: str | None = None) -> list[dict]:
+    return store().outbox(status)
+
+
+@router.post("/outbox/dispatch")
+def dispatch() -> dict:
+    from .rcm import adapters
+    s = store()
+    return s.dispatch(adapters.configured(s))
+
+
+class Resolve(BaseModel):
+    outcome: str = Field(pattern="^(sent|requeue|cancelled)$")
+    note: str = Field(max_length=1000)
+
+
+@router.post("/outbox/{mid}/resolve")
+def resolve(mid: str, body: Resolve, x_user_email: str | None = Header(default=None)) -> dict:
+    return _call(store().resolve_send, mid, _who(x_user_email), body.outcome, body.note)
+
+
+@router.get("/metrics")
+def metrics() -> dict:
+    return store().metrics()
+
+
+@router.get("/carc")
+def carc_table() -> dict:
+    from .rcm import carc
+    return {"codes": {k: {"category": v[0], "text": v[1]} for k, v in carc.CARC.items()}, "actions": carc.ACTION}
