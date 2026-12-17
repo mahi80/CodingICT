@@ -4,6 +4,7 @@ import { useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState } from "react";
 import ClaimExport from "@/components/ClaimExport";
 import Guidance from "@/components/Guidance";
+import QueryThread from "@/components/QueryThread";
 import ResultView from "@/components/ResultView";
 import { api, pct, type AuditEvent, type EncounterRow, type EncounterView, type ReviewAction } from "@/lib/api";
 
@@ -123,7 +124,7 @@ function AuditTrail({ id }: { id: string }) {
 
 function Queue() {
   const params = useSearchParams();
-  const [tab, setTab] = useState<"pending_review" | "finalized" | "">("pending_review");
+  const [tab, setTab] = useState<"pending_review" | "finalized" | "query_sent" | "">("pending_review");
   const [rows, setRows] = useState<EncounterRow[]>([]);
   const [stats, setStats] = useState<Record<string, number>>({});
   const [sel, setSel] = useState<string | null>(params.get("id"));
@@ -149,7 +150,7 @@ function Queue() {
         </div>
       </div>
       <div className="row" style={{ marginBottom: 12 }}>
-        {([["pending_review", "Waiting"], ["finalized", "Finalized"], ["", "All"]] as const).map(([k, l]) => (
+        {([["pending_review", "Waiting"], ["query_sent", "Queries"], ["finalized", "Finalized"], ["", "All"]] as const).map(([k, l]) => (
           <button key={k} className={tab === k ? "primary" : ""} onClick={() => setTab(k)}>{l}</button>
         ))}
         <button onClick={load}>Refresh</button>
@@ -176,6 +177,7 @@ function Queue() {
           {view && view.status === "pending_review" && (
             <ReviewPanel view={view} catalog={catalog} onDone={(v) => { setView(v); load(); }} onSelect={(c, e) => setPick({ id: view.encounter_id, codes: c, em: e })} />
           )}
+          {view && <QueryThread id={view.encounter_id} status={view.status} onOpen={(id) => { setSel(id); load(); }} />}
           {view && <Guidance view={view} codes={view.status === "pending_review" && pick?.id === view.encounter_id ? pick.codes : undefined} em={view.status === "pending_review" && pick?.id === view.encounter_id ? pick.em : undefined} />}
           {view && <ResultView view={view} />}
           {view && <ClaimExport view={view} />}
