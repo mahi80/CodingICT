@@ -76,7 +76,11 @@ _SEVERE = re.compile(r"\bsevere exacerbation\b", re.I)
 _ACUTE = re.compile(r"\buncomplicated\b", re.I)
 _UNCERTAIN = re.compile(r"^\d+\.\s*(rule out|possible|suspected|probable|cannot exclude)\b", re.I)
 _NON_PROBLEM = re.compile(r"(vaccine|preventive examination)", re.I)
-_RX = re.compile(r"\b(continue|increase|start|refill|decrease|discontinue)\b", re.I)
+# MDM risk counts prescription drug management only when therapy changes: starting, stopping,
+# increasing or decreasing a drug (or adding a new one). Continuing or refilling an unchanged
+# prescription is not, by itself, prescription drug management (CMS 2021 E/M office visit FAQ).
+_RX = re.compile(r"\b(increase[sd]?|start(?:ed|ing)?|decrease[sd]?|discontinu(?:e|ed|ing)|"
+                 r"initiat(?:e|ed|ing)|begin|began|titrat(?:e|ed|ing)|switch(?:ed|ing)?|add(?:ed)?)\b", re.I)
 _OTC = re.compile(r"\bOTC\b")
 _HOSPITAL = re.compile(r"hospital admission|hospitalization", re.I)
 

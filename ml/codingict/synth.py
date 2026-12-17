@@ -250,7 +250,7 @@ def generate_encounter(idx: int, rng: random.Random) -> Encounter:
             d = rng.choice(con.drugs)
             verb = rng.choice(["Continue", "Increase", "Start", "Refill"] if st != "stable" else ["Continue", "Refill"])
             plan_lines[c] = f"{verb} {d}."
-            risk_flags["rx"] = True
+            risk_flags["rx"] |= verb in {"Increase", "Start"}  # only changed therapy counts as Rx management
         elif con.kind == ACUTE and rng.random() < 0.6:
             plan_lines[c] = rng.choice(["Recommend OTC acetaminophen.", "Supportive care with fluids and rest, OTC analgesics as needed."])
             risk_flags["otc"] = True

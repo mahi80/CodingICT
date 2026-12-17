@@ -12,10 +12,12 @@ def test_mdm_two_of_three():
 
 
 def test_not_worsening_is_stable():
-    note = ("VISIT TYPE: Established patient office visit\nASSESSMENT AND PLAN:\n"
+    note = ("VISIT TYPE: Established patient office visit\n"
+            "DATA: Reviewed prior labs. Reviewed medication list.\nASSESSMENT AND PLAN:\n"
             "1. Hypertension - not worsening. Continue lisinopril.")
     em, mdm = assign_em(note)
     assert mdm["detail"]["problems_addressed"] == ["1. Hypertension -> stable"]
+    assert mdm["detail"]["prescription_management"] is False
     assert em == "99213"
 
 

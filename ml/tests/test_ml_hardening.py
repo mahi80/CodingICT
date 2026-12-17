@@ -294,3 +294,36 @@ def test_api_review_distinguishes_omitted_em_from_explicit_null(monkeypatch):
     assert captured[-1][3] == "99213"
     review_endpoint("e1", ReviewRequest(action="approve"))
     assert captured[-1][3] is UNSET
+
+
+# ---------------------------------------------------------------- finding: E/M "continue" is miscounted
+def _ap_mdm(plan: str) -> dict:
+    from codingict.mdm import extract_mdm
+
+    return extract_mdm("VISIT TYPE: Established patient office visit\nSPECIALTY: Primary care\n"
+                       f"ASSESSMENT AND PLAN:\n1. Essential hypertension - stable. {plan}\n")
+
+
+def test_continue_and_refill_are_not_prescription_management():
+    for plan in ("Continue lisinopril.", "Refill lisinopril.", "Continue lisinopril. Refill as needed."):
+        m = _ap_mdm(plan)
+        assert m["detail"]["prescription_management"] is False, plan
+        assert m["risk"] == "straightforward", plan
+    for plan in ("Increase lisinopril.", "Start metformin.", "Initiate insulin.", "Discontinue lisinopril.",
+                 "Decrease lisinopril.", "Titrate lisinopril."):
+        m = _ap_mdm(plan)
+        assert m["detail"]["prescription_management"] is True, plan
+        assert m["risk"] == "moderate", plan
+
+
+def test_medication_continuation_words_are_not_prescription_management():
+    from codingict.mdm import extract_mdm
+
+    note = ("VISIT TYPE: Established patient office visit\nASSESSMENT AND PLAN:\n"
+            "1. Hypertension - stable. Continue current medications; refill lisinopril as needed.\n"
+            "2. Diabetes - stable. Patient continues metformin.")
+    m = extract_mdm(note)
+    assert m["detail"]["prescription_management"] is False and m["risk"] == "straightforward"
+    for verb in ("Started metformin.", "Added lisinopril.", "Switched to losartan.", "Titrated insulin."):
+        assert extract_mdm(note.replace("Continue current medications; refill lisinopril as needed.", verb)
+                           .replace("Patient continues metformin.", ""))["detail"]["prescription_management"], verb
