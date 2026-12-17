@@ -83,7 +83,7 @@ class Claims:
         out = []
         for (b,) in self.db.execute(q, (state,) if state else ()).fetchall():
             c = json.loads(b)
-            out.append({k: c.get(k) for k in ("id", "created", "state", "patient", "hospital", "policy_id", "approved_total",
+            out.append({k: c.get(k) for k in ("id", "created", "state", "route", "patient", "hospital", "policy_id", "approved_total",
                                                "estimate", "proposed_settlement", "settled_amount")})
             out[-1]["clock"] = _clocks.current(_clocks.clocks(self._events(c["id"]), self.now()))
             out[-1]["waiting_period_blocking"] = bool((c.get("eligibility") or {}).get("blocking"))
@@ -110,6 +110,28 @@ class Claims:
             self.db.commit()
         return self.get(c["id"])
 
+    def reimburse(self, actor: str, patient: str, hospital: str, policy: dict, policy_id: str, diagnosis: str, bill_text: str,
+                  room_days: int | None = None, policy_start: str | None = None, admission_date: str | None = None,
+                  declared: list[str] | None = None, accident: bool = False) -> dict:
+        """A claim the patient files after paying the hospital: no pre-auth, no approved amount, no IRDAI hour clock.
+        It is assessed straight from the bills, capped by the sum insured left, and needs the reimbursement checklist."""
+        si = float(policy.get("sum_insured") or 0) - float(policy.get("used_sum_insured") or 0)
+        c = {"id": f"tpa-{uuid.uuid4().hex[:10]}", "created": self.now(), "state": "submitted", "route": "reimbursement",
+             "patient": patient, "hospital": hospital, "policy_id": policy_id, "policy": policy, "diagnosis": diagnosis,
+             "encounter_id": None, "estimate": 0.0, "planned_days": room_days, "requested_by": actor, "approved_total": 0.0,
+             "sum_insured_left": _r(si), "notes": [], "policy_start": policy_start or policy.get("policy_start"),
+             "admission_date": admission_date, "accident": accident,
+             "eligibility": _eligibility(policy, diagnosis, policy_start, admission_date, declared)}
+        with self.lock:
+            self._save(c)
+            self.db.commit()
+        try:
+            return self._assess(c, actor, bill_text, room_days, "ReimbursementSubmitted")
+        except ClaimError:
+            with self.lock:
+                self.db.execute("DELETE FROM tpa_claims WHERE id=?", (c["id"],)); self.db.commit()
+            raise
+
     def _approver(self, c: dict, actor: str | None, raised_by: str | None) -> None:
         if not actor:
             raise ClaimError("an approval needs a named person")
@@ -120,6 +142,8 @@ class Claims:
         c = self.get(cid)
         if c["state"] not in ("requested", "enhancement_requested", "query"):
             raise ClaimError(f"nothing to approve: the claim is {c['state']}")
+        if c.get("route") == "reimbursement":
+            raise ClaimError("a reimbursement claim is settled from its bills, not approved in advance")
         self._approver(c, actor, c.get("enhancement_by") if c["state"] == "enhancement_requested" else c["requested_by"])
         if amount <= 0:
             raise ClaimError("the approved amount must be more than zero")
@@ -174,16 +198,26 @@ class Claims:
         from ..bill import parse_bill
         from ..policy import calculate
         c = self.get(cid)
-        if c["state"] not in ("approved", "query"):
-            raise ClaimError("the final bill comes after an approval")
+        reimb = c.get("route") == "reimbursement"
+        if c["state"] not in ("approved", "query") or (reimb and c["state"] != "query"):
+            raise ClaimError("the final bill comes after an approval" if not reimb else "a reimbursement bill can only be sent again after a query")
+        return self._assess(c, actor, bill_text, room_days, "FinalBillSubmitted")
+
+    def _assess(self, c: dict, actor: str, bill_text: str, room_days: int | None, event: str) -> dict:
+        from ..bill import parse_bill
+        from ..policy import calculate
+        cid = c["id"]
+        reimb = c.get("route") == "reimbursement"
         bill = parse_bill(bill_text)
         if not bill["items"]:
             raise ClaimError("no charge lines could be read from the final bill")
         est = calculate(bill, c["policy"], room_days)
         payable = est["totals"]["payable"]
-        proposed = _r(min(payable, c["approved_total"], c["sum_insured_left"]))
+        proposed = _r(min(payable, c["sum_insured_left"] if reimb else c["approved_total"], c["sum_insured_left"]))
         gap = []
-        if payable > c["approved_total"] + 0.005:
+        if (c.get("eligibility") or {}).get("blocking"):
+            gap.append("A waiting period is not served for this diagnosis: settle at zero citing the clause, or write why you pay.")
+        if not reimb and payable > c["approved_total"] + 0.005:
             gap.append(f"The policy would pay {payable:,.2f} but only {c['approved_total']:,.2f} was approved: "
                        "an enhancement is needed for the rest, or the patient pays it.")
         c.update(state="discharged", final_bill={k: bill[k] for k in ("items", "line_total", "tax", "bill_total", "checks", "risk")},
@@ -191,7 +225,7 @@ class Claims:
                  patient_share=_r(est["totals"]["billed"] + (est["totals"].get("tax") or 0) - proposed), discharge_notes=gap)
         with self.lock:
             self._save(c)
-            self._event(cid, "FinalBillSubmitted", actor, {"bill_total": bill.get("bill_total"), "proposed_settlement": proposed,
+            self._event(cid, event, actor, {"bill_total": bill.get("bill_total"), "proposed_settlement": proposed,
                                                            "findings": bill["checks"]["findings"], "risk": [r["code"] for r in bill["risk"]]})
             self.db.commit()
         return self.get(cid)
@@ -201,7 +235,9 @@ class Claims:
         if c["state"] != "discharged":
             raise ClaimError("settlement comes after the final bill")
         self._approver(c, actor, c["requested_by"])
-        cap = min(c["approved_total"], c["sum_insured_left"])
+        cap = c["sum_insured_left"] if c.get("route") == "reimbursement" else min(c["approved_total"], c["sum_insured_left"])
+        if (c.get("eligibility") or {}).get("blocking") and amount > 0 and not note.strip():
+            raise ClaimError("a waiting period is not served for this diagnosis: settle at zero citing the clause, or write why you pay")
         if amount < 0 or amount > cap + 0.005:
             raise ClaimError(f"the settlement must be between 0 and {cap:,.2f} (approved amount and sum insured left)")
         if not c["documents"]["complete"] and not note.strip():

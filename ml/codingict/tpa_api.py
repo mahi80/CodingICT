@@ -108,6 +108,29 @@ def document_types() -> dict:
     return {"types": documents.DOCS, "required": documents.REQUIRED}
 
 
+class Reimbursement(BaseModel):
+    patient: str = Field(min_length=1, max_length=120)
+    hospital: str = Field(min_length=1, max_length=160)
+    policy_id: str = Field(max_length=64)
+    diagnosis: str = Field(min_length=2, max_length=400)
+    bill_text: str = Field(min_length=10, max_length=200_000)
+    room_days: int | None = Field(default=None, ge=0, le=365)
+    policy_start: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
+    admission_date: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
+    declared: list[str] = Field(default_factory=list, max_length=20)
+    accident: bool = False
+
+
+@router.post("/reimbursements")
+def reimbursement(body: Reimbursement, x_user_email: str | None = Header(default=None)) -> dict:
+    """Filed by the patient after paying the hospital; recorded as the patient's act."""
+    from .e2e import load_policy
+    policy = _call(load_policy, body.policy_id)
+    return _call(claims().reimburse, f"patient:{body.patient.strip().lower()}", body.patient, body.hospital, policy,
+                 body.policy_id, body.diagnosis, body.bill_text, body.room_days, body.policy_start, body.admission_date,
+                 [d[:80] for d in body.declared], body.accident)
+
+
 @router.get("/timeliness")
 def timeliness() -> dict:
     return claims().timeliness()

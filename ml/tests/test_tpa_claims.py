@@ -163,3 +163,37 @@ def test_claim_file_checklist_letter_and_reminder(c):
     assert k["documents"]["complete"] and c.reminders_due() == []
     with pytest.raises(ClaimError):
         c.request_documents(k["id"], DESK)
+
+
+def test_reimbursement_claim_from_bills_to_settlement(c):
+    patient = "patient:demo patient 3"
+    k = c.reimburse(patient, "Demo Patient 3", "Non-network Hospital (fictional)", POLICY, "demo-policy-1",
+                    "type 2 diabetes with hypertension", BILL, 3)
+    assert k["route"] == "reimbursement" and k["state"] == "discharged"
+    assert k["clock"] is None and k["clocks"] == []                       # no IRDAI hour limit on this route
+    assert k["proposed_settlement"] == min(k["policy_estimate"]["payable"], k["sum_insured_left"])
+    assert "bank_details" in k["documents"]["missing"] and "preauth_letter" not in k["documents"]["missing"]
+    with pytest.raises(ClaimError):
+        c.approve(k["id"], DESK, 1000)
+    k = c.query(k["id"], DESK, "Please send the pharmacy bills")
+    k = c.discharge(k["id"], patient, BILL, 3)                             # resubmitted after the query
+    assert k["state"] == "discharged"
+    for d in k["documents"]["missing"]:
+        k = c.add_document(k["id"], patient, d, f"{d}.pdf")
+    with pytest.raises(ClaimError):
+        c.settle(k["id"], patient, k["proposed_settlement"])               # the patient cannot settle their own claim
+    k = c.settle(k["id"], DESK, k["proposed_settlement"])
+    assert k["state"] == "settled" and k["settled_amount"] > 0
+    kinds = [e["kind"] for e in k["events"] if e["kind"] != "DocumentReceived"]
+    assert kinds == ["ReimbursementSubmitted", "QueryRaised", "FinalBillSubmitted", "Settled"]
+
+
+def test_reimbursement_within_waiting_period_needs_a_reason_to_pay(c):
+    k = c.reimburse("patient:p4", "Demo Patient 4", "Demo Hospital (fictional)", PED, "demo-policy-ped",
+                    "osteoarthritis knee, total knee replacement", BILL, 3, admission_date="2026-12-01")
+    assert k["eligibility"]["blocking"] and any("waiting period" in n for n in k["discharge_notes"])
+    for d in k["documents"]["missing"]:
+        k = c.add_document(k["id"], "patient:p4", d, f"{d}.pdf")
+    with pytest.raises(ClaimError):
+        c.settle(k["id"], DESK, k["proposed_settlement"], "")
+    assert c.settle(k["id"], DESK, 0, "excluded: pre-existing disease waiting period, schedule 5.3")["settled_amount"] == 0

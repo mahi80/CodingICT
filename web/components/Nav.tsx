@@ -71,11 +71,16 @@ export default function Nav({ admin = false }: { admin?: boolean }) {
     sections[sections.length - 1].items.push(l);
   }
   const isActive = (href: string) => (href === "/" ? path === "/" : path.startsWith(href));
+  // opening a page unfolds its section once; after that the person's click decides
+  const activeSection = sections.find((sec) => sec.items.some((l) => isActive(l.href)))?.name;
+  useEffect(() => {
+    if (activeSection) setClosed((c) => (c.includes(activeSection) ? c.filter((x) => x !== activeSection) : c));
+  }, [path, activeSection]);
   return (
     <nav className="nav" aria-label="Main">
       {market && market.market !== "ALL" && <div className="nav-market" title="Chosen by an admin under Access approvals">Market: {market.market === "IN" ? "India" : "United States"}</div>}
       {sections.map((sec) => {
-        const open = !closed.includes(sec.name) || sec.items.some((l) => isActive(l.href));
+        const open = !closed.includes(sec.name);
         const id = `nav-sec-${sec.name.replace(/\W+/g, "-").toLowerCase() || "top"}`;
         return (
           <div key={sec.name || "top"} className="nav-sec">

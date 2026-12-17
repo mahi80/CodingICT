@@ -6,7 +6,7 @@ import { useCallback, useEffect, useState } from "react";
 
 type Ev = { at: number; kind: string; actor: string | null; [k: string]: unknown };
 type Claim = {
-  id: string; state: string; patient: string; hospital: string; policy_id: string; diagnosis?: string; estimate: number;
+  id: string; state: string; route?: "cashless" | "reimbursement"; patient: string; hospital: string; policy_id: string; diagnosis?: string; estimate: number;
   approved_total: number; sum_insured_left?: number; proposed_settlement?: number; settled_amount?: number; patient_share?: number;
   notes?: string[]; discharge_notes?: string[]; policy_estimate?: { payable: number; billed: number };
   final_bill?: { checks: { findings: string[] }; risk: { code: string; what: string; rule_out_first: string }[] };
@@ -42,7 +42,7 @@ const STATE: Record<string, [string, string]> = {
 };
 const EVENT: Record<string, string> = {
   PreauthRequested: "Pre-auth requested", PreauthApproved: "Pre-auth approved", EnhancementRequested: "Enhancement requested",
-  EnhancementApproved: "Enhancement approved", FinalBillSubmitted: "Final bill submitted", DocumentReceived: "Document received", DocumentsRequested: "Missing documents requested", Settled: "Settled", QueryRaised: "Query raised", Denied: "Denied",
+  EnhancementApproved: "Enhancement approved", FinalBillSubmitted: "Final bill submitted", DocumentReceived: "Document received", DocumentsRequested: "Missing documents requested", ReimbursementSubmitted: "Reimbursement claim submitted", Settled: "Settled", QueryRaised: "Query raised", Denied: "Denied",
 };
 const DEMO_BILL = `SYNTHETIC DEMO DATA - not a real patient
 Demo Hospital (fictional)
@@ -78,6 +78,8 @@ export default function TpaPage() {
   const [words, setWords] = useState("");
   const [clause, setClause] = useState("");
   const [bill, setBill] = useState("");
+  const [mode, setMode] = useState<"cashless" | "reimbursement">("cashless");
+  const [rbill, setRbill] = useState("");
   const [admission, setAdmission] = useState(() => new Date().toISOString().slice(0, 10));
   const [times, setTimes] = useState<Timeliness | null>(null);
   const [reminders, setReminders] = useState<{ id: string; patient: string; missing: string[] }[]>([]);
@@ -121,7 +123,14 @@ export default function TpaPage() {
       {err && <div className="err" role="alert">{err}</div>}
       <div className="grid g2" style={{ alignItems: "start" }}>
         <section className="card grid">
-          <h2 style={{ margin: 0 }}>New pre-authorisation</h2>
+          <div className="row" style={{ justifyContent: "space-between" }}>
+            <h2 style={{ margin: 0 }}>{mode === "cashless" ? "New pre-authorisation" : "New reimbursement claim"}</h2>
+            <div className="row" role="group" aria-label="Claim route">
+              <button className={mode === "cashless" ? "primary" : ""} aria-pressed={mode === "cashless"} onClick={() => setMode("cashless")}>Cashless</button>
+              <button className={mode === "reimbursement" ? "primary" : ""} aria-pressed={mode === "reimbursement"} onClick={() => setMode("reimbursement")}>Reimbursement</button>
+            </div>
+          </div>
+          {mode === "reimbursement" && <p className="muted small" style={{ margin: 0 }}>The patient paid the hospital and now claims from the insurer: no pre-auth and no hour limit. The claim is assessed from the bills and needs the reimbursement documents, including bank details.</p>}
           <div className="grid g2">
             <label className="field"><span>Patient</span><input value={f.patient} onChange={(e) => setF({ ...f, patient: e.target.value })} /></label>
             <label className="field"><span>Hospital</span><input value={f.hospital} onChange={(e) => setF({ ...f, hospital: e.target.value })} /></label>
@@ -130,17 +139,30 @@ export default function TpaPage() {
                 {policies.map((p) => <option key={p.id} value={p.id}>{p.source ?? p.id}{p.synthetic ? " (synthetic)" : ""}</option>)}
               </select></label>
             <label className="field"><span>Admission date</span><input type="date" value={admission} onChange={(e) => setAdmission(e.target.value)} /></label>
-            <label className="field"><span>Estimate (INR)</span><input inputMode="decimal" value={f.estimate} onChange={(e) => setF({ ...f, estimate: e.target.value })} /></label>
+            {mode === "cashless"
+              ? <label className="field"><span>Estimate (INR)</span><input inputMode="decimal" value={f.estimate} onChange={(e) => setF({ ...f, estimate: e.target.value })} /></label>
+              : <label className="field"><span>Days in hospital</span><input inputMode="numeric" value={f.planned_days} onChange={(e) => setF({ ...f, planned_days: e.target.value })} /></label>}
           </div>
           <label className="field"><span>Diagnosis and planned treatment</span><input value={f.diagnosis} onChange={(e) => setF({ ...f, diagnosis: e.target.value })} /></label>
-          <div className="row"><button className="primary" disabled={busy || !f.policy_id} onClick={() => act(() => call<Claim>("/tpa/claims", {
-            patient: f.patient, hospital: f.hospital, policy_id: f.policy_id, diagnosis: f.diagnosis, estimate: Number(f.estimate), planned_days: Number(f.planned_days) || null, admission_date: admission || null }))}>Request pre-auth</button></div>
+          {mode === "cashless" ? (
+            <div className="row"><button className="primary" disabled={busy || !f.policy_id} onClick={() => act(() => call<Claim>("/tpa/claims", {
+              patient: f.patient, hospital: f.hospital, policy_id: f.policy_id, diagnosis: f.diagnosis, estimate: Number(f.estimate), planned_days: Number(f.planned_days) || null, admission_date: admission || null }))}>Request pre-auth</button></div>
+          ) : (
+            <>
+              <textarea rows={5} value={rbill} onChange={(e) => setRbill(e.target.value)} placeholder="Paste the hospital's final bill" aria-label="Final bill for reimbursement" />
+              <div className="row">
+                <button className="ghost" onClick={() => setRbill(DEMO_BILL)}>Use a synthetic final bill</button>
+                <button className="primary" disabled={busy || !f.policy_id || rbill.trim().length < 10} onClick={() => act(() => call<Claim>("/tpa/reimbursements", {
+                  patient: f.patient, hospital: f.hospital, policy_id: f.policy_id, diagnosis: f.diagnosis, bill_text: rbill, room_days: Number(f.planned_days) || null, admission_date: admission || null }))}>Submit reimbursement claim</button>
+              </div>
+            </>
+          )}
           <h2 style={{ margin: "8px 0 0" }}>Claims</h2>
           <table className="t">
             <thead><tr><th>Claim</th><th>Patient</th><th>State</th><th>Time limit</th><th style={{ textAlign: "right" }}>Approved</th></tr></thead>
             <tbody>{list.map((c) => (
               <tr key={c.id} className={`click ${sel?.id === c.id ? "sel" : ""}`} onClick={() => open(c.id)}>
-                <td className="mono small">{c.id}</td><td>{c.patient}</td>
+                <td className="mono small">{c.id}{c.route === "reimbursement" && <div className="muted">reimbursement</div>}</td><td>{c.patient}</td>
                 <td style={{ color: STATE[c.state]?.[1] }}>{STATE[c.state]?.[0] ?? c.state}</td>
                 <td className="small"><ClockTag c={c.clock} now={now} />{c.waiting_period_blocking && <div style={{ color: "#b42318" }}>waiting period not served</div>}</td>
                 <td style={{ textAlign: "right" }}>{money(c.approved_total)}</td>
@@ -175,7 +197,16 @@ export default function TpaPage() {
               <ul className="small" style={{ margin: 0 }}>{sel.final_bill.risk.map((r) => <li key={r.code}><strong>Worth a second look:</strong> {r.what} <span className="muted">Rule out first: {r.rule_out_first}.</span></li>)}</ul>
             )}
 
-            {["requested", "enhancement_requested", "query"].includes(sel.state) && (
+            {sel.route === "reimbursement" && sel.state === "query" && (
+              <div className="grid">
+                <textarea rows={5} value={bill} onChange={(e) => setBill(e.target.value)} placeholder="Paste the corrected or complete bill from the patient" aria-label="Bill sent again" />
+                <div className="row">
+                  <button className="ghost" onClick={() => setBill(DEMO_BILL)}>Use a synthetic final bill</button>
+                  <button className="primary" disabled={busy || bill.trim().length < 10} onClick={() => go("discharge", { bill_text: bill })}>Send the bill again</button>
+                </div>
+              </div>
+            )}
+            {sel.route !== "reimbursement" && ["requested", "enhancement_requested", "query"].includes(sel.state) && (
               <div className="grid">
                 <div className="row">
                   <input inputMode="decimal" placeholder={`Amount, up to ${money(Math.min(sel.estimate, sel.sum_insured_left ?? sel.estimate))}`} value={amt} onChange={(e) => setAmt(e.target.value)} />
