@@ -1,0 +1,166 @@
+# Security and Data Protection
+
+This document is the security and privacy pack for CodingICT: threat model, data-flow inventory,
+PHI-safe logging check, retention and deletion, and the backup/restore drill. The machine-readable facts
+live in [`ml/codingict/privacy.py`](../ml/codingict/privacy.py); this page explains how to use them.
+
+Run the following from the repository root unless stated otherwise.
+
+## 1. Threat model
+
+`python -m codingict.privacy report` (from `ml/`) prints the threat model, data-flow inventory,
+retention schedule and log-scan patterns as JSON.
+
+| ID | Threat | Surface | Mitigation | Status | Evidence |
+|---|---|---|---|---|---|
+| T01 | Clinical note text or a direct identifier reaches application or job logs | API logs, uvicorn logs, job logs | `logsafe.protect()` around note work, package-level `logsafe.install()` redaction filter, `privacy.scan_text`/`audit_logs` checks | Implemented | `ml/codingict/logsafe.py`, `ml/codingict/graph.py`, `ml/tests/test_logsafe.py` |
+| T02 | Unauthenticated or unapproved person calls the API or opens the workbench | Web routes, FastAPI endpoints | Auth.js sign-in with admin approval, Next proxy, `BACKEND_TOKEN` between web and API, per-path role permissions and admin guards | Implemented with limits | `web/proxy.ts`, `ml/codingict/users.py`, `ml/codingict/api.py` |
+| T03 | One tenant reads another tenant's encounters, users or claims | Database queries and API requests | Tenant derived from the signed-in email header, tenant-scoped rows, PostgreSQL RLS helper in `db.py` | Implemented with limits | `ml/codingict/tenant.py`, `ml/codingict/db.py`; SQLite has no RLS |
+| T04 | Malicious or wrongly typed upload is stored or processed | `POST /intake/document`, `POST /ingest/document` | Content sniffing, type allow-list, size cap, EICAR/clamd hook, rejected files stored nowhere, write-once read-only originals | Implemented with limits | `ml/codingict/ingest/secure.py`; clamd hook is optional and reports `not_scanned` when absent |
+| T05 | Licensed code data (CPT, SNOMED, RxNorm, NCCI, WHO ICD-10) is committed | Git history and working tree | Licensed directories are gitignored; only public-domain ICD-10-CM and synthetic demo data are tracked | Implemented | `.gitignore`, `data/reference/README`, `scripts/fetch_ncci.py` |
+| T06 | Secrets (client secrets, API keys, signing keys) are committed | Repository and container images | Secrets come from environment or host secret stores; `web/.env*` and `backups/` are gitignored; Render uses `sync: false` | Implemented | `.gitignore`, `render.yaml`, `infra/k8s/base/secret.example.yaml` |
+| T07 | PHI leaves the deployment to an external LLM provider | `llm.py`, `ingest/llm_ocr.py` | LLM review and LLM OCR are off by default; offsite OCR needs `CODINGICT_OCR_LLM_ALLOW_OFFSITE=1`; local Ollama option | Implemented | `ml/codingict/llm.py`, `ml/codingict/ingest/llm_ocr.py` |
+| T08 | State is lost on host failure or migration | Artifacts disk and database | `state_backup.sh`/`state_restore.sh` with sha256 manifest, PostgreSQL custom dump, confirmation gate; drill script | Implemented with limits | `scripts/state_backup.sh`, `scripts/state_restore.sh`; backups contain PHI and are not encrypted by the scripts |
+| T09 | PHI is kept longer than retention allows | `originals/`, `jobs/`, `e2e/`, `datasets/` under artifacts | Retention schedule, dry-run plan, confirm-gated purge | Implemented with limits | Runs only when the operator schedules it; see section 4 |
+| T10 | Published coding rules or model artifacts are altered without review | Rule files, model directories, audit provenance | Rule registry draft/review/approve/publish lifecycle with immutable published versions, hashes in provenance, optional model artifact signing | Implemented with limits | `ml/codingict/policies/registry.py`, `ml/codingict/models/artifacts.py` |
+
+Limits and open gaps that operators must not overlook:
+
+- **Organisation identity is not yet enforced by the TPA API.** `orgs.py` provides verified
+  hospitals/TPAs/insurers, memberships and hashed service accounts, but switching the TPA hospital actor
+  from free text (`hospital:<name>`) to organisation identity is an owner-A wiring item.
+- **Canonical case links are not yet wired across all surfaces.** `case_schema.py` defines typed case
+  context and links for intake, encounter, e2e, TPA claim, claim export and outbox; owner-A still wires
+  the actual stores.
+- **SQLite has no row-level security.** It relies on per-tenant roots and application scoping;
+  PostgreSQL RLS is only effective when enabled on the created tables.
+- **No built-in encryption at rest.** Disk, PostgreSQL volume and backup encryption are the host or
+  managed-service responsibility.
+- **No scheduled purge daemon.** The retention sweep is a command an operator schedules.
+- **External services are operator decisions.** SMTP, OpenRouter, Google/Microsoft sign-in and any
+  billing webhook require contracts/BAAs appropriate to the data before real PHI is used.
+
+## 2. Data-flow inventory
+
+| ID | Flow | From → To | PHI | Storage touched | Main controls |
+|---|---|---|---|---|---|
+| F01 | Browser to web tier | Browser → Next.js | No | Session cookie | Auth.js session, approval check in `proxy.ts` |
+| F02 | Web tier to API | Next.js proxy → FastAPI | Yes | None | `BACKEND_TOKEN`, `x-user-email`, tenant header, role permissions |
+| F03 | Document upload | Browser → `/intake/*`, `/ingest/document` | Yes | `artifacts/originals/<aa>/<sha256>` (read-only), `artifacts/cases.sqlite` | Size/type checks, malware-scan hook, write-once originals |
+| F04 | Encounter coding and review | API `Workspace` → LangGraph/model runtime | Yes | Encounters/events tables and checkpoints (PostgreSQL or `workflow.sqlite`), `feedback.jsonl`, audit log | `logsafe` redaction, append-only audit events, role checks |
+| F05 | TPA claim handling | API TPA endpoints → claim store | Yes | `artifacts/tpa.sqlite`, `artifacts/alerts.sqlite` | API auth and roles; organisation-identity wiring is open (owner A) |
+| F06 | Claim export and outbox | API outbox → billing endpoint/export caller | Yes | `artifacts/outbox.sqlite` | HMAC request signing with `OUTBOX_SIGNING_SECRET`, dry-run output by default |
+| F07 | Optional external LLM | API/ingest OCR → configured provider | Yes | Provider-side retention per contract | Off by default; explicit provider and offsite opt-in; local Ollama option |
+| F08 | Email alerts | TPA alerts → SMTP server | Yes | Mailboxes | `SMTP_*`/`ALERT_*` configuration; sent once; operator SMTP account choice |
+| F09 | State backup | Artifacts disk and PostgreSQL → backup directory | Yes | `backups/` (gitignored) | `SHA256SUMS`, confirmation gate for DB restore; backups are unencrypted |
+| F10 | Sign-in identity provider | Browser → Google/Microsoft Entra | No | Identity provider | OAuth/OIDC via Auth.js; Microsoft domain auto-approval disabled |
+
+## 3. PHI-safe logging check
+
+Protection in the application:
+
+- Importing `codingict` calls `logsafe.install()`, which wraps the log-record factory and adds a
+  redacting filter to the root logger and its handlers.
+- `graph.py` runs note processing inside `logsafe.protect(note_text)`, so any protected note text,
+  line or clause that appears in a log message, format argument or extra field is replaced with
+  `[REDACTED]`.
+- Audit events intentionally store metadata (encounter, actor, versions, latency, lengths) without the
+  note text.
+
+Checking existing logs (for example `artifacts/jobs/*.log` or collected service logs):
+
+```bash
+cd ml
+# 1. Review the configured patterns and security facts as JSON
+python -m codingict.privacy report
+
+# 2. Scan log files or directories; option --protected-file takes text that must never appear
+python -m codingict.privacy scan-logs ../artifacts/jobs --protected-file /path/to/note.txt
+```
+
+`scan-logs` exits 0 when clean and 1 when it finds direct identifiers (ABHA, Aadhaar, SSN, PAN,
+email, phone patterns) or protected note text. Findings report only file, line, column and kind; the
+matched value is not echoed. `privacy.audit_logs()` and `privacy.scan_text()` expose the same check in
+Python, and `privacy.logsafe_self_check(note)` confirms the redactor removes a protected note before it
+reaches output. Tests: `ml/tests/test_logsafe.py` and `ml/tests/test_privacy.py`.
+
+The scanner is a guardrail, not a guarantee: it detects known identifier formats and caller-supplied
+note text, not arbitrary rephrased PHI. Review logs before sharing them and never attach raw logs to
+tickets without checking them first.
+
+## 4. Retention and deletion
+
+Managed retention defaults (`DEFAULT_RETENTION_DAYS` in `privacy.py`):
+
+| Category | Directory under artifacts | Default | Contents |
+|---|---|---|---|
+| `originals` | `originals/` | 365 days | Write-once upload originals `originals/<aa>/<sha256>` |
+| `jobs` | `jobs/` | 30 days | Training/RL job metadata, logs, exit codes |
+| `e2e` | `e2e/` | 30 days | End-to-end run context files |
+| `datasets` | `datasets/` | 180 days | Uploaded training datasets and summaries |
+
+Preview and purge expired managed files:
+
+```bash
+cd ml
+# Dry run: lists expired files and bytes, deletes nothing
+python -m codingict.privacy purge ../artifacts
+
+# Delete only one category, or all expired managed files
+python -m codingict.privacy purge ../artifacts --category jobs --confirm
+python -m codingict.privacy purge ../artifacts --confirm
+```
+
+`purge_expired()` only walks the four managed directories, skips symlinks and never follows links out
+of the category root. Other state is deliberately not auto-purged: encounters/audit/checkpoints and
+sign-in/organisation stores (PostgreSQL or SQLite files), `cases.sqlite`, `tpa.sqlite`, `alerts.sqlite`,
+`outbox.sqlite`, `feedback.jsonl`, `flows/`, models, policies and rules. Those stay until an operator
+deletes them under the client's retention agreement or a backup expires.
+
+Deletion runbook for a specific upload or data-subject request:
+
+1. Remove the write-once original with `privacy.delete_original(artifacts_root, sha256)` (validates the
+   hash path; returns `False` if already gone).
+2. Remove the corresponding rows or files from each store that holds the case (for example
+   `cases.sqlite` and encounter/TPA/outbox stores) and record the deletion in the operator log. There
+   is no single cross-store deletion API yet.
+3. Expire or rotate backups that contain the deleted data according to the backup retention policy;
+   backups are snapshots and are not rewritten in place.
+4. Run `python -m codingict.privacy scan-logs` on affected job logs before sharing or archiving them.
+
+## 5. Backup and restore drill
+
+Scripts: `scripts/state_backup.sh` (tar of artifacts excluding models unless `INCLUDE_MODELS=1`,
+PostgreSQL custom dump when `DATABASE_URL` is set, `SHA256SUMS`) and `scripts/state_restore.sh`
+(checks checksums before extracting, restores artifacts, requires `CONFIRM=yes` for `pg_restore`).
+Backups contain emails and clinical text; keep them private and gitignored under `backups/`.
+
+Rehearsal:
+
+```bash
+# Exercises backup, tamper rejection, artifact restore, model exclusion and restore-with-models
+# in a temporary directory. It never touches the real artifacts directory or database.
+bash scripts/backup_restore_drill.sh
+
+# Optional PostgreSQL leg, against a throwaway target database only:
+DRILL_DATABASE_URL=postgresql://.../source \
+DRILL_RESTORE_DATABASE_URL=postgresql://.../throwaway_target \
+bash scripts/backup_restore_drill.sh
+```
+
+Result of the drill run on 2026-12-17 (local):
+
+```
+1/5 backup without models
+2/5 tampered backup is rejected
+3/5 restore without models
+4/5 backup and restore including models
+5/5 database dump and restore
+   skipped: set DRILL_DATABASE_URL and DRILL_RESTORE_DATABASE_URL (throwaway target) to exercise pg_dump/pg_restore
+Backup/restore drill passed
+```
+
+The artifact/checksum/tamper checks passed. The PostgreSQL dump/restore leg was skipped because no
+disposable Postgres target was available in this workspace; run it on a host with `pg_dump` and
+`pg_restore` before relying on database restore in production. After any restore, start the API and run
+the smoke test in [`BASELINE_AUDIT.md`](BASELINE_AUDIT.md#live-smoke-test).
