@@ -16,8 +16,11 @@ import json
 import re
 from typing import Any
 
+from . import refdata
+from .codes import ICD10
 from .llm import LLMSettings, LLMError, chat
 
+CODE = re.compile(r"\b[A-TV-Z][0-9][0-9AB](?:\.[0-9A-Z]{1,4})?\b", re.I)
 EID = re.compile(r"\benc[-_][\w-]+", re.I)
 MIN_NOTE = 80
 
@@ -33,10 +36,11 @@ CAPABILITIES = [
     "Explain how an encounter was coded (type its id, or open it first)",
     "Run a note you paste here, after you confirm",
     "List your flows and say which are valid",
+    "Look up an ICD-10-CM code or search by diagnosis",
     "Explain how to upload a PDF, scan or CSV and what the red, amber and green lamp means",
     "Take you to any screen",
 ]
-CHIPS = ["What is waiting for review?", "Summarise today", "List my flows", "How do I upload a scan?"]
+CHIPS = ["What is waiting for review?", "Summarise today", "Find a code for diabetes", "How do I upload a scan?"]
 
 
 def _link(path: str, label: str) -> dict:
@@ -49,6 +53,12 @@ def _intent(msg: str, ctx_eid: str | None) -> tuple[str, dict]:
     eid = found.group(0) if found else None
     if len(msg) >= MIN_NOTE and (m.startswith(("run", "code", "process")) or "\n" in msg or len(msg) > 200):
         return "run_note", {"text": re.sub(r"^(please\s+)?(run|code|process)( this| the)?( note)?\s*[:\-]?\s*", "", msg, flags=re.I).strip()}
+    code = CODE.search(msg)
+    if code and not eid and re.search(r"\b(what|mean|is|code|icd|explain|valid|billable)\b", m) and len(msg) < 160:
+        return "code_lookup", {"q": code.group(0).upper()}
+    cf = re.search(r"\b(?:icd(?:-?10)?(?:-cm)?\s+)?codes?\s+(?:for|of)\s+(.{3,80})$", m) or re.search(r"\b(?:search|find|look\s*up)\s+(?:icd(?:-?10)?(?:-cm)?\s+)?(?:codes?\s+)?(?:for\s+)?(.{3,80})$", m)
+    if cf and not eid:
+        return "code_lookup", {"q": cf.group(1).strip(" ?.")}
     if re.search(r"\b(hi|hello|hey|help|what can you)\b", m) and len(m) < 40:
         return "help", {}
     if eid or (ctx_eid and re.search(r"\b(why|explain|this|that|how was|what happened|codes?|reason)\b", m)):
@@ -144,6 +154,22 @@ def _t_explain(ws, eid: str, show_evidence: bool = True) -> tuple[str, list[dict
     return "\n".join(lines), acts
 
 
+def _t_code_lookup(q: str) -> tuple[str, list[dict]]:
+    st = refdata.status()["icd10cm"]
+    if not st["codes"]:
+        return "The full ICD-10-CM code set is not loaded on this server yet, so I can't search it.", []
+    hits = refdata.search(q, 6)
+    if not hits:
+        return f"No ICD-10-CM code matches \u201c{q}\u201d in the FY{st['year']} set. Try other words from the diagnosis.", []
+    lines = [f"ICD-10-CM FY{st['year']} matches for \u201c{q}\u201d:"]
+    for h in hits:
+        tags = ("billable" if h["billable"] else "category, not billable on its own") + ("; the model can assign it" if h["code"] in ICD10 else "")
+        lines.append(f"- {h['code']}: {h['title']} ({tags})")
+    if not any(h["code"] in ICD10 for h in hits):
+        lines.append("The coding model is trained on a small demo set, so it cannot assign these yet. The full set is searchable here.")
+    return "\n".join(lines), []
+
+
 def _t_intake_help() -> tuple[str, list[dict]]:
     return ("On the workbench, press Choose file (or drop a file on the box). I accept PDF, scanned PDF, PNG/JPG/TIFF, Word, text and CSV, up to 12 MB and 30 pages.\n"
             "The lamp tells you how far to trust the reading: green is good to code, amber means check the source (for example a low-confidence scan), red means nothing was loaded and you need a clearer copy.\n"
@@ -202,6 +228,8 @@ def reply(ws, message: str, encounter_id: str | None = None) -> dict:
         t, a = _t_explain(ws, args["eid"], show_evidence=not hosted)
     elif intent == "intake_help":
         t, a = _t_intake_help()
+    elif intent == "code_lookup":
+        t, a = _t_code_lookup(args["q"])
     elif intent == "go":
         t, a = f"Opening {args['label']}.", [{**_link(args["path"], f"Go to {args['label']}"), "auto": True}]
     elif intent == "run_note":

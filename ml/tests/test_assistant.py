@@ -80,3 +80,28 @@ def test_llm_garbage_falls_back(c, monkeypatch):
     monkeypatch.setenv("OPENROUTER_API_KEY", "test")
     monkeypatch.setattr(assistant, "chat", lambda *a, **k: "not json")
     assert chat(c, "tell me a joke")["intent"] == "unknown"
+
+
+def test_code_lookup(c, tmp_path, monkeypatch):
+    from codingict import refdata
+    d = tmp_path / "icd10cm" / "2027"
+    d.mkdir(parents=True)
+    (d / "icd10cm_order_2027.txt").write_text(
+        "00001 E1122   1 Type 2 diabetes mellitus with diabetic chronic kidney disease                  Type 2 diabetes mellitus with diabetic chronic kidney disease\n"
+        "00002 Z9999   1 Dependence on other enabling machines and devices                                Dependence on other enabling machines and devices\n")
+    monkeypatch.setattr(refdata, "ROOT", tmp_path)
+    refdata.icd10cm.cache_clear()
+    out = chat(c, "what is E11.22?")
+    assert out["intent"] == "code_lookup" and "kidney" in out["text"] and "the model can assign it" in out["text"]
+    out = chat(c, "icd codes for enabling machines")
+    assert "Z99.99" in out["text"] and "cannot assign" in out["text"]
+    assert "No ICD-10-CM code matches" in chat(c, "find codes for zzzz nothing")["text"]
+    refdata.icd10cm.cache_clear()
+
+
+def test_code_lookup_when_not_loaded(c, tmp_path, monkeypatch):
+    from codingict import refdata
+    monkeypatch.setattr(refdata, "ROOT", tmp_path)
+    refdata.icd10cm.cache_clear()
+    assert "not loaded" in chat(c, "what is E11.22?")["text"]
+    refdata.icd10cm.cache_clear()

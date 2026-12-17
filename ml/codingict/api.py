@@ -169,7 +169,8 @@ def create_flow(body: FlowBody) -> dict:
 
 
 @app.delete("/flows/{fid}")
-def delete_flow(fid: str) -> dict:
+def delete_flow(fid: str, x_user_email: str | None = Header(default=None)) -> dict:
+    _admin_gate(x_user_email)
     ws().delete_flow(fid)
     return {"deleted": fid}
 
@@ -328,7 +329,8 @@ class TrainBody(BaseModel):
 
 
 @app.post("/datasets")
-def upload_dataset(body: DatasetBody) -> dict:
+def upload_dataset(body: DatasetBody, x_user_email: str | None = Header(default=None)) -> dict:
+    _admin_gate(x_user_email)
     try:
         encs, summary = to_encounters(parse_records(body.content, body.format))
     except Exception as e:
@@ -373,7 +375,8 @@ def _job_state(jid: str) -> dict:
 
 
 @app.post("/train")
-def train(body: TrainBody) -> dict:
+def train(body: TrainBody, x_user_email: str | None = Header(default=None)) -> dict:
+    _admin_gate(x_user_email)
     name = slug(body.model_name)
     out_dir = ws().models_dir / name
     cmd = [sys.executable, "-m", "codingict.train", "--out", str(out_dir), "--epochs", str(body.epochs),
@@ -510,7 +513,8 @@ def autolearn_status() -> dict:
 
 
 @app.post("/autolearn/run")
-def autolearn_run() -> dict:
+def autolearn_run(x_user_email: str | None = Header(default=None)) -> dict:
+    _admin_gate(x_user_email)
     return _guard(start_autolearn, "manual")
 
 
@@ -539,6 +543,13 @@ def _require_admin(x_user_email: str | None) -> str:
     if not u or u["status"] != "approved":
         raise HTTPException(403, "admin only")
     return email
+
+
+def _admin_gate(x_user_email: str | None) -> None:
+    """System-wide actions (training, dataset uploads, deleting flows) are for admins only.
+    With no BACKEND_TOKEN (local development) there is no sign-in, so the gate is open."""
+    if BACKEND_TOKEN:
+        _require_admin(x_user_email)
 
 
 @app.post("/auth/users/login")
