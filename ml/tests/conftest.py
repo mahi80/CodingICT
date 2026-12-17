@@ -22,8 +22,9 @@ def _close_db_pools_per_module():
     yield
     if os.environ.get("DATABASE_URL"):
         api = sys.modules.get("codingict.api")
-        clear = getattr(getattr(api, "ws", None), "cache_clear", None)
-        if clear:
-            clear()
+        for name in ("ws", "users"):  # cached workspace and user store hold pools from this module's schemas
+            clear = getattr(getattr(api, name, None), "cache_clear", None)
+            if clear:
+                clear()
         from codingict import db
         db.close_pools()
