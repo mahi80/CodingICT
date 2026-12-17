@@ -10,10 +10,16 @@ from .secure import check, store_original
 
 
 def _choose(engine) -> tuple:
-    """engine: an object, or "auto" | "tesseract" | "llm" | "both"."""
+    """engine: an object, or "auto" | "tesseract" | "llm" | "both" | "ocria" | "ocria_check".
+    ocria_check reads with OCRia-nano and cross-checks against Tesseract, so disagreement (often cursive) goes to a person."""
     from .layout import BasicEngine, TesseractEngine
     from .llm_ocr import LlmVisionEngine
     if engine is None or engine == "auto":
+        import os
+        if os.environ.get("CODINGICT_OCR_DEFAULT", "").lower() in ("ocria", "ocria_check"):
+            from .ocria import OcriaEngine, status
+            if status()["available"]:
+                return OcriaEngine(), (TesseractEngine() if os.environ["CODINGICT_OCR_DEFAULT"].lower() == "ocria_check" else None)
         return default_engine(), None
     if engine == "tesseract":
         return TesseractEngine(), None
@@ -23,8 +29,11 @@ def _choose(engine) -> tuple:
         return LlmVisionEngine(), None
     if engine == "both":
         return TesseractEngine(), LlmVisionEngine()
+    if engine in ("ocria", "ocria_check"):
+        from .ocria import OcriaEngine
+        return OcriaEngine(), (TesseractEngine() if engine == "ocria_check" else None)
     if isinstance(engine, str):
-        raise ValueError("engine must be auto, tesseract, llm or both")
+        raise ValueError("engine must be auto, tesseract, llm, both, ocria or ocria_check")
     return engine, None
 
 
@@ -71,5 +80,5 @@ def process(data: bytes, filename: str, store_root: Path | None = None, engine=N
         reasons.append(f"the two OCR readings agree on only {cross['agreement']:.0%} of words")
     blocking = [r for r in reasons if not r.startswith("no malware scanner")]
     return {"file": meta, "stored": stored, "text": lay["text"], "layout": {"engine": lay["engine"], "limits": lay["limits"], "quality": q, "fields": lay.get("fields", []),
-                                                        "pages": lay.get("pages", []), "blocks": [{k: b[k] for k in ("page", "start", "end", "bbox", "confidence")} for b in lay["blocks"]]},
+                                                        "pages": lay.get("pages", []), "markdown": lay.get("markdown"), "blocks": [{k: b[k] for k in ("page", "start", "end", "bbox", "confidence")} for b in lay["blocks"]]},
             "class": cls, "record": rec, "cross_check": cross, "route": "human_review" if blocking else "auto", "reasons": reasons}

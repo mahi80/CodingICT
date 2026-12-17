@@ -65,6 +65,8 @@ services:
         sync: false
       - key: ALERT_EVERY_SECONDS         # check for alerts every N seconds (needs SMTP_HOST)
         value: "300"
+      - key: CODINGICT_OCR_DEFAULT       # scans: ocria_check = OCRia-nano read, Tesseract cross-check; disagreement goes to a person
+        value: "ocria_check"
       - key: RCM_CLEARINGHOUSE           # US claims: "sandbox" (labelled simulator) until a real clearinghouse is connected
         value: "sandbox"
       - key: EHR_FHIR_URL                # US claims: FHIR endpoint of the EHR billing module for write-back

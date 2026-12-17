@@ -96,4 +96,5 @@ def case_move(cid: str, body: Move) -> dict:
 def engines() -> dict:
     import shutil
     from .ingest.llm_ocr import config
-    return {"tesseract": bool(shutil.which("tesseract")), "llm": config()}
+    from .ingest.ocria import status
+    return {"tesseract": bool(shutil.which("tesseract")), "llm": config(), "ocria": status()}

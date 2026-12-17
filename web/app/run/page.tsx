@@ -56,11 +56,12 @@ export default function RunPage() {
   const [reader, setReader] = useState("auto");
   const [scan, setScan] = useState<{ text: string; pages: Page[]; blocks: Block[]; items: Item[] } | null>(null);
   const [llmOcr, setLlmOcr] = useState<{ ready: boolean; sends_images_off_site: boolean; model: string | null } | null>(null);
+  const [ocria, setOcria] = useState<{ available: boolean; why_not: string | null } | null>(null);
 
   useEffect(() => {
     call<Policy[]>("/policies").then(setPolicies).catch(() => setPolicies([]));
     call<Sample[]>("/samples").then(setSamples).catch(() => setSamples([]));
-    call<{ llm: { ready: boolean; sends_images_off_site: boolean; model: string | null } }>("/ingest/engines").then((e) => setLlmOcr(e.llm)).catch(() => setLlmOcr(null));
+    call<{ llm: { ready: boolean; sends_images_off_site: boolean; model: string | null } }>("/ingest/engines").then((e) => { setLlmOcr(e.llm); setOcria((e as unknown as { ocria?: { available: boolean; why_not: string | null } }).ocria ?? null); }).catch(() => setLlmOcr(null));
   }, []);
 
   async function readFile(f: File | undefined, expect: string, put: (t: string) => void) {
@@ -120,7 +121,10 @@ export default function RunPage() {
           <label>Or upload the note<br /><input type="file" accept=".pdf,.docx,.txt,.png,.jpg,.jpeg,.tif,.tiff" onChange={(e) => readFile(e.target.files?.[0], "clinical_note", setNote)} /></label>
           <label>Scan reader<br />
             <select value={reader} onChange={(e) => setReader(e.target.value)} aria-label="Scan reader">
-              <option value="auto">OCR (Tesseract)</option>
+              <option value="auto">Default reader</option>
+              <option value="tesseract">OCR (Tesseract, reads Hindi)</option>
+              <option value="ocria" disabled={!ocria?.available} title={ocria?.why_not ?? ""}>OCRia-nano (printed text and tables)</option>
+              <option value="ocria_check" disabled={!ocria?.available}>OCRia-nano, checked against Tesseract</option>
               <option value="llm" disabled={!llmOcr?.ready}>Vision model{llmOcr?.model ? ` (${llmOcr.model})` : ""}</option>
               <option value="both" disabled={!llmOcr?.ready}>Both, and compare</option>
             </select>
