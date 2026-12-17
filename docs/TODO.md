@@ -59,6 +59,15 @@ Everything measured so far is synthetic. Nothing here claims real-world accuracy
 | Insurer policy schedules and a decision-authority agreement | §26.2 |
 | A real `.sas7bdat`, a real `.sas` program, real Indian bills | Only synthetic files tested |
 | Cloud choice: Neptune implies AWS; Terraform is written for Azure | Item 8 |
+| **Mahi, 17 Dec 2026:** pick India in the Market dropdown (top of the menu) before an India demo | Menu still shows US and India screens |
+| **Mahi:** add `SMTP_HOST`, `SMTP_USER`, `SMTP_PASSWORD`, `ALERT_FROM`, `ALERT_TO` on Render (API service) | Email alerts are listed but not sent until then |
+| **Mahi:** confirm the TDS rate on hospital payments with finance; set `CODINGICT_TDS_PCT` on Render (default 10) | The app records TDS, it does not decide it |
+| **Mahi:** confirm approval limits by role; set `CODINGICT_TPA_LIMITS` on Render (default: coder ₹1,00,000, team lead no limit) | Desk authority is the organisation's decision |
+| **Mahi:** confirm the appeal window (default 30 days) with the first TPA/insurer partner | Contract or insurer rule, not a code default |
+| **Mahi:** first India customer type (TPA, insurer or hospital) and one design partner | Handoff 11.1; decides integrations and authority model |
+| **Mahi:** sandbox access for NHCX/ABDM, a bank or finance system for payment confirmation, and an insurer member lookup | Items 57, 65, 67 need real counterparts |
+| **Mahi:** Mediclaim Check: legal view on IRDAI intermediary rules, DPDP consent, India hosting, payment gateway before charging ₹100/month | Item 60 |
+| **Mahi:** run Showcase → Check everything before each client demo (LLM second opinion must be green) | Auto-coding needs the second opinion to agree |
 
 ## Blueprint v4.0 and operating-process gaps (17 Dec 2026)
 
@@ -114,6 +123,9 @@ Gaps the handoff names that the backlog did not already cover. Owner: A = this b
 | 71 | Security and privacy pack: threat model, data-flow inventory, PHI-safe logging check, retention/deletion, backup restore drill | WP-09 | P0 | B |
 | 72 | Docs the handoff asks for: TARGET_ARCHITECTURE, API_CONTRACTS, OPERATIONS_RUNBOOK, SECURITY_AND_DATA_PROTECTION, VALIDATION_REPORT, RELEASE_READINESS | 12.4 | High | B (docs) |
 | 73 | Europe: country-ready fields only; no country workflow until a launch country and partner are chosen | 4.3, WP-11 | P2 | O decides |
+| 74 | Send denial letters, payment advice and missing-document letters to the hospital or patient (email first) | IN | Follow-up | High | A |
+| 75 | Live bank/finance connector for payment instructions and confirmations | IN | WP-05.6 | Medium | A (needs owner's bank/finance partner) |
+| 76 | Live insurer/TPA member and policy lookup at pre-auth | IN | WP-05.1 | Medium | A (needs partner API) |
 
 ### Owner decisions added by v4
 
