@@ -56,9 +56,15 @@ class Workspace:
         self.conn.execute("CREATE INDEX IF NOT EXISTS events_enc ON events(encounter_id, occurred_at)")
         self.conn.commit()
         self.saver = SqliteSaver(self.conn)
-        if not any(self.flows_dir.glob("*.json")):
-            for f in default_flows("champion"):
+        # Seed each built-in flow once (new ones appear after an upgrade; ones a user deleted stay deleted).
+        seeded_path = self.flows_dir / ".seeded"
+        seeded = set(json.loads(seeded_path.read_text())) if seeded_path.exists() else \
+            {p.stem for p in self.flows_dir.glob("*.json")}
+        for f in default_flows("champion"):
+            if f["id"] not in seeded and not self._flow_path(f["id"]).exists():
                 self.save_flow(f)
+            seeded.add(f["id"])
+        seeded_path.write_text(json.dumps(sorted(seeded)))
 
     # ------------------------------------------------------------------ models
     def models(self) -> list[dict]:
@@ -243,13 +249,18 @@ class Workspace:
             self._event(eid, "ProviderQueryRequested", {"note": (view.get("review") or {}).get("note")}, actor, prov)
 
     def submit(self, text: str, flow_id: str = "autonomous-coding", encounter_id: str | None = None,
-               actor: str | None = None) -> dict:
+               actor: str | None = None, payer: str | None = None, date_of_service: str | None = None) -> dict:
         eid = encounter_id or f"enc-{uuid.uuid4().hex[:10]}"
         g = self.graph(flow_id)
         created = time.time()
-        self._event(eid, "EncounterReceived", {"flow_id": flow_id, "chars": len(text)}, actor)
-        g.invoke({"encounter_id": eid, "flow_id": flow_id, "text": text, "trace": [], "ports": {}, "outputs": {}},
-                 self._cfg(eid))
+        from .edits import PAYERS
+        if payer and payer not in PAYERS:
+            raise ValueError(f"Unknown payer '{payer}'; use one of {sorted(PAYERS)}")
+        dos = date_of_service or time.strftime("%Y-%m-%d")
+        self._event(eid, "EncounterReceived", {"flow_id": flow_id, "chars": len(text), "payer": payer or "none",
+                                               "date_of_service": dos}, actor)
+        g.invoke({"encounter_id": eid, "flow_id": flow_id, "text": text, "payer": payer or "none",
+                  "date_of_service": dos, "trace": [], "ports": {}, "outputs": {}}, self._cfg(eid))
         out = self._index(eid, flow_id, created)
         self._log_outcome(eid, out, actor)
         return out
@@ -307,6 +318,27 @@ class Workspace:
         keys = ["encounter_id", "created", "flow_id", "specialty", "status", "decision", "router_score",
                 "n_codes", "queue", "preview"]
         return [dict(zip(keys, r)) for r in self.conn.execute(q, args).fetchall()]
+
+    def replay_edits(self, eid: str, payer: str | None = None, date_of_service: str | None = None) -> dict:
+        """Re-run today's edit packs on a past claim (or proposal) and compare with what was recorded."""
+        from .edits import evaluate
+        fid = self._flow_of(eid)
+        if fid is None:
+            raise KeyError(eid)
+        v = self.graph(fid).get_state(self._cfg(eid)).values
+        claim, result = v.get("claim") or {}, v.get("result") or {}
+        if claim:
+            codes, em = [c["code"] for c in claim.get("icd10") or []], (claim.get("em") or {}).get("code")
+        else:
+            codes, em = (v.get("rules") or {}).get("codes") or [], v.get("em")
+        then = claim.get("edits") or result.get("edits")
+        now = evaluate(codes, em, v.get("text") or "", payer or (then or {}).get("payer") or v.get("payer"),
+                       date_of_service or (then or {}).get("date_of_service") or v.get("date_of_service"))
+        key = lambda r: {(f["edit"], f["message"]) for f in (r or {}).get("findings", [])}
+        return {"encounter_id": eid, "codes": codes, "em": em, "recorded": then, "replayed": now,
+                "same_packs": then is not None and then.get("packs") == now["packs"],
+                "added": sorted(m for _, m in key(now) - key(then)),
+                "removed": sorted(m for _, m in key(then) - key(now))}
 
     def stats(self) -> dict:
         rows = self.conn.execute("SELECT status, COUNT(*) FROM encounters GROUP BY status").fetchall()

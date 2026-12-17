@@ -8,6 +8,8 @@ import { api, type EncounterView, type FlowSummary, type Sample } from "@/lib/ap
 export default function Workbench() {
   const [flows, setFlows] = useState<FlowSummary[]>([]);
   const [flowId, setFlowId] = useState("autonomous-coding");
+  const [payer, setPayer] = useState("none");
+  const [dos, setDos] = useState("");
   const [samples, setSamples] = useState<Sample[]>([]);
   const [sample, setSample] = useState<Sample | null>(null);
   const [text, setText] = useState("");
@@ -25,7 +27,7 @@ export default function Workbench() {
 
   async function run() {
     setBusy(true); setErr(null);
-    try { setView(await api.run(text, flowId)); } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
+    try { setView(await api.run(text, flowId, payer, dos)); } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
   }
 
   const gold = sample && sample.text === text ? sample : null;
@@ -61,6 +63,19 @@ export default function Workbench() {
               {match != null && (match ? <span className="badge good">matches gold</span> : <span className="badge crit">differs from gold</span>)}
             </div>
           </div>
+        </div>
+        <div className="row" style={{ gap: 12, marginTop: 10 }}>
+          <label className="field" style={{ minWidth: 200 }}><span>Payer (claim edits)</span>
+            <select value={payer} onChange={(e) => setPayer(e.target.value)}>
+              <option value="none">Core edits only</option>
+              <option value="demo-payer-a">Demo Payer A (fictional, from 2027-01-01)</option>
+              <option value="demo-payer-b">Demo Payer B (fictional)</option>
+            </select>
+          </label>
+          <label className="field"><span>Date of service</span>
+            <input type="date" value={dos} onChange={(e) => setDos(e.target.value)} />
+          </label>
+          <span className="small muted" style={{ alignSelf: "end" }}>Edits run in flows that include a <i>Pre-bill claim edits</i> node, and on every final claim.</span>
         </div>
         <textarea rows={12} value={text} onChange={(e) => setText(e.target.value)} placeholder="Paste a clinical note..." />
         <div className="row" style={{ marginTop: 10 }}>

@@ -22,6 +22,7 @@ from .models.transformer import TransformerCoder, TransformerConfig
 from .pipeline import CodingPipeline
 from .router import Router
 from .rules import apply_guidelines, extract_facts
+from .safety import CODE_SET
 from .automl import search_blend
 from .data import load_dataset, load_feedback, load_unlabeled
 from .models.jepa import pretrain_jepa
@@ -131,7 +132,16 @@ def evaluate_claims(pipe: CodingPipeline, encs: list[Encounter], assembled: list
         if tp + fn:
             per_code.append({"code": c, "support": tp + fn, "precision": tp / (tp + fp) if tp + fp else 0.0,
                              "recall": tp / (tp + fn), "f1": 2 * tp / (2 * tp + fp + fn)})
+    n_pred = sum(len(p) for p in pred_codes)
+    n_gold = sum(len(g) for g in gold_codes)
+    code_quality = {
+        "unsupported_code_rate": sum(len(p - g) for p, g in zip(pred_codes, gold_codes)) / max(1, n_pred),
+        "missed_code_rate": sum(len(g - p) for p, g in zip(pred_codes, gold_codes)) / max(1, n_gold),
+        **evidence_coverage(pipe, encs[:200]),
+    }
     return {
+        "code_quality": code_quality,
+        "claim_edits": edit_effect(encs, assembled, correct),
         "em_accuracy": float(np.mean([p == g for p, g in em_pairs])) if em_pairs else None,
         "pipeline_claim_accuracy": float(correct.mean()),
         "routing": {
@@ -153,6 +163,33 @@ def evaluate_claims(pipe: CodingPipeline, encs: list[Encounter], assembled: list
         },
         "by_specialty": specialty,
         "per_code": sorted(per_code, key=lambda r: -r["support"]),
+    }
+
+
+def evidence_coverage(pipe: CodingPipeline, encs: list[Encounter]) -> dict:
+    """Share of model-derived codes that point at supporting text (rule-derived codes inherit theirs)."""
+    with_ev = total = 0
+    for e in encs:
+        x = pipe.extract(e.text)
+        rules, _ = pipe.guidelines(e.text, pipe.concepts_from(x["probs"]))
+        derived = {a["action"].split(" ", 1)[1] for a in rules.audit if a["action"].startswith("added ")}
+        for c in rules.codes:
+            if c not in derived:
+                total += 1
+                with_ev += bool(x["evidence"].get(c))
+    return {"evidence_coverage": with_ev / total if total else None, "evidence_sample": len(encs)}
+
+
+def edit_effect(encs: list[Encounter], assembled: list[dict], correct: np.ndarray) -> dict:
+    """How often pre-bill edits (core pack) would stop a claim, and whether the stopped claims were wrong."""
+    from .edits import evaluate as edits
+    deny_pred = np.array([not edits(a["rules"].codes, a["em"], e.text, "none", CODE_SET["effective_from"])["clean"]
+                          for e, a in zip(encs, assembled)])
+    deny_gold = np.array([not edits(e.codes, e.em, e.text, "none", CODE_SET["effective_from"])["clean"] for e in encs])
+    return {
+        "deny_rate_predicted": float(deny_pred.mean()),
+        "deny_precision_predicted": float((~correct[deny_pred]).mean()) if deny_pred.any() else None,
+        "deny_rate_gold": float(deny_gold.mean()),  # gold labels the edits reject (label noise, contradictory notes)
     }
 
 

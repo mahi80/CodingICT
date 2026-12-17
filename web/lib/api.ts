@@ -41,7 +41,27 @@ export type CodingResult = {
   assertions?: { code: string; status: AssertionStatus; spans: (Evidence & { status: AssertionStatus; section: string })[] }[];
   provenance?: Provenance;
   llm?: { agree: boolean; rationale: string; provider: string; model: string; confidence?: number };
+  edits?: EditResult;
+  would_auto?: boolean;
+  autonomy?: "auto" | "shadow";
 };
+
+export type EditFinding = { edit: string; pack: string; title: string; severity: "deny" | "review"; message: string; source: string };
+export type EditResult = {
+  payer: string;
+  date_of_service: string;
+  packs: { id: string; name: string; version: string }[];
+  edits_run: number;
+  not_in_force: string[];
+  findings: EditFinding[];
+  clean: boolean;
+};
+export type EditCatalog = {
+  payers: Record<string, string[]>;
+  packs: { id: string; name: string; scope: string; version: string;
+    edits: { id: string; title: string; severity: string; source: string; effective_from: string | null; effective_to: string | null }[] }[];
+};
+export type EditReplay = { encounter_id: string; recorded: EditResult | null; replayed: EditResult; same_packs: boolean; added: string[]; removed: string[] };
 
 export type AssertionStatus = "affirmed" | "negated" | "historical" | "family" | "uncertain";
 export type Finding = { id: string; severity: "hard" | "soft" | "info"; message: string; code?: string };
@@ -53,6 +73,7 @@ export type Provenance = {
   flow_id: string | null;
   flow_version: number | null;
   llm: { provider: string; model: string } | null;
+  edit_packs?: Record<string, string>;
   decided_at: number;
 };
 export type AuditEvent = {
@@ -75,6 +96,7 @@ export type Claim = {
   reviewer_note: string | null;
   changed_from_proposal: string[] | null;
   em_changed: boolean;
+  edits?: EditResult;
 };
 
 export type EncounterView = {
@@ -172,6 +194,7 @@ export type AutoLearn = {
   champion: string;
   running: string | null;
   runs: { job: string; model: string; base: string; reason: string; feedback: number; started: number; status?: string }[];
+  shadow?: { reviewed_in_shadow: number; would_auto: number; agreed: number; agreement: number | null; agreement_lower_95: number | null };
 };
 
 export type LlmSettings = {
@@ -219,6 +242,8 @@ export type Report = {
   claim_codes: Record<string, Metrics>;
   em_accuracy: number | null;
   pipeline_claim_accuracy: number;
+  code_quality?: { unsupported_code_rate: number; missed_code_rate: number; evidence_coverage: number | null; evidence_sample: number };
+  claim_edits?: { deny_rate_predicted: number; deny_precision_predicted: number | null; deny_rate_gold: number };
   routing: {
     target_precision: number;
     threshold: number;
@@ -283,7 +308,11 @@ export const api = {
   createFlow: (f: Omit<Flow, "id"> & { id?: string }) => req<{ flow: Flow; problems: Problem[] }>("/flows", { method: "POST", ...body(f) }),
   deleteFlow: (id: string) => req<{ deleted: string }>(`/flows/${id}`, { method: "DELETE" }),
   validateFlow: (f: Flow) => req<{ problems: Problem[] }>("/flows/validate", { method: "POST", ...body(f) }),
-  run: (text: string, flow_id: string) => req<EncounterView>("/encounters", { method: "POST", ...body({ text, flow_id }) }),
+  run: (text: string, flow_id: string, payer?: string, date_of_service?: string) =>
+    req<EncounterView>("/encounters", { method: "POST", ...body({ text, flow_id, payer: payer || null, date_of_service: date_of_service || null }) }),
+  editPacks: () => req<EditCatalog>("/edits/packs"),
+  replayEdits: (eid: string, payer?: string, dos?: string) =>
+    req<EditReplay>(`/encounters/${eid}/edits/replay?${new URLSearchParams({ ...(payer ? { payer } : {}), ...(dos ? { date_of_service: dos } : {}) })}`),
   encounters: (status?: string) =>
     req<{ items: EncounterRow[]; stats: Record<string, number> }>(`/encounters${status ? `?status=${status}` : ""}`),
   encounter: (id: string) => req<EncounterView>(`/encounters/${id}`),

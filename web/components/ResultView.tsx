@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import type { CodeItem, EncounterView, Evidence } from "@/lib/api";
+import type { CodeItem, EditResult, EncounterView, Evidence } from "@/lib/api";
 import { pct } from "@/lib/api";
 
 function Highlighted({ text, spans, active }: { text: string; spans: Evidence[]; active: Evidence[] }) {
@@ -174,6 +174,8 @@ export default function ResultView({ view }: { view: EncounterView }) {
         </div>
       )}
 
+      {r.edits && <EditsCard edits={r.edits} title="Pre-bill claim edits" />}
+
       {r.llm && (
         <div className="card">
           <h3>LLM second opinion</h3>
@@ -217,6 +219,13 @@ export default function ResultView({ view }: { view: EncounterView }) {
             <span className="small muted">source: {claim.source}{claim.changed_from_proposal ? ` · coder changed ${claim.changed_from_proposal.join(", ")}` : ""}{claim.em_changed ? " · E/M changed" : ""}</span>
           </div>
           {claim.reviewer_note && <p className="small" style={{ marginTop: 8 }}>Coder note: {claim.reviewer_note}</p>}
+          {claim.edits && (
+            <div className="small" style={{ marginTop: 8 }}>
+              <span className={`badge ${claim.edits.clean ? "good" : "crit"}`}>{claim.edits.clean ? "passes edits" : "would be denied as built"}</span>{" "}
+              <span className="muted">{claim.edits.payer} · DOS {claim.edits.date_of_service}</span>
+              {claim.edits.findings.map((f, i) => <div key={i} className="muted">{f.edit}: {f.message}</div>)}
+            </div>
+          )}
         </div>
       )}
 
@@ -226,9 +235,40 @@ export default function ResultView({ view }: { view: EncounterView }) {
           {" "}· rules {r.provenance.rules_version} · safety {r.provenance.safety_version}
           {r.provenance.flow_id ? ` · flow ${r.provenance.flow_id}` : ""}
           {r.provenance.llm ? ` · LLM ${r.provenance.llm.provider}/${r.provenance.llm.model}` : ""}
+          {r.provenance.edit_packs ? ` · edits ${Object.entries(r.provenance.edit_packs).map(([k, v]) => `${k}@${v}`).join(", ")}` : ""}
           {" "}· {new Date(r.provenance.decided_at * 1000).toLocaleString()}
         </div>
       )}
+    </div>
+  );
+}
+
+export function EditsCard({ edits, title }: { edits: EditResult; title: string }) {
+  return (
+    <div className="card">
+      <div className="row">
+        <h3 style={{ margin: 0 }}>{title}</h3>
+        <span className={`badge ${edits.clean && edits.findings.length === 0 ? "good" : edits.clean ? "warn" : "crit"}`}>
+          {edits.clean ? (edits.findings.length ? "▲ denial risk" : "✓ clean") : "■ would be denied"}
+        </span>
+        <span className="spacer" />
+        <span className="small muted">payer {edits.payer} · DOS {edits.date_of_service} · {edits.edits_run} edits in force
+          {edits.not_in_force.length ? ` · not in force: ${edits.not_in_force.join(", ")}` : ""}</span>
+      </div>
+      {edits.findings.length > 0 && (
+        <table className="t" style={{ marginTop: 8 }}><tbody>
+          {edits.findings.map((f, i) => (
+            <tr key={i}>
+              <td className="mono">{f.edit}</td>
+              <td><span className={`badge ${f.severity === "deny" ? "crit" : "warn"}`}>{f.severity}</span></td>
+              <td className="small">{f.message}<div className="muted">{f.source}</div></td>
+            </tr>
+          ))}
+        </tbody></table>
+      )}
+      <div className="small muted" style={{ marginTop: 6 }}>
+        Deterministic rules with effective dates and payer scope; packs {edits.packs.map((p) => `${p.id}@${p.version}`).join(", ")}. Same claim, same date, same answer.
+      </div>
     </div>
   );
 }

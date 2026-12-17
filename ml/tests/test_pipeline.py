@@ -56,7 +56,7 @@ def test_default_flows_are_valid(pipe, tmp_path):
     p, _ = pipe
     ws = _workspace(p, tmp_path)
     flows = ws.flows()
-    assert {f["id"] for f in flows} == {"autonomous-coding", "behavioral-health-review", "cognitive-coding"}
+    assert {f["id"] for f in flows} == {"autonomous-coding", "behavioral-health-review", "cognitive-coding", "pilot-shadow"}
     assert all(f["valid"] for f in flows)
 
 

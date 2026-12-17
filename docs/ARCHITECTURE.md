@@ -74,9 +74,10 @@ version.
 | `model.ensemble` | out | AutoML blend; blank fields = values chosen at training |
 | `rules.icd10` | out | per-rule enable list |
 | `em.mdm` | out | |
-| `route.automl` | auto / review | threshold override |
+| `route.automl` | auto / review | threshold override; autonomy `auto` or `shadow` (always review, record the would-be decision) |
 | `gate.consensus` | agree / discrepancy | transformer and TF-IDF disagree on any code |
 | `gate.validation` | pass / exception | blocks on hard findings, or hard + soft (default) |
+| `edits.prebill` | pass / exception | payer pack (or the encounter's payer); blocks on deny, or deny + review (default) |
 | `llm.review` | agree / disagree | provider, model, minimum confidence, fail-safe on outage |
 | `gate.flags` | clean / flagged | any guideline flag |
 | `gate.confidence` | pass / fail | min margin from the decision threshold |
@@ -145,11 +146,29 @@ artifacts/champion.json   {"model": "<name>", "previous": ..., "promoted_at": ..
 * The approval status is re-read every 30 seconds, so a revocation takes effect quickly.
 * `app/api/[...path]` forwards to FastAPI with a shared `BACKEND_TOKEN` and the signed-in email. FastAPI rejects any call without the token, and admin endpoints check the email against `ADMIN_EMAILS`. On Render the API is a private service with no public URL.
 
+## Pre-bill claim edits (`edits.py`)
+
+Coding answers "what does the note support?"; edits answer "will this claim be accepted as built?".
+They are written rules, never learned weights:
+
+* each edit has an id, a severity (`deny`: rejected as built; `review`: denial or audit risk), a source,
+  an effective-date window and belongs to a pack with a payer scope;
+* a pack's version is a hash of its rules' content, and decisions record `edit_packs` in provenance;
+* the date of service selects which edits are in force, so the same claim on the same date always gets
+  the same answer; `GET /encounters/{id}/edits/replay` re-runs today's packs on a past claim and
+  reports findings added or removed;
+* every final claim records its edit result too, whether or not the flow had an edits node, because
+  the coder has the final say but the claim shows whether it would pass;
+* `core` holds structural ICD-10-CM / E/M edits; `demo-payer-a` and `demo-payer-b` are fictional packs
+  that show payer scope and effective dating.
+
 ## Evaluation protocol
 
 * Split: 2/3 train (extractors, JEPA), 1/6 dev (AutoML blend, router selection and threshold, RL re-calibration), 1/6 test (every reported number and the promotion gate).
 * Claim accuracy is **exact match** on the full ICD-10 code set, plus E/M when the gold label has one.
 * Encounters with guideline flags always go to review.
+* Also reported: unsupported- and missed-code rates, evidence coverage (on 200 notes), and how often
+  the core edits would deny predicted and gold claims.
 
 ## Security notes
 

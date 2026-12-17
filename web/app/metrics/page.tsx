@@ -114,6 +114,30 @@ function Metrics() {
         </div>
       )}
 
+      {rep.code_quality && rep.claim_edits && (
+        <div className="grid g2" style={{ marginTop: 16 }}>
+          <div className="card">
+            <h2>Code-level quality</h2>
+            <table className="t"><tbody>
+              <tr><td>Unsupported codes <span className="muted small">(billed, not in gold)</span></td><td className="num">{pct(rep.code_quality.unsupported_code_rate, 2)}</td></tr>
+              <tr><td>Missed codes <span className="muted small">(in gold, not billed)</span></td><td className="num">{pct(rep.code_quality.missed_code_rate, 2)}</td></tr>
+              <tr><td>Evidence coverage <span className="muted small">(model codes with a source span, {rep.code_quality.evidence_sample} notes)</span></td><td className="num">{pct(rep.code_quality.evidence_coverage)}</td></tr>
+            </tbody></table>
+            <p className="muted small">Attention always returns some span, so coverage shows traceability, not that the span is the right one.</p>
+          </div>
+          <div className="card">
+            <h2>Pre-bill claim edits on the test set</h2>
+            <table className="t"><tbody>
+              <tr><td>Predicted claims the core edits would deny</td><td className="num">{pct(rep.claim_edits.deny_rate_predicted, 2)}</td></tr>
+              <tr><td>…of which the codes were wrong vs gold</td><td className="num">{pct(rep.claim_edits.deny_precision_predicted)}</td></tr>
+              <tr><td>Gold claims the core edits would deny</td><td className="num">{pct(rep.claim_edits.deny_rate_gold, 2)}</td></tr>
+            </tbody></table>
+            <p className="muted small">Edits find claims that cannot be billed as built (for example a note documenting both type 1 and type 2
+              diabetes). They complement the model&apos;s accuracy rather than measure it: such claims need a provider query.</p>
+          </div>
+        </div>
+      )}
+
       {rep.automl && (
         <div className="grid g2" style={{ marginTop: 16 }}>
           {typeof rep.automl.blend === "object" && rep.automl.blend && (

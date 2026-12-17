@@ -1034,5 +1034,16 @@
     "jepa": null,
     "feedback_added": 0
   },
-  "train_seconds": 1725.0
+  "train_seconds": 1725.0,
+  "code_quality": {
+    "unsupported_code_rate": 0.004200878365476418,
+    "missed_code_rate": 0.004200878365476418,
+    "evidence_coverage": 1.0,
+    "evidence_sample": 200
+  },
+  "claim_edits": {
+    "deny_rate_predicted": 0.0045,
+    "deny_precision_predicted": 0.0,
+    "deny_rate_gold": 0.006
+  }
 }

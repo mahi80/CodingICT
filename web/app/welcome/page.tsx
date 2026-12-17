@@ -18,6 +18,8 @@ const STEPS = [
 const WHY = [
   ["Evidence for every code", "Each code links to the sentence that supports it, so coders and auditors see why it was chosen."],
   ["Fails safe", "Unsure, conflicting or flagged claims go to a person, never straight to the payer."],
+  ["Clean claims, not just codes", "Versioned pre-bill edits check each claim against the rules in force for the payer on the date of service, and any past decision can be replayed."],
+  ["Autonomy you earn", "Start in shadow mode: coders confirm every claim while the system's would-be decisions are measured. Turn automation on only where agreement is proven."],
   ["Learns from your coders", "Reviews feed reinforcement learning, behind a promotion gate that blocks regressions."],
   ["Your data, no code", "Upload labeled notes as CSV or JSON and train. AutoML picks the models and thresholds."],
   ["Your workflow", "Drag and drop flows: specialty queues, rule checks, LLM second opinion, webhooks, on LangGraph."],
@@ -86,7 +88,7 @@ export default async function Welcome({ searchParams }: { searchParams: Promise<
       </section>
 
       <section>
-        <h2>Why it is better</h2>
+        <h2>What sets it apart</h2>
         <div className="why">
           {WHY.map(([t, d]) => (
             <div className="card" key={t}><b>{t}</b><p>{d}</p></div>

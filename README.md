@@ -17,6 +17,8 @@ regressions.
 * **Learns from feedback**: GRPO fine-tunes the concept model on reviewed claims; a new version replaces the champion only if it is no worse on held-out data.
 * **Bring your data**: upload labeled notes (CSV / JSON / JSONL) on the Data page and train. No code.
 * **Decision safety** (from the platform blueprint): graded hard/soft validation findings, ConText-style assertion checks (negated, historical, family, uncertain), out-of-distribution and prompt-injection stops, calibrated router (ECE, Brier, selective risk), versions recorded with every decision, an append-only audit log, governed feedback and idempotent claim hand-off. See [docs/BLUEPRINT.md](docs/BLUEPRINT.md) for the section-by-section traceability matrix.
+* **Pre-bill claim edits** (after an Optum benchmark): a versioned, deterministic edit engine judges whether a claim can be billed as built: Excludes1, secondary-only codes, integral symptoms, specificity, age, new vs established, E/M support, and code-set validity on the date of service. Each edit has a source, an effective-date window and a payer scope. Packs are content-hashed and recorded with each decision, and any past claim can be replayed against today's packs. `POST /edits/check` is a model-free claim pre-check.
+* **Autonomy you control**: set any router to *shadow*. A coder confirms every claim while the router's would-be decisions are recorded, and the Learning page shows agreement with a 95% lower bound, so automation is switched on only where it has been earned. See [docs/COMPETITIVE.md](docs/COMPETITIVE.md).
 * **Approval-only access**: Google or Microsoft sign-in; an admin approves each person. Deploys to Render with one Blueprint.
 
 > The bundled model is trained on **synthetic** notes from `ml/codingict/synth.py`, and the gold codes come from the same rule engine the pipeline uses. Numbers below show the system works end to end; they are not a claim about accuracy on real clinical notes. Do not put real PHI into a demo deployment.
@@ -42,6 +44,9 @@ Held-out test set: 2,000 synthetic encounters (7 specialties, 56 ICD-10-CM codes
 | Selective risk (wrong among auto-coded) | 1.3% |
 | Router calibration | ECE 1.5%, Brier 0.022 |
 | Router model chosen by AutoML | lightgbm (from 6 candidates) |
+| Unsupported / missed codes | 0.42% / 0.42% of billed / gold codes |
+| Predicted claims the core edits would deny | 0.45% (all matched gold: contradictory notes) |
+| Gold claims the core edits would deny | 0.60% (the generator's label noise, type 1 + type 2 diabetes) |
 
 What these show: guideline rules on top of concept extraction beat predicting billing codes directly (exact match 81.9% → 98.1%), and the router meets its precision target on unseen data. On these templated synthetic notes the TF-IDF extractor is slightly better than the from-scratch transformer, so AutoML gave the transformer a blend weight of 0; the transformer still provides the evidence highlighting. Real notes, which are longer and less regular, are where a pretrained transformer encoder is expected to win; `models/transformer.py` is written so that swapping in one changes a single class.
 
@@ -69,7 +74,7 @@ npm install && npm run dev                            # http://localhost:3000
 
 Or `docker compose up` (set `AUTH_SECRET`, and the sign-in variables below, in your shell or a `.env` file).
 
-Tests: `cd ml && pytest` (49 tests: rules, MDM, pipeline, LangGraph pause/resume, flow validation, GRPO, LLM routing with a fake model, sign-in approval, backend token, and the blueprint's Appendix B safety scenarios). `cd web && npm run typecheck && npm run build`.
+Tests: `cd ml && pytest` (57 tests: rules, MDM, pipeline, LangGraph pause/resume, flow validation, GRPO, LLM routing with a fake model, sign-in approval, backend token, the blueprint's Appendix B safety scenarios, claim edits with effective dates and replay, and shadow mode). `cd web && npm run typecheck && npm run build`.
 
 ## Train on your own data
 
@@ -135,10 +140,10 @@ web/              Next.js 16 app: landing, workbench, flow editor, review queue,
 artifacts/models/ trained demo model (synthetic-v1)
 experiments/      LLM audit and GRPO feedback experiments
 video/            narration script, frame renderer and ffmpeg assembly for the landing-page video
-docs/             ARCHITECTURE.md, SCALING.md
+docs/             ARCHITECTURE.md, BLUEPRINT.md, COMPETITIVE.md, SCALING.md
 render.yaml       Render Blueprint
 ```
 
 The landing-page video is generated: `node video/frames.js video/build/frames` renders slides and app screenshots, `python video/tts.py --out video/build/vo` narrates `video/script.json` with OpenRouter text-to-speech (`openai/gpt-audio`), and `python video/build.py --frames video/build/frames --vo video/build/vo --out web/public` assembles `intro.mp4` with captions.
 
-See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how it works, [docs/BLUEPRINT.md](docs/BLUEPRINT.md) for what is built against the platform blueprint, and [docs/SCALING.md](docs/SCALING.md) for the path to production.
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how it works, [docs/BLUEPRINT.md](docs/BLUEPRINT.md) for what is built against the platform blueprint, [docs/COMPETITIVE.md](docs/COMPETITIVE.md) for positioning against Optum's public products and the claims this project does not make, and [docs/SCALING.md](docs/SCALING.md) for the path to production.

@@ -26,6 +26,7 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.types import interrupt
 
 from .codes import EM_LEVELS, ICD10, title
+from .edits import PAYERS, evaluate as evaluate_edits
 from .pipeline import CodingPipeline, specialty_of
 from .rules import RULE_IDS, RulesResult, apply_guidelines, extract_facts
 from .synth import SPECIALTIES
@@ -39,6 +40,8 @@ class FlowState(TypedDict, total=False):
     encounter_id: str
     flow_id: str
     text: str
+    payer: str
+    date_of_service: str
     probs: list[float]
     transformer_probs: list[float]
     baseline_probs: list[float]
@@ -206,7 +209,10 @@ def _arr(s: dict, key: str):
 @node("route.automl", "AutoML router", "logic",
       "Predicts P(claim fully correct) with the model family AutoML selected (logistic, forests, boosting, LightGBM or MLP). High scores go straight to billing.",
       outputs=["auto", "review"],
-      fields=[Field_("threshold", "Auto-code threshold", "number", None, help="Blank = threshold calibrated to the target precision")],
+      fields=[Field_("threshold", "Auto-code threshold", "number", None, help="Blank = threshold calibrated to the target precision"),
+              Field_("autonomy", "Autonomy", "select", "auto", options=["auto", "shadow"],
+                     help="shadow = a coder confirms every claim; the router's would-be decision is recorded, so "
+                          "automation is earned on measured agreement before it is switched on")],
       requires=["concepts", "codes", "em"], produces=["routing"])
 def _router(s, cfg, ctx):
     pipe = ctx.pipe
@@ -216,6 +222,13 @@ def _router(s, cfg, ctx):
     feats = pipe.features(s["text"], p, s["concepts"], rules, s["em"], s["mdm"], pt, pb)
     thr = float(cfg["threshold"]) if cfg.get("threshold") is not None else None
     routing = pipe.route(p, rules, feats, pt, pb, threshold=thr, text=s["text"])
+    routing["would_auto"] = routing["decision"] == "auto"
+    if (cfg.get("autonomy") or "auto") == "shadow":
+        routing["autonomy"] = "shadow"
+        if routing["decision"] == "auto":
+            routing = {**routing, "decision": "review", "reasons": list(routing.get("reasons") or []) + [
+                f"Shadow mode: the router would have auto-coded this claim (score {routing['router_score']:.2f}); "
+                "a coder confirms it while automation is being earned"]}
     s2 = {**s, "features": feats}
     return {"features": feats, "routing": routing, "result": _present(s2, ctx, routing),
             "_port": routing["decision"]}
@@ -297,6 +310,31 @@ def _gate_validation(s, cfg, ctx):
         result.update(decision="review", reasons=list(result.get("reasons") or []) +
                       [f"Validation ({f['severity']}): {f['message']}" for f in hits])
     return {"result": result, "_port": "exception" if hits else "pass"}
+
+
+@node("edits.prebill", "Pre-bill claim edits", "logic",
+      "Versioned, deterministic claim edits for the payer on the date of service (structure, Excludes1, "
+      "secondary-only codes, specificity, age, E/M support, payer policy). 'deny' edits mean the claim would be "
+      "rejected as built; 'review' edits mean likely denial or audit risk. Nothing is learned: same claim, same "
+      "date, same answer.",
+      outputs=["pass", "exception"],
+      fields=[Field_("payer", "Payer", "select", "from encounter", options=["from encounter", *PAYERS]),
+              Field_("block_on", "Block on", "select", "deny+review", options=["deny", "deny+review"])],
+      requires=["codes", "em"])
+def _edits(s, cfg, ctx):
+    payer = cfg.get("payer") or "from encounter"
+    payer = (s.get("payer") or "none") if payer == "from encounter" else payer
+    result = dict(s.get("result") or _present(s, ctx))
+    ed = evaluate_edits(s["rules"]["codes"], s.get("em"), s["text"], payer, s.get("date_of_service"))
+    blocking = {"deny"} | ({"review"} if (cfg.get("block_on") or "deny+review") == "deny+review" else set())
+    hits = [f for f in ed["findings"] if f["severity"] in blocking]
+    result["edits"] = ed
+    if result.get("provenance"):
+        result["provenance"] = {**result["provenance"], "edit_packs": {p["id"]: p["version"] for p in ed["packs"]}}
+    if hits:
+        result.update(decision="review", reasons=list(result.get("reasons") or []) +
+                      [f"Claim edit {f['edit']} ({f['severity']}): {f['message']}" for f in hits])
+    return {"result": result, "payer": payer, "_port": "exception" if hits else "pass"}
 
 
 @node("gate.flags", "Rule-flag gate", "logic",
@@ -389,6 +427,8 @@ def _claim(s, cfg, ctx):
         "em_changed": em != proposed_em,
         "finalized_at": time.time(),
     }
+    # The coder has the final say, but the claim records whether it would pass the edits in force.
+    claim["edits"] = evaluate_edits(codes, em, s["text"], s.get("payer") or "none", s.get("date_of_service"))
     if review and ctx.feedback_path is not None:
         ctx.feedback_path.parent.mkdir(parents=True, exist_ok=True)
         with ctx.feedback_path.open("a") as f:
@@ -400,6 +440,8 @@ def _claim(s, cfg, ctx):
                 "final_codes": codes, "final_em": em, "action": review.get("action"),
                 "note": review.get("note"), "reason": review.get("reason"), "reviewer": review.get("reviewer"),
                 "trainable": _trainable(review), "ts": time.time(),
+                "would_auto": (s.get("routing") or {}).get("would_auto"),
+                "autonomy": (s.get("routing") or {}).get("autonomy", "auto"),
                 "changed": claim["changed_from_proposal"], "em_changed": claim["em_changed"],
             }) + "\n")
     out = {"claim": claim, "status": "finalized"}
@@ -630,20 +672,40 @@ def default_flows(model: str) -> list[dict]:
     cognitive = {
         "id": "cognitive-coding", "name": "Cognitive coding (LLM second opinion)", "settings": {"model": model},
         "description": "Zero-touch only when every gate passes: AutoML router, validation (assertion context, code set, "
-                       "out-of-distribution, injected instructions), an LLM audit (Ollama or OpenRouter) and model "
-                       "consensus. Any exception goes to a human.",
+                       "out-of-distribution, injected instructions), pre-bill claim edits, an LLM audit (Ollama or "
+                       "OpenRouter) and model consensus. Any exception goes to a human.",
         "nodes": [
             _n("note", "input.note", 0, 130), _n("tf", "model.transformer", 210, 40),
             _n("tfidf", "model.tfidf", 210, 220), _n("ens", "model.ensemble", 420, 130),
             _n("rules", "rules.icd10", 630, 130), _n("em", "em.mdm", 840, 130),
             _n("router", "route.automl", 1050, 130), _n("valid", "gate.validation", 1260, 40),
-            _n("llm", "llm.review", 1470, 40), _n("check", "gate.consensus", 1680, 40),
-            _n("review", "review.human", 1680, 300), _n("claim", "output.claim", 1910, 130),
+            _n("edits", "edits.prebill", 1470, 40),
+            _n("llm", "llm.review", 1680, 40), _n("check", "gate.consensus", 1890, 40),
+            _n("review", "review.human", 1890, 300), _n("claim", "output.claim", 2120, 130),
         ],
         "edges": [_e("note", "tf"), _e("tf", "tfidf"), _e("tfidf", "ens"), _e("ens", "rules"), _e("rules", "em"),
                   _e("em", "router"), _e("router", "valid", "auto"), _e("router", "review", "review"),
-                  _e("valid", "llm", "pass"), _e("valid", "review", "exception"),
+                  _e("valid", "edits", "pass"), _e("valid", "review", "exception"),
+                  _e("edits", "llm", "pass"), _e("edits", "review", "exception"),
                   _e("llm", "check", "agree"), _e("llm", "review", "disagree"),
                   _e("check", "claim", "agree"), _e("check", "review", "discrepancy"), _e("review", "claim")],
     }
-    return [standard, bh, cognitive]
+    pilot = {
+        "id": "pilot-shadow", "name": "Pilot: shadow mode + pre-bill edits", "settings": {"model": model},
+        "description": "How a new customer starts: autonomy is off, so a coder confirms every claim while the router's "
+                       "would-be decisions are recorded. Pre-bill edits for the payer run before review, and the "
+                       "Learning page reports how often the router and the coders agreed, so automation is switched "
+                       "on only for cohorts where it has been earned.",
+        "nodes": [
+            _n("note", "input.note", 0, 130), _n("tf", "model.transformer", 210, 40),
+            _n("tfidf", "model.tfidf", 210, 220), _n("ens", "model.ensemble", 420, 130),
+            _n("rules", "rules.icd10", 630, 130), _n("em", "em.mdm", 840, 130),
+            _n("router", "route.automl", 1050, 130, {"autonomy": "shadow"}),
+            _n("edits", "edits.prebill", 1260, 130), _n("review", "review.human", 1470, 130),
+            _n("claim", "output.claim", 1680, 130),
+        ],
+        "edges": [_e("note", "tf"), _e("tf", "tfidf"), _e("tfidf", "ens"), _e("ens", "rules"), _e("rules", "em"),
+                  _e("em", "router"), _e("router", "claim", "auto"), _e("router", "edits", "review"),
+                  _e("edits", "review", "pass"), _e("edits", "review", "exception"), _e("review", "claim")],
+    }
+    return [standard, bh, cognitive, pilot]

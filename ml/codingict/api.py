@@ -27,6 +27,7 @@ from pydantic import BaseModel, Field
 
 from .codes import EM_LEVELS, ICD10
 from .data import parse_records, to_encounters
+from .edits import catalog as edits_catalog, evaluate as evaluate_edits
 from .flow import FlowError, palette, validate_flow
 from .graph import Workspace, slug
 from .llm import LLMSettings, draft_query
@@ -174,6 +175,8 @@ def flow_mermaid(fid: str) -> dict:
 class RunRequest(BaseModel):
     text: str = Field(min_length=20, max_length=50000)
     flow_id: str = "autonomous-coding"
+    payer: str | None = Field(default=None, max_length=40)
+    date_of_service: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
 
 
 class ReviewRequest(BaseModel):
@@ -188,7 +191,7 @@ class ReviewRequest(BaseModel):
 @app.post("/encounters")
 def run_encounter(req: RunRequest, x_user_email: str | None = Header(default=None)) -> dict:
     t = time.perf_counter()
-    out = _guard(ws().submit, req.text, req.flow_id, None, x_user_email)
+    out = _guard(ws().submit, req.text, req.flow_id, None, x_user_email, req.payer, req.date_of_service)
     out["latency_ms"] = round((time.perf_counter() - t) * 1000, 1)
     return out
 
@@ -244,6 +247,30 @@ def llm_settings() -> dict:
             "ollama": LLMSettings.from_env("ollama").public(),
             "openrouter": LLMSettings.from_env("openrouter").public(),
             "privacy": "OpenRouter sends note text to a third-party API; use Ollama to keep notes on your own servers."}
+
+
+class EditCheck(BaseModel):
+    codes: list[str] = Field(max_length=50)
+    em: str | None = None
+    text: str = Field(default="", max_length=50000)
+    payer: str | None = Field(default=None, max_length=40)
+    date_of_service: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
+
+
+@app.get("/edits/packs")
+def edit_packs() -> dict:
+    return edits_catalog()
+
+
+@app.post("/edits/check")
+def edit_check(req: EditCheck) -> dict:
+    """Claim pre-check: run the edits in force for a payer and date of service on any claim, no model involved."""
+    return _guard(evaluate_edits, req.codes, req.em, req.text, req.payer, req.date_of_service)
+
+
+@app.get("/encounters/{eid}/edits/replay")
+def edit_replay(eid: str, payer: str | None = None, date_of_service: str | None = None) -> dict:
+    return _guard(ws().replay_edits, eid, payer, date_of_service)
 
 
 @app.get("/encounters/{eid}/audit")
@@ -393,11 +420,33 @@ def _feedback_count() -> int:
     return sum(1 for l in p.read_text().splitlines() if l.strip()) if p.exists() else 0
 
 
+def shadow_agreement() -> dict:
+    """Shadow mode: how often coders kept exactly what the router would have auto-coded."""
+    p = ws().feedback_path
+    recs = [json.loads(l) for l in p.read_text().splitlines() if l.strip()] if p.exists() else []
+    shadow = [r for r in recs if r.get("autonomy") == "shadow" and r.get("would_auto")]
+    agreed = [r for r in shadow if r.get("action") == "approve" or
+              (r.get("action") == "edit" and not r.get("changed") and not r.get("em_changed"))]
+    n = len(shadow)
+    return {"reviewed_in_shadow": sum(r.get("autonomy") == "shadow" for r in recs), "would_auto": n,
+            "agreed": len(agreed), "agreement": len(agreed) / n if n else None,
+            # one-sided 95% lower bound (Wilson) so a handful of lucky agreements does not unlock autonomy
+            "agreement_lower_95": _wilson_lower(len(agreed), n)}
+
+
+def _wilson_lower(k: int, n: int, z: float = 1.645) -> float | None:
+    if not n:
+        return None
+    p = k / n
+    return (p + z * z / (2 * n) - z * ((p * (1 - p) + z * z / (4 * n)) / n) ** 0.5) / (1 + z * z / n)
+
+
 def _autolearn_state() -> dict:
     st = json.loads(AUTOLEARN_STATE.read_text()) if AUTOLEARN_STATE.exists() else {"runs": [], "feedback_at_last_run": 0}
     st["every"] = AUTOLEARN_EVERY
     st["feedback"] = _feedback_count()
     st["champion"] = ws().champion()
+    st["shadow"] = shadow_agreement()
     st["running"] = None
     for r in st["runs"]:
         if (JOBS / f"{r['job']}.json").exists():

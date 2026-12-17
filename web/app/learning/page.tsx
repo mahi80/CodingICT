@@ -79,6 +79,23 @@ export default function Learning() {
         </div>
       </div>
 
+      {st.shadow && (
+        <div className="card" style={{ marginBottom: 16 }}>
+          <h2>Earning autonomy <span className="muted small">(shadow mode)</span></h2>
+          <p className="small muted" style={{ marginTop: 0 }}>
+            In a flow whose router is set to <i>shadow</i>, a coder confirms every claim and the router&apos;s would-be
+            decision is recorded. Switch the router to <i>auto</i> only when coders kept what it would have sent,
+            judged on the cautious lower bound rather than the raw rate.
+          </p>
+          <div className="grid g4">
+            <div className="stat"><div className="l">Reviewed in shadow</div><div className="v">{st.shadow.reviewed_in_shadow}</div></div>
+            <div className="stat"><div className="l">Router would auto-code</div><div className="v">{st.shadow.would_auto}</div></div>
+            <div className="stat"><div className="l">Coders agreed</div><div className="v">{st.shadow.agreement == null ? "-" : pct(st.shadow.agreement)}</div></div>
+            <div className="stat"><div className="l">95% lower bound</div><div className="v">{st.shadow.agreement_lower_95 == null ? "-" : pct(st.shadow.agreement_lower_95)}</div></div>
+          </div>
+        </div>
+      )}
+
       <div className="card" style={{ marginBottom: 16 }}>
         <h2>Runs</h2>
         {st.runs.length === 0 ? (

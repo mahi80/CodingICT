@@ -71,8 +71,8 @@ All in `ml/tests/test_blueprint_scenarios.py` unless noted.
 | 17 | APIs and events | Partial | REST endpoints for encounters, review, audit, flows, models, training, RL; events follow the envelope (event id, type, encounter, time, producer, actor, versions). `/v1` prefix and claim submit/acknowledge endpoints are roadmap |
 | 21–23 | Dual-market platform | Roadmap | the shared core here is the US outpatient path |
 | 24 | Amazon Neptune graph | Roadmap | depends on licensed terminology releases |
-| 26 | US NCCI/MUE, India TPA adjudication | Roadmap | new rule plugins next to `rules.py`, toggled per flow like R1–R12 |
-| 27 | Zero-touch gates, bounded correction loop | Done for coding | STP only when router, validation, LLM and consensus gates all pass (cognitive flow); a failed hard rule is never overridden by an LLM |
+| 26 | US NCCI/MUE, India TPA adjudication | Partial | `edits.py`: versioned claim-edit packs with sources, effective dates, payer scope, content-hash versions and replay (`edits.prebill` node, `/edits/check`). The core pack has structural ICD-10-CM / E/M edits; real NCCI/MUE tables (procedure-level) and India TPA policy computation are roadmap |
+| 27 | Zero-touch gates, bounded correction loop | Done for coding | STP only when router, validation, pre-bill edits, LLM and consensus gates all pass (cognitive flow); a failed hard rule is never overridden by an LLM; per-flow autonomy with shadow mode and a Wilson lower bound on coder agreement |
 | 28 | Canonical evidence-linked claim | Partial | codes with evidence spans, rule results, provenance and review history; billing line items are roadmap |
 | 29 | Output contracts (FHIR, X12 837, NHCX) | Roadmap | `output.webhook` is the hand-off point |
 | 31 | Licensing | Done by scope | ICD-10-CM titles are public domain; no CPT, SNOMED or LOINC content is shipped |
