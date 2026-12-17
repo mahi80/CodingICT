@@ -711,3 +711,6 @@ def default_flows(model: str) -> list[dict]:
                   _e("edits", "review", "pass"), _e("edits", "review", "exception"), _e("review", "claim")],
     }
     return [standard, bh, cognitive, pilot]
+
+
+from . import flow_steps  # noqa: E402,F401  (registers the extra steps)
