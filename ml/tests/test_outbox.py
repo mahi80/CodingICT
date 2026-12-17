@@ -132,3 +132,15 @@ def test_send_endpoint_needs_a_finalized_claim_and_a_target(pipe, tmp_path, monk
     assert any(e["event_type"] == "ClaimQueuedForBilling" for e in c.get(f"/encounters/{eid}/audit").json())
     assert c.get("/outbox").json()["counts"] == {"pending": 1}
     api.ws.cache_clear(); outbox_api._box.cache_clear()
+
+
+def test_background_worker_starts_only_with_interval_and_secret(monkeypatch):
+    from codingict import outbox_api
+    started = []
+    monkeypatch.setattr(outbox_api.threading, "Thread", lambda **kw: type("T", (), {"start": lambda self: started.append(kw)})())
+    monkeypatch.delenv("OUTBOX_WORKER_SECONDS", raising=False); monkeypatch.setenv("OUTBOX_SIGNING_SECRET", "s")
+    outbox_api._start_worker(); assert not started
+    monkeypatch.setenv("OUTBOX_WORKER_SECONDS", "30"); monkeypatch.delenv("OUTBOX_SIGNING_SECRET")
+    outbox_api._start_worker(); assert not started
+    monkeypatch.setenv("OUTBOX_SIGNING_SECRET", "s")
+    outbox_api._start_worker(); assert len(started) == 1 and started[0]["args"] == (30.0,)

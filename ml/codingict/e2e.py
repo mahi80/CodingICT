@@ -67,8 +67,25 @@ def _finish(ws, eid: str, ctx: dict, steps: list[dict]) -> dict:
             steps.append(_step("estimate", "skipped", "no policy given" if not policy else "no bill lines were read"))
     else:
         steps.append(_step("bill", "skipped", "no bill given"))
+    steps.append(_queue_for_billing(ws, eid, claim))
     return {"encounter_id": eid, "stage": "complete", "steps": steps, "estimate": est,
             "claim_links": {"fhir": f"/encounters/{eid}/claim/fhir", "x12": f"/encounters/{eid}/claim/x12"}}
+
+
+def _queue_for_billing(ws, eid: str, claim: dict) -> dict:
+    """Put the finalized claim in the outbox when a billing endpoint is configured; the outbox worker sends it."""
+    import os
+    target = os.environ.get("BILLING_WEBHOOK_URL", "")
+    if not target:
+        return _step("billing", "not_configured", "no billing endpoint (BILLING_WEBHOOK_URL) is set")
+    from .outbox_api import approval_of, box
+    try:
+        msg = box().enqueue(claim, target, approval_of(claim))
+    except ValueError as e:
+        return _step("billing", "blocked", str(e))
+    if not msg["duplicate"]:
+        ws._event(eid, "ClaimQueuedForBilling", {"message_id": msg["id"], "idempotency_key": msg["key"], "approval": msg["approval"]})
+    return _step("billing", "queued", f"message {msg['id']} is {msg['state']}", message_id=msg["id"])
 
 
 def run(ws, note: str, flow_id: str | None, actor: str | None, payer: str | None, dos: str | None,

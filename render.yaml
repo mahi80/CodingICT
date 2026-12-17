@@ -43,6 +43,12 @@ services:
         value: meta-llama/llama-3.3-70b-instruct
       - key: CODINGICT_AUTOLEARN_EVERY   # start a GRPO run after this many new reviews (0 = manual only)
         value: "50"
+      - key: BILLING_WEBHOOK_URL         # https endpoint that receives finalized claims (set in the dashboard)
+        sync: false
+      - key: OUTBOX_SIGNING_SECRET       # shared HMAC secret for X-CodingICT-Signature (set in the dashboard)
+        sync: false
+      - key: OUTBOX_WORKER_SECONDS       # send queued claims every N seconds (needs the secret)
+        value: "60"
 
   # Next.js UI + Google / Microsoft sign-in + authenticated proxy to the API.
   - type: web

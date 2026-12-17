@@ -1,7 +1,7 @@
 FROM python:3.12-slim
 WORKDIR /app
 # OCR for scanned PDFs and images (tesseract), and poppler to draw PDF pages for it.
-RUN apt-get update && apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-eng poppler-utils \
+RUN apt-get update && apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-eng tesseract-ocr-osd poppler-utils \
  && rm -rf /var/lib/apt/lists/*
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 # CPU-only PyTorch keeps the image small; swap the index URL for a CUDA build on GPU hosts.

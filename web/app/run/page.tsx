@@ -27,9 +27,9 @@ Surgeon Fees 18,000.00
 CGST/SGST 5% 2,220.00
 Grand Total 46,620.00`;
 
-const LABEL: Record<string, string> = { coding: "Coding", eligibility: "Eligibility", bill: "Bill", estimate: "Policy estimate" };
-const TONE: Record<string, string> = { done: "#1f7a4d", needs_coder: "#a86200", skipped: "#6b7280", not_configured: "#6b7280" };
-const STATUS: Record<string, string> = { done: "Done", needs_coder: "Waiting for a coder", skipped: "Skipped", not_configured: "Not connected" };
+const LABEL: Record<string, string> = { coding: "Coding", eligibility: "Eligibility", bill: "Bill", estimate: "Policy estimate", billing: "Send to billing" };
+const TONE: Record<string, string> = { done: "#1f7a4d", queued: "#1f7a4d", needs_coder: "#a86200", blocked: "#b42318", skipped: "#6b7280", not_configured: "#6b7280" };
+const STATUS: Record<string, string> = { done: "Done", queued: "Queued", blocked: "Blocked", needs_coder: "Waiting for a coder", skipped: "Skipped", not_configured: "Not connected" };
 const money = (n: number) => n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
@@ -56,6 +56,19 @@ export default function RunPage() {
     call<Policy[]>("/policies").then(setPolicies).catch(() => setPolicies([]));
     call<Sample[]>("/samples").then(setSamples).catch(() => setSamples([]));
   }, []);
+
+  async function readFile(f: File | undefined, expect: string, put: (t: string) => void) {
+    if (!f) return;
+    setErr(null); setBusy(true);
+    try {
+      const r = await call<{ text: string; route: string; reasons: string[]; class: { label: string } }>(
+        `/ingest/document?filename=${encodeURIComponent(f.name)}&expect=${expect}`, { method: "POST", body: await f.arrayBuffer() });
+      put(r.text);
+      const shown = r.reasons.filter((x) => !x.startsWith("no malware scanner"));
+      if (r.route !== "auto") setErr(`Check the text before running: ${shown.join("; ")}.`);
+    } catch (e) { setErr((e as Error).message); }
+    finally { setBusy(false); }
+  }
 
   async function start() {
     setErr(null); setBusy(true); setRun(null);
@@ -91,6 +104,7 @@ export default function RunPage() {
               {samples.slice(0, 20).map((s) => <option key={s.id} value={s.id}>{s.id}: {s.specialty}</option>)}
             </select>
           </label>
+          <label>Or upload the note<br /><input type="file" accept=".pdf,.docx,.txt,.png,.jpg,.jpeg,.tif,.tiff" onChange={(e) => readFile(e.target.files?.[0], "clinical_note", setNote)} /></label>
           <label>Date of service<br /><input type="date" value={dos} onChange={(e) => setDos(e.target.value)} /></label>
         </div>
         <textarea rows={9} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Paste the clinical note. Synthetic notes only on a demo deployment." aria-label="Clinical note" />
@@ -101,6 +115,7 @@ export default function RunPage() {
         <textarea rows={6} value={billText} onChange={(e) => setBillText(e.target.value)} placeholder="Paste the itemised hospital bill, or leave empty to code only." aria-label="Bill text" />
         <div className="row">
           <button className="ghost" onClick={() => setBillText(DEMO_BILL)}>Use a synthetic bill</button>
+          <label>Or upload the bill<br /><input type="file" accept=".pdf,.docx,.txt,.png,.jpg,.jpeg,.tif,.tiff" onChange={(e) => readFile(e.target.files?.[0], "invoice", setBillText)} /></label>
           <label>Policy<br />
             <select value={policyId} onChange={(e) => setPolicyId(e.target.value)} aria-label="Policy">
               <option value="">No policy</option>

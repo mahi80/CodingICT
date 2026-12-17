@@ -4,18 +4,37 @@ POST /encounters/{eid}/send     queue a finalized claim for the billing endpoint
 GET  /outbox                    messages and their state
 POST /outbox/run                send what is due now (admin)
 POST /outbox/{mid}/requeue      send a dead message again (admin)
-Signing uses OUTBOX_SIGNING_SECRET; without it nothing is sent.
+Signing uses OUTBOX_SIGNING_SECRET; without it nothing is sent. With OUTBOX_WORKER_SECONDS > 0 a background
+worker sends due messages on that interval, so nobody has to press "run".
 """
 from __future__ import annotations
 
 import os
+import threading
 from functools import lru_cache
 
 from fastapi import APIRouter, Header, HTTPException
 
 from .outbox import NotApproved, Outbox, run_once
 
-router = APIRouter(tags=["outbox"])
+_stop = threading.Event()
+
+
+def _loop(every: float) -> None:
+    while not _stop.wait(every):
+        try:
+            run_once(box(), os.environ.get("OUTBOX_SIGNING_SECRET", ""))
+        except Exception as e:  # never kill the worker; the next tick tries again
+            print(f"outbox worker: {e}", flush=True)
+
+
+def _start_worker() -> None:
+    every = float(os.environ.get("OUTBOX_WORKER_SECONDS", "0") or 0)
+    if every > 0 and os.environ.get("OUTBOX_SIGNING_SECRET"):
+        threading.Thread(target=_loop, args=(every,), name="outbox-worker", daemon=True).start()
+
+
+router = APIRouter(tags=["outbox"], on_startup=[_start_worker])
 
 
 @lru_cache(maxsize=4)

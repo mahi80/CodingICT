@@ -51,6 +51,7 @@ def test_run_then_resume_reaches_an_estimate_with_no_retyping(client):
     assert names["eligibility"]["status"] == "not_configured"      # honest: no real payer check exists here
     assert out["estimate"]["estimate"] is True and out["estimate"]["totals"]
     assert out["claim_links"]["fhir"].endswith("/claim/fhir")
+    assert names["billing"]["status"] == "not_configured"
 
 
 def test_without_a_bill_the_claim_still_completes_and_estimate_is_skipped(client):
@@ -69,3 +70,20 @@ def test_bad_policy_id_is_rejected_and_unknown_is_404(client):
     assert client.post("/e2e/run", json={**b, "policy_id": "../etc/passwd"}, headers=H).status_code == 422
     assert client.post("/e2e/run", json={**b, "policy_id": "nope"}, headers=H).status_code == 404
     assert client.get("/e2e/enc-doesnotexist").status_code == 404
+
+
+def test_completed_run_queues_the_claim_once_when_billing_is_configured(client, monkeypatch):
+    from codingict import outbox_api
+    outbox_api._box.cache_clear()
+    monkeypatch.setenv("BILLING_WEBHOOK_URL", "https://billing.example.test/claims")
+    out = client.post("/e2e/run", json={"text": NOTE}, headers=H).json()
+    eid = out["encounter_id"]
+    if out["stage"] == "needs_coder":
+        client.post(f"/encounters/{eid}/review", json={"action": "approve"}, headers=H)
+        out = client.get(f"/e2e/{eid}").json()
+    step = {s["step"]: s for s in out["steps"]}["billing"]
+    assert step["status"] == "queued"
+    again = client.get(f"/e2e/{eid}").json()                      # checking again does not queue a second copy
+    assert {s["step"]: s for s in again["steps"]}["billing"]["message_id"] == step["message_id"]
+    assert client.get("/outbox").json()["counts"] == {"pending": 1}
+    outbox_api._box.cache_clear()
