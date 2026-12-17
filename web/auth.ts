@@ -7,6 +7,9 @@ import { accessOf, recordLogin } from "@/lib/backend";
 
 /** Local development only. Never set this on a deployed service. */
 export const AUTH_DISABLED = process.env.AUTH_DISABLED === "1";
+// Production (CODINGICT_ENV=production, or any Render service) must never run without sign-in.
+const PRODUCTION = process.env.CODINGICT_ENV === "production" || ["true", "1", "yes"].includes((process.env.RENDER ?? "").toLowerCase());
+if (AUTH_DISABLED && PRODUCTION) throw new Error("AUTH_DISABLED=1 is for local development only and cannot be used in production");
 
 const providers = [];
 if (process.env.AUTH_GOOGLE_ID) providers.push(Google);
