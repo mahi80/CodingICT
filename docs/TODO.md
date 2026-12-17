@@ -73,7 +73,7 @@ retrieval, policies, router/training), **O** = owner decision or purchase.
 | 38 | WHO ICD-10 code set and India rule pack; PM-JAY/CGHS package-rate tables | IN | v4 §6.2 | First for IN | B |
 | 39 | IRDAI timers: 1 h pre-auth, 3 h discharge, breach alerts and on-time % | IN | Process doc | **Done** (`tpa/clocks.py`, `/tpa/timeliness`, countdown on the cashless screen); alerts by message still open | A |
 | 40 | Waiting-period and pre-existing-disease check at pre-auth (call existing policy rules, no edits to `policies/`) | IN | Process doc | **Done** (`tpa/eligibility.py`; approving over it needs a reason) | A |
-| 41 | Claim-file checklist, missing-document letters, reminders; reimbursement-claim route | IN | Process doc | High | A |
+| 41 | Claim-file checklist, missing-document letters, reminders; reimbursement-claim route | IN | Process doc | **Partly done**: checklist, letter, reminder list, settlement needs a complete file or a note (`tpa/documents.py`); reimbursement route and sending letters by email/SMS open | A |
 | 42 | Encounter assembly: merge documents of one visit, split multi-patient scans, patient-ID match, duplicate warning | Both | Process doc | High | A |
 | 43 | Work assignment and ageing, specialty queues; desk approval limit and must-sign list enforced | Both | Process doc | High | A |
 | 44 | Lanes named green/yellow/red in UI; charge cap on auto-coding; 2-5% of auto-coded claims to QA weekly with agreement score | Both | v4 §4 | High | A (UI, sampling) + B (router cap) |

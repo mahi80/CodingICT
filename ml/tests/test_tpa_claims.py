@@ -31,9 +31,13 @@ def test_full_cashless_path_with_enhancement_and_capped_settlement(c):
     k = c.discharge(k["id"], DOCTOR, BILL)
     assert k["state"] == "discharged"
     assert k["proposed_settlement"] == min(k["policy_estimate"]["payable"], 40000)
+    with pytest.raises(ClaimError):
+        c.settle(k["id"], DESK, k["proposed_settlement"])                # claim file incomplete
+    for d in k["documents"]["missing"]:
+        k = c.add_document(k["id"], DOCTOR, d, f"{d}.pdf")
     k = c.settle(k["id"], DESK, k["proposed_settlement"])
     assert k["state"] == "settled"
-    kinds = [e["kind"] for e in k["events"]]
+    kinds = [e["kind"] for e in k["events"] if e["kind"] != "DocumentReceived"]
     assert kinds == ["PreauthRequested", "PreauthApproved", "EnhancementRequested", "EnhancementApproved", "FinalBillSubmitted", "Settled"]
 
 
@@ -136,3 +140,26 @@ def test_waiting_periods_reported_and_override_needs_a_note(c):
     with pytest.raises(ClaimError):
         c.approve(k["id"], DESK, 200000)
     assert c.approve(k["id"], DESK, 200000, "condition not declared and not present before the policy; see records")["state"] == "approved"
+
+
+def test_claim_file_checklist_letter_and_reminder(c):
+    k = _new(c)
+    assert k["documents"]["route"] == "cashless" and not k["documents"]["complete"]
+    assert "discharge_summary" in k["documents"]["missing"]
+    for d in ("claim_form", "id_proof", "preauth_letter", "final_bill"):
+        k = c.add_document(k["id"], DOCTOR, d, f"{d}.pdf")
+    with pytest.raises(ClaimError):
+        c.add_document(k["id"], DOCTOR, "selfie", "x.jpg")
+    r = c.request_documents(k["id"], DESK)
+    assert r["letter"]["missing"] == ["discharge_summary", "pharmacy_bills", "investigation_reports"]
+    assert "Discharge summary" in r["letter"]["text"]
+    assert c.reminders_due() == []
+    base = c.now()
+    c.now = lambda: base + 8 * 86400
+    due = c.reminders_due()
+    assert due and due[0]["missing"] == ["discharge_summary", "pharmacy_bills", "investigation_reports"]
+    for d in due[0]["missing"]:
+        k = c.add_document(k["id"], DOCTOR, d, f"{d}.pdf")
+    assert k["documents"]["complete"] and c.reminders_due() == []
+    with pytest.raises(ClaimError):
+        c.request_documents(k["id"], DESK)

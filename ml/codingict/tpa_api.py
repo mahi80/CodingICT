@@ -81,6 +81,33 @@ def listing(state: str | None = None) -> list[dict]:
     return claims().list(state)
 
 
+class Doc(BaseModel):
+    doc: str = Field(max_length=40)
+    name: str = Field(min_length=1, max_length=200)
+
+
+@router.post("/claims/{cid}/documents")
+def add_document(cid: str, body: Doc, x_user_email: str | None = Header(default=None)) -> dict:
+    c = _call(claims().get, cid)
+    return _call(claims().add_document, cid, _hospital(c["hospital"]), body.doc, body.name)
+
+
+@router.post("/claims/{cid}/request-documents")
+def request_documents(cid: str, x_user_email: str | None = Header(default=None)) -> dict:
+    return _call(claims().request_documents, cid, _who(x_user_email))
+
+
+@router.get("/reminders")
+def reminders() -> list[dict]:
+    return claims().reminders_due()
+
+
+@router.get("/document-types")
+def document_types() -> dict:
+    from .tpa import documents
+    return {"types": documents.DOCS, "required": documents.REQUIRED}
+
+
 @router.get("/timeliness")
 def timeliness() -> dict:
     return claims().timeliness()

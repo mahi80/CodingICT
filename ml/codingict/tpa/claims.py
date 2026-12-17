@@ -21,6 +21,7 @@ from pathlib import Path
 
 from . import clocks as _clocks
 from .eligibility import check as _eligibility
+from . import documents as _docs
 
 OPEN = {"requested", "approved", "enhancement_requested", "discharged", "query"}
 
@@ -43,7 +44,10 @@ class Claims:
         self.db.commit()
 
     # ------------------------------------------------------------------ storage
+    DERIVED = ("events", "clocks", "clock", "documents", "letter")
+
     def _save(self, c: dict) -> None:
+        c = {k: v for k, v in c.items() if k not in self.DERIVED}
         self.db.execute("INSERT INTO tpa_claims VALUES (?,?,?,?) ON CONFLICT(id) DO UPDATE SET state=excluded.state, body=excluded.body",
                         (c["id"], c["created"], c["state"], json.dumps(c)))
 
@@ -58,6 +62,7 @@ class Claims:
         c = json.loads(r[0])
         c["events"] = [{"at": e[0], "kind": e[1], "actor": e[2], **json.loads(e[3])} for e in
                        self.db.execute("SELECT at, kind, actor, body FROM tpa_events WHERE claim=? ORDER BY at", (cid,)).fetchall()]
+        c["documents"] = _docs.checklist(c.get("route", "cashless"), c.get("received_docs") or {}, bool(c.get("accident")))
         c["clocks"] = _clocks.clocks(c["events"], self.now())
         c["clock"] = _clocks.current(c["clocks"])
         return c
@@ -199,6 +204,9 @@ class Claims:
         cap = min(c["approved_total"], c["sum_insured_left"])
         if amount < 0 or amount > cap + 0.005:
             raise ClaimError(f"the settlement must be between 0 and {cap:,.2f} (approved amount and sum insured left)")
+        if not c["documents"]["complete"] and not note.strip():
+            raise ClaimError("the claim file is missing " + ", ".join(_docs.DOCS[d].lower() for d in c["documents"]["missing"])
+                             + ": request them, or add a note saying why you settle without them")
         if abs(amount - c["proposed_settlement"]) > 0.005 and not note.strip():
             raise ClaimError("the amount differs from the proposed settlement: add a note saying why")
         c.update(state="settled", settled_amount=_r(amount), settled_by=actor)
@@ -207,3 +215,45 @@ class Claims:
             self._event(cid, "Settled", actor, {"amount": c["settled_amount"], "proposed": c["proposed_settlement"], "note": note})
             self.db.commit()
         return self.get(cid)
+
+    # ------------------------------------------------------------------ claim file
+    def add_document(self, cid: str, actor: str, doc: str, name: str) -> dict:
+        if doc not in _docs.DOCS:
+            raise ClaimError(f"unknown document type {doc}")
+        c = self.get(cid)
+        if c["state"] in ("settled", "denied"):
+            raise ClaimError(f"the claim is already {c['state']}")
+        c.setdefault("received_docs", {})[doc] = {"name": name[:200], "by": actor, "at": self.now()}
+        with self.lock:
+            self._save(c); self._event(cid, "DocumentReceived", actor, {"doc": doc, "name": name[:200]}); self.db.commit()
+        return self.get(cid)
+
+    def request_documents(self, cid: str, actor: str) -> dict:
+        import datetime as dt
+        c = self.get(cid)
+        missing = c["documents"]["missing"]
+        if not missing:
+            raise ClaimError("nothing is missing from the claim file")
+        out = _docs.letter(c, missing, dt.date.fromtimestamp(self.now()))
+        with self.lock:
+            stored = dict(c)
+            stored["documents_requested"] = {"missing": missing, "remind_on": out["remind_on"], "at": self.now()}
+            self._save(stored)
+            self._event(cid, "DocumentsRequested", actor, {"missing": missing, "remind_on": out["remind_on"]})
+            self.db.commit()
+        return {**self.get(cid), "letter": out}
+
+    def reminders_due(self) -> list[dict]:
+        import datetime as dt
+        today = dt.date.fromtimestamp(self.now()).isoformat()
+        out = []
+        for (b,) in self.db.execute("SELECT body FROM tpa_claims").fetchall():
+            c = json.loads(b)
+            req = c.get("documents_requested")
+            if not req or c["state"] in ("settled", "denied"):
+                continue
+            still = [d for d in req["missing"] if d not in (c.get("received_docs") or {})]
+            if still and req["remind_on"] <= today:
+                out.append({"id": c["id"], "patient": c["patient"], "hospital": c["hospital"], "missing": still,
+                            "remind_on": req["remind_on"]})
+        return out

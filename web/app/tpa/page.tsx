@@ -10,6 +10,9 @@ type Claim = {
   approved_total: number; sum_insured_left?: number; proposed_settlement?: number; settled_amount?: number; patient_share?: number;
   notes?: string[]; discharge_notes?: string[]; policy_estimate?: { payable: number; billed: number };
   final_bill?: { checks: { findings: string[] }; risk: { code: string; what: string; rule_out_first: string }[] };
+  documents?: { route: string; complete: boolean; missing: string[]; items: { doc: string; label: string; received: boolean; file: string | null }[] };
+  documents_requested?: { missing: string[]; remind_on: string };
+  letter?: { text: string; remind_on: string };
   events?: Ev[]; clock?: Clock | null; clocks?: Clock[]; waiting_period_blocking?: boolean;
   eligibility?: { findings: { rule: string; clause: string; status: string; detail: string }[]; blocking: boolean; advice: string };
 };
@@ -39,7 +42,7 @@ const STATE: Record<string, [string, string]> = {
 };
 const EVENT: Record<string, string> = {
   PreauthRequested: "Pre-auth requested", PreauthApproved: "Pre-auth approved", EnhancementRequested: "Enhancement requested",
-  EnhancementApproved: "Enhancement approved", FinalBillSubmitted: "Final bill submitted", Settled: "Settled", QueryRaised: "Query raised", Denied: "Denied",
+  EnhancementApproved: "Enhancement approved", FinalBillSubmitted: "Final bill submitted", DocumentReceived: "Document received", DocumentsRequested: "Missing documents requested", Settled: "Settled", QueryRaised: "Query raised", Denied: "Denied",
 };
 const DEMO_BILL = `SYNTHETIC DEMO DATA - not a real patient
 Demo Hospital (fictional)
@@ -77,12 +80,14 @@ export default function TpaPage() {
   const [bill, setBill] = useState("");
   const [admission, setAdmission] = useState(() => new Date().toISOString().slice(0, 10));
   const [times, setTimes] = useState<Timeliness | null>(null);
+  const [reminders, setReminders] = useState<{ id: string; patient: string; missing: string[] }[]>([]);
   const [now, setNow] = useState(() => Date.now() / 1000);
   useEffect(() => { const t = setInterval(() => setNow(Date.now() / 1000), 30_000); return () => clearInterval(t); }, []);
 
   const load = useCallback(async () => {
     setList(await call<Claim[]>("/tpa/claims").catch(() => []));
     setTimes(await call<Timeliness>("/tpa/timeliness").catch(() => null));
+    setReminders(await call<{ id: string; patient: string; missing: string[] }[]>("/tpa/reminders").catch(() => []));
   }, []);
   useEffect(() => {
     load();
@@ -109,6 +114,7 @@ export default function TpaPage() {
           <div><div className="muted small">Decided within the IRDAI limit</div><strong style={{ fontSize: 20 }}>{times.on_time_pct == null ? "none yet" : `${times.on_time_pct}%`}</strong> <span className="muted small">{times.on_time} of {times.decided}</span></div>
           <div><div className="muted small">Over the limit now</div><strong style={{ fontSize: 20, color: times.overdue_now ? "#b42318" : undefined }}>{times.overdue_now}</strong></div>
           <div><div className="muted small">Missed the limit</div><strong style={{ fontSize: 20 }}>{times.breached}</strong></div>
+          <div><div className="muted small">Document reminders due</div><strong style={{ fontSize: 20, color: reminders.length ? "#a86200" : undefined }}>{reminders.length}</strong>{reminders.length > 0 && <div className="small">{reminders.map((r) => r.patient).join(", ")}</div>}</div>
           <div className="muted small" style={{ maxWidth: 360 }}>Limits: 1 hour to decide a cashless request or enhancement, 3 hours for final authorisation at discharge (IRDAI, May 2024). A query to the hospital does not stop the clock.</div>
         </div>
       )}
@@ -212,12 +218,31 @@ export default function TpaPage() {
               </div>
             )}
 
+            {sel.documents && (
+              <div className="grid" style={{ gap: 6 }}>
+                <h3 style={{ margin: "6px 0 0" }}>Claim file {sel.documents.complete ? <span style={{ color: "#1f7a4d", fontSize: 14 }}>complete</span> : <span style={{ color: "#a86200", fontSize: 14 }}>{sel.documents.missing.length} missing</span>}</h3>
+                <ul className="small" style={{ margin: 0, paddingLeft: 18 }}>
+                  {sel.documents.items.map((d) => (
+                    <li key={d.doc} style={{ marginBottom: 3 }}>
+                      <span style={{ color: d.received ? "#1f7a4d" : "#a86200", fontWeight: 600 }}>{d.received ? "Received" : "Missing"}</span> {d.label}
+                      {!d.received && !["settled", "denied"].includes(sel.state) && (
+                        <button className="ghost" style={{ marginLeft: 8, padding: "1px 8px" }} disabled={busy}
+                          onClick={() => go("documents", { doc: d.doc, name: `${d.label} (received)` })}>Mark received</button>)}
+                    </li>))}
+                </ul>
+                {!sel.documents.complete && !["settled", "denied"].includes(sel.state) && (
+                  <div className="row"><button disabled={busy} onClick={() => go("request-documents", {})}>Send missing-document letter</button>
+                    {sel.documents_requested && <span className="muted small">Last asked; reminder on {sel.documents_requested.remind_on}</span>}</div>)}
+                {sel.letter && <pre className="small" style={{ whiteSpace: "pre-wrap", background: "#f6f7f4", padding: 10, borderRadius: 6, margin: 0 }}>{sel.letter.text}</pre>}
+              </div>
+            )}
+
             <h3 style={{ margin: "6px 0 0" }}>History</h3>
             <table className="t small">
               <tbody>{(sel.events ?? []).map((e, k) => (
                 <tr key={k}><td style={{ whiteSpace: "nowrap" }}>{new Date(e.at * 1000).toLocaleString()}</td><td>{EVENT[e.kind] ?? e.kind}</td>
                   <td className="muted">{e.actor}</td>
-                  <td className="muted">{["approved_total", "estimate", "amount", "proposed_settlement"].filter((k2) => typeof e[k2] === "number").map((k2) => money(e[k2] as number)).join(" · ")}{e.note ? ` · ${e.note}` : ""}{e.reason ? ` · ${e.reason}` : ""}{e.question ? ` · ${e.question}` : ""}</td></tr>))}
+                  <td className="muted">{["approved_total", "estimate", "amount", "proposed_settlement"].filter((k2) => typeof e[k2] === "number").map((k2) => money(e[k2] as number)).join(" · ")}{e.note ? ` · ${e.note}` : ""}{e.reason ? ` · ${e.reason}` : ""}{e.question ? ` · ${e.question}` : ""}{typeof e.name === "string" ? ` · ${e.name}` : ""}</td></tr>))}
               </tbody>
             </table>
           </section>
