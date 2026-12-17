@@ -41,3 +41,51 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm run build
+  web-smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - uses: actions/setup-node@v4
+        with: { node-version: "22" }
+      - name: Install Python dependencies
+        working-directory: ml
+        run: |
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -e ".[dev]"
+          pip install -r ../scripts/requirements-smoke.txt
+      - name: Install Chromium
+        run: python -m playwright install --with-deps chromium
+      - name: Build web
+        working-directory: web
+        run: |
+          npm ci
+          npm run build
+      - name: Run browser smoke test
+        run: |
+          set -euo pipefail
+          SHOTS="$RUNNER_TEMP/smoke-shots"
+          mkdir -p "$SHOTS" "$RUNNER_TEMP/smoke-artifacts"
+          cp -r artifacts/. "$RUNNER_TEMP/smoke-artifacts/"
+          cleanup() { kill ${BACKEND_PID:-} ${SIGNED_OUT_PID:-} ${APP_PID:-} 2>/dev/null || true; }
+          trap cleanup EXIT
+          (cd ml && exec env CODINGICT_ARTIFACTS="$RUNNER_TEMP/smoke-artifacts" python -m uvicorn codingict.api:app --host 127.0.0.1 --port 8000) > "$RUNNER_TEMP/backend.log" 2>&1 &
+          BACKEND_PID=$!
+          (cd web && exec env AUTH_SECRET=ci-smoke-secret-not-for-production AUTH_TRUST_HOST=true CODINGICT_API_URL=http://127.0.0.1:8000 node node_modules/next/dist/bin/next start -p 3100) > "$RUNNER_TEMP/web-signed-out.log" 2>&1 &
+          SIGNED_OUT_PID=$!
+          (cd web && exec env AUTH_SECRET=ci-smoke-secret-not-for-production AUTH_DISABLED=1 CODINGICT_API_URL=http://127.0.0.1:8000 node node_modules/next/dist/bin/next start -p 3101) > "$RUNNER_TEMP/web-app.log" 2>&1 &
+          APP_PID=$!
+          python scripts/smoke_web.py --signed-out-url http://127.0.0.1:3100 --app-url http://127.0.0.1:3101 --out "$SHOTS"
+      - name: Show service logs on failure
+        if: failure()
+        run: |
+          for f in backend.log web-signed-out.log web-app.log; do
+            if [ -f "$RUNNER_TEMP/$f" ]; then echo "::group::$f"; tail -n 120 "$RUNNER_TEMP/$f"; echo "::endgroup::"; fi
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: web-smoke-screenshots
+          path: ${{ runner.temp }}/smoke-shots
+          if-no-files-found: warn
