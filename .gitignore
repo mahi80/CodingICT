@@ -28,3 +28,7 @@ artifacts/champion.json
 artifacts/autolearn.json
 web/.env*
 !web/.env.example
+
+# licensed or third-party terms: never commit
+data/reference/rxnorm/
+data/reference/snomed/

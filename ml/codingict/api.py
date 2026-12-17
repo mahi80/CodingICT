@@ -32,6 +32,7 @@ from .flow import FlowError, palette, validate_flow
 from .graph import Workspace, slug
 from .assistant_api import router as assistant_router
 from .intake_api import router as intake_router
+from .refdata_api import router as refdata_router
 from .llm import LLMSettings, draft_query
 from .users import UserStore, admin_emails
 
@@ -51,6 +52,7 @@ if not BACKEND_TOKEN:
 
 app.include_router(intake_router)
 app.include_router(assistant_router)
+app.include_router(refdata_router)
 
 
 @app.middleware("http")
