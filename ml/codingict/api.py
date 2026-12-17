@@ -36,6 +36,7 @@ from .query_api import router as query_router
 from .stp_api import router as stp_router
 from .codeset_api import router as codeset_router
 from .e2e_api import router as e2e_router
+from .validate_api import router as validate_router
 from . import flow_versions, refdata
 from . import tenant as tenancy
 from .flow_versions_api import router as flow_versions_router
@@ -66,6 +67,7 @@ app.include_router(query_router)
 app.include_router(stp_router)
 app.include_router(codeset_router)
 app.include_router(e2e_router)
+app.include_router(validate_router)
 
 
 @app.middleware("http")
