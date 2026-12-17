@@ -17,8 +17,11 @@ class GraphStore(Protocol):
         """
         ...
 
-    def path(self, a: str, b: str) -> list[str]:
-        """Shortest node-id path from a to b, or [] when either is unknown/disconnected."""
+    def path(self, a: str, b: str, as_of=None) -> list[str]:
+        """Shortest node-id path from a to b, or [] when either is unknown/disconnected.
+
+        When `as_of` is given, only nodes and edges valid on that date are traversed.
+        """
         ...
 
     def evidence_for(self, encounter: str, code: str) -> list[dict]:

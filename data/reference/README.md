@@ -14,4 +14,5 @@ The app reads these through `ml/codingict/refdata.py` (`GET /reference/status`, 
 and `ml/codingict/ncci.py`, which turns each fetched quarter into a versioned claim-edit pack
 (`ncci-2026Q4`, version `2026Q4`) used by the `medicare` payer in `edits.py`.
 The coding model ships with a 303-code outpatient catalog (`ml/codingict/codes.py`), a curated subset of
-the FY2027 ICD-10-CM file. Using the full code set means retraining and re-validating it.
+the FY2027 ICD-10-CM file. FY2026 and FY2027 are both loaded so `/codeset/check` and `graphstore/reference.py`
+answer by date of service. Using the full code set means retraining and re-validating it.

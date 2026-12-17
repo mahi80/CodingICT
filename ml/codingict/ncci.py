@@ -168,6 +168,11 @@ def _load(qdir: Path) -> Quarter | None:
     return Quarter(quarter, start, end, ptp, mue)
 
 
+def load_quarter(qdir: Path) -> Quarter | None:
+    """Parsed quarter (PTP/MUE tables) for one directory; None when it has no tables."""
+    return _load(Path(qdir))
+
+
 def _codes(c: ClaimCtx) -> list[str]:
     out = [c.em.strip().upper()] if c.em else []
     out += [p.strip().upper() for p in c.procedures if p and p.strip()]

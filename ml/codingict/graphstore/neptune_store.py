@@ -54,7 +54,10 @@ class NeptuneStore:
                 {"nodes": rows},
             )
         if es:
-            rows = [{"key": e.get("id") or f"{e.get('tenant', 'global')}|{e['source']}|{e['rel']}|{e['target']}|{e.get('effective_from', '')}",
+            rows = [{"key": e.get("id") or "|".join(str(x) for x in (
+                        e.get("tenant", "global"), e["source"], e["rel"], e["target"],
+                        e.get("valid_from", ""), e.get("valid_to", ""),
+                        e.get("effective_from", ""), e.get("effective_to", ""), e.get("edition", ""))),
                      "source": e["source"], "target": e["target"], "rel": e["rel"],
                      "tenant": e.get("tenant", "global"), "props": json.dumps(e)} for e in es]
             self._run(
@@ -72,8 +75,8 @@ class NeptuneStore:
         if as_of in (None, ""):
             return dict(versions[sorted(versions)[-1]])
         want = edition_of(as_of)
-        if want in versions:
-            return dict(versions[want]) if active_on(versions[want], as_of) else None
+        if want in versions and active_on(versions[want], as_of):
+            return dict(versions[want])
         if "" in versions and active_on(versions[""], as_of):
             return dict(versions[""])
         return None
@@ -112,7 +115,21 @@ class NeptuneStore:
         out.sort(key=lambda x: (str(x["id"]), str(x["rel"])))
         return out
 
-    def path(self, a: str, b: str) -> list[str]:
+    def path(self, a: str, b: str, as_of=None) -> list[str]:
+        if as_of not in (None, ""):
+            # Date-filtered traversal: walk active neighbors in Python so both adapters agree.
+            queue: list[list[str]] = [[a]]
+            seen = {a}
+            while queue:
+                route = queue.pop(0)
+                if route[-1] == b:
+                    return route
+                for item in self.neighbors(route[-1], as_of=as_of):
+                    nxt = item["id"]
+                    if nxt not in seen:
+                        seen.add(nxt)
+                        queue.append(route + [nxt])
+            return []
         tenant = self._read_tenant()
         rows = self._run(
             "MATCH p = shortestPath((a:Entity {id: $a})-[:LINK*..15]-(b:Entity {id: $b})) "

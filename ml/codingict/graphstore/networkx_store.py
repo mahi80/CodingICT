@@ -70,16 +70,14 @@ class NetworkXStore:
             _, _, view = max(cands, key=lambda x: (x[0] != "global", x[1]))
             return dict(view)
         want = edition_of(as_of)
-        exact = [x for x in cands if x[1] == want]
+        exact = [x for x in cands if x[1] == want and active_on(x[2], as_of)]
         if exact:
             _, _, view = max(exact, key=lambda x: x[0] != "global")
-            view = dict(view)
-            return view if active_on(view, as_of) else None
-        fallback = [x for x in cands if x[1] == ""]
+            return dict(view)
+        fallback = [x for x in cands if x[1] == "" and active_on(x[2], as_of)]
         if fallback:
             _, _, view = max(fallback, key=lambda x: x[0] != "global")
-            view = dict(view)
-            return view if active_on(view, as_of) else None
+            return dict(view)
         return None
 
     def neighbors(self, id: str, rel: str | None = None, as_of=None) -> list[dict]:
@@ -104,17 +102,19 @@ class NetworkXStore:
         out.sort(key=lambda x: (str(x["id"]), str(x["rel"])))
         return out
 
-    def path(self, a: str, b: str) -> list[str]:
+    def path(self, a: str, b: str, as_of=None) -> list[str]:
         if a not in self._g or b not in self._g:
             return []
-        if self._view(self._g.nodes[a]) is None or self._view(self._g.nodes[b]) is None:
+        if self._view(self._g.nodes[a], as_of=as_of) is None or self._view(self._g.nodes[b], as_of=as_of) is None:
             return []
         ug = nx.Graph()
         for nid, data in self._g.nodes(data=True):
-            if self._view(data) is not None:
+            if self._view(data, as_of=as_of) is not None:
                 ug.add_node(nid)
         for u, v, data in self._g.edges(data=True):
             if not self._visible(data.get("tenant")):
+                continue
+            if not active_on(data, as_of):
                 continue
             if u in ug and v in ug:
                 ug.add_edge(u, v)
