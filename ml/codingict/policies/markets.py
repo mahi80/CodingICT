@@ -15,8 +15,8 @@ from typing import Callable
 MARKETS = ("IN", "US")
 DEFAULT_MARKET = "US"
 _MARKET_ALIASES = {
-    "US": ("us", "usa", "u.s.", "u.s.a.", "united states", "united states of america"),
-    "IN": ("in", "ind", "india", "bharat"),
+    "US": ("us", "usa", "u.s.", "u.s.a.", "united states", "united states of america", "us-default"),
+    "IN": ("in", "ind", "india", "bharat", "in-default"),
 }
 
 
@@ -44,8 +44,38 @@ def _read_market_setting(path: Path) -> str | None:
     return text.splitlines()[0].strip() if text else None
 
 
+def _workspace_market(root) -> str | None:
+    """Read the tenant's market from #37 (`codingict.market`, stored as <root>/market.json)."""
+    if root is None:
+        return None
+    path = Path(root) / "market.json"
+    if not path.is_file():
+        return None
+    try:
+        from .. import market as market_mod
+        value = market_mod.get(Path(root)).get("market")
+        if value in MARKETS:
+            return str(value)
+        if value == "ALL":
+            return None
+    except Exception:
+        pass
+    try:
+        value = _read_market_setting(path)
+    except (OSError, ValueError, json.JSONDecodeError):
+        value = None
+    if value and value.upper() in MARKETS:
+        return value.upper()
+    return None
+
+
 def _tenant_setting(tenant, root) -> str | None:
     """Read the tenant's market from #37 when present: dict, tenant hook, or workspace settings file."""
+    if tenant is not None and not isinstance(tenant, (str, dict, bytes, os.PathLike)):
+        workspace_root = getattr(tenant, "root", None)
+        if workspace_root is not None:
+            root = root or workspace_root
+            tenant = getattr(tenant, "tenant_id", None) or getattr(tenant, "id", None)
     if isinstance(tenant, dict):
         if tenant.get("market"):
             return str(tenant["market"])
@@ -53,6 +83,10 @@ def _tenant_setting(tenant, root) -> str | None:
         if isinstance(settings, dict) and settings.get("market"):
             return str(settings["market"])
         tenant = tenant.get("tenant_id") or tenant.get("tenant") or tenant.get("id")
+    if root is not None:
+        value = _workspace_market(root)
+        if value:
+            return value
     if not tenant:
         return None
     try:
@@ -80,7 +114,7 @@ def _tenant_setting(tenant, root) -> str | None:
                     value = _read_market_setting(p)
                 except (OSError, ValueError, json.JSONDecodeError):
                     value = None
-                if value:
+                if value and value.upper() != "ALL":
                     return value
     return None
 
@@ -91,10 +125,10 @@ def tenant_market(market: str | None = None, tenant=None, root: str | os.PathLik
     if market not in (None, ""):
         return normalize_market(str(market))
     from_tenant = _tenant_setting(tenant, root)
-    if from_tenant:
+    if from_tenant and from_tenant.upper() != "ALL":
         return normalize_market(from_tenant)
     env = os.environ.get("CODINGICT_TENANT_MARKET") or os.environ.get("CODINGICT_MARKET")
-    if env:
+    if env and env.upper() != "ALL":
         return normalize_market(env)
     return normalize_market(default)
 
@@ -232,3 +266,13 @@ def rule_pack_for_market(market: str) -> RulePack:
 
 def pack_for_market(market: str) -> RulePack:
     return rule_pack_for_market(market)
+
+
+def rule_pack_for_id(rule_pack_id: str) -> RulePack:
+    """Load the pack named by #37's profile.rule_pack (in-default / us-default)."""
+    return rule_pack_for_market(rule_pack_id)
+
+
+def rule_pack_for_tenant(tenant=None, root: str | os.PathLike | None = None, market: str | None = None) -> RulePack:
+    """Resolve the tenant's market setting (#37) and return the matching rule pack."""
+    return rule_pack_for_market(tenant_market(market=market, tenant=tenant, root=root))

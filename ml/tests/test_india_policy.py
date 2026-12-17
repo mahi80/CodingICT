@@ -1,8 +1,10 @@
 import json
+from types import SimpleNamespace
 
 import pytest
 
-from codingict.policies import india, markets, rule_pack_for_market, tenant_market, who_icd10
+from codingict.policies import (india, markets, rule_pack_for_id, rule_pack_for_market, rule_pack_for_tenant,
+                                tenant_market, who_icd10)
 
 
 @pytest.fixture(autouse=True)
@@ -212,3 +214,27 @@ def test_M2_rule_pack_for_market_selects_india_and_us_packs():
     assert us_res["market"] == "US" and us_res["code_system"] == "ICD-10-CM" and "clean" in us_res
     with pytest.raises(ValueError):
         rule_pack_for_market("EU")
+
+
+def test_M3_tenant_market_from_market_py_and_profile_rule_pack_ids(tmp_path, monkeypatch):
+    from codingict import market
+
+    assert rule_pack_for_id("in-default").market == "IN"
+    assert rule_pack_for_id("us-default").market == "US"
+    assert rule_pack_for_market("in-default").market == "IN"
+    assert rule_pack_for_market("us-default").market == "US"
+
+    market.set_market(tmp_path, "IN", "admin@x.test")
+    assert tenant_market(root=tmp_path) == "IN"
+    assert tenant_market(tenant=SimpleNamespace(root=tmp_path)) == "IN"
+    assert rule_pack_for_tenant(root=tmp_path).market == "IN"
+    market.set_market(tmp_path, "US", "admin@x.test")
+    assert rule_pack_for_tenant(root=tmp_path).market == "US"
+    # Explicit ALL means no market chosen: fall back to env, then the US default.
+    market.set_market(tmp_path, "ALL", "admin@x.test")
+    assert tenant_market(root=tmp_path) == "US"
+    monkeypatch.setenv("CODINGICT_MARKET", "IN")
+    assert tenant_market(root=tmp_path) == "IN"
+    # The workspace market.json still beats the env override when it names a market.
+    market.set_market(tmp_path, "US", "admin@x.test")
+    assert tenant_market(root=tmp_path) == "US"
