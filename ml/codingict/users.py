@@ -1,11 +1,11 @@
-"""Who may use the tool: sign-in requests and admin approval.
+"""Who may use the tool: sign-in requests, admin approval and roles.
 
 The Next.js app signs people in with Google or Microsoft (Auth.js). On every sign-in it calls
 POST /auth/users/login. A new email is stored as `pending`; only an admin can approve it. Emails in
-ADMIN_EMAILS are admins and are always approved; emails in APPROVED_EMAILS
+ADMIN_EMAILS are platform admins and are always approved; emails in APPROVED_EMAILS
 (e.g. a trusted reviewer) are approved on first sign-in, and so are Google-verified addresses in
-APPROVED_DOMAINS (e.g. xpertdox.com). The web app lets a person past the sign-in page
-only when this store says `approved`.
+APPROVED_DOMAINS. USER_ROLES maps emails to roles ("email:role,..."); admins are always
+platform_admin and approved people default to coder.
 """
 
 from __future__ import annotations
@@ -17,6 +17,14 @@ from pathlib import Path
 from .db import DB
 
 STATUSES = ("pending", "approved", "denied")
+ROLES = ("coder", "auditor", "supervisor", "tenant_admin", "platform_admin")
+ROLE_PERMISSIONS = {
+    "coder": {"read", "encounters:write", "review:write", "flows:edit"},
+    "auditor": {"read"},
+    "supervisor": {"read", "review:write"},
+    "tenant_admin": {"read", "admin:tenant", "users:approve", "flows:edit", "encounters:write"},
+    "platform_admin": {"read", "admin:tenant", "admin:platform", "users:approve", "roles:write"},
+}
 
 
 def _emails(var: str) -> set[str]:
@@ -31,6 +39,33 @@ def admin_emails() -> set[str]:
 def approved_domains() -> set[str]:
     """Email domains approved on first sign-in, e.g. "xpertdox.com" (APPROVED_DOMAINS, comma separated)."""
     return {d.lstrip("@") for d in _emails("APPROVED_DOMAINS")}
+
+
+def configured_roles() -> dict[str, str]:
+    out: dict[str, str] = {}
+    for item in os.environ.get("USER_ROLES", "").split(","):
+        if ":" not in item:
+            continue
+        email, role = (part.strip().lower() for part in item.split(":", 1))
+        if email and role in ROLES:
+            out[email] = role
+    return out
+
+
+def role_for(email: str, stored: str | None = None) -> str:
+    email = email.lower()
+    if email in admin_emails():
+        return "platform_admin"
+    if stored in ROLES:
+        return stored
+    configured = configured_roles().get(email)
+    if configured:
+        return configured
+    return "coder"
+
+
+def permissions_for(role: str | None) -> set[str]:
+    return set(ROLE_PERMISSIONS.get(role or "", set()))
 
 
 def auto_approve(email: str, provider: str | None, verified: bool) -> bool:
@@ -53,14 +88,25 @@ class UserStore:
         self.db = DB(path, db_url, db_schema)  # SQLite file, or PostgreSQL when DATABASE_URL is set
         self.db.execute("""create table if not exists users (
             email text primary key, name text, provider text, status text not null,
-            created double precision, last_login double precision, decided_by text, decided_at double precision)""")
+            created double precision, last_login double precision, decided_by text, decided_at double precision,
+            role text not null default 'coder')""")
+        self._ensure_role_column()
         self.db.commit()
+
+    def _ensure_role_column(self) -> None:
+        if self.db.kind == "sqlite":
+            cols = {r[1] for r in self.db.execute("PRAGMA table_info(users)").fetchall()}
+            if "role" not in cols:
+                self.db.execute("ALTER TABLE users ADD COLUMN role text not null default 'coder'")
+        else:
+            self.db.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS role text not null default 'coder'")
 
     @staticmethod
     def _row(r) -> dict:
-        keys = ("email", "name", "provider", "status", "created", "last_login", "decided_by", "decided_at")
+        keys = ("email", "name", "provider", "status", "created", "last_login", "decided_by", "decided_at", "role")
         d = dict(zip(keys, r))
-        d["admin"] = d["email"] in admin_emails()
+        d["role"] = role_for(d["email"], d.get("role"))
+        d["admin"] = d["role"] in ("tenant_admin", "platform_admin")
         return d
 
     def get(self, email: str) -> dict | None:
@@ -72,13 +118,17 @@ class UserStore:
         if "@" not in email:
             raise ValueError("invalid email")
         now = time.time()
+        initial_role = role_for(email)
         if self.get(email) is None:
             status = "approved" if auto_approve(email, provider, verified) else "pending"
-            self.db.execute("insert into users values (?,?,?,?,?,?,?,?) on conflict (email) do nothing",
-                            (email, name, provider, status, now, now, None, None))
+            self.db.execute("insert into users (email, name, provider, status, created, last_login, decided_by, "
+                            "decided_at, role) values (?,?,?,?,?,?,?,?,?) on conflict (email) do nothing",
+                            (email, name, provider, status, now, now, None, None, initial_role))
         else:
             self.db.execute("update users set last_login = ?, name = coalesce(?, name), provider = coalesce(?, provider)"
                             " where email = ?", (now, name, provider, email))
+            if email in admin_emails():
+                self.db.execute("update users set role = 'platform_admin' where email = ?", (email,))
         if email in admin_emails():
             self.db.execute("update users set status = 'approved' where email = ?", (email,))
         elif auto_approve(email, provider, verified):  # listed after a first sign-in; an admin's denial still wins
@@ -96,6 +146,18 @@ class UserStore:
             raise ValueError("an admin listed in ADMIN_EMAILS cannot be denied")
         self.db.execute("update users set status = ?, decided_by = ?, decided_at = ? where email = ?",
                         (status, admin.lower(), time.time(), email))
+        self.db.commit()
+        return self.get(email)
+
+    def set_role(self, email: str, role: str, actor: str) -> dict:
+        if role not in ROLES:
+            raise ValueError(f"role must be one of {ROLES}")
+        email = email.lower()
+        if self.get(email) is None:
+            raise KeyError(email)
+        if email in admin_emails() and role != "platform_admin":
+            raise ValueError("an admin listed in ADMIN_EMAILS must stay platform_admin")
+        self.db.execute("update users set role = ? where email = ?", (role, email))
         self.db.commit()
         return self.get(email)
 

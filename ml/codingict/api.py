@@ -45,7 +45,7 @@ from .flow_versions_api import router as flow_versions_router
 from .intake_api import router as intake_router
 from .refdata_api import router as refdata_router
 from .llm import LLMSettings, draft_query
-from .users import UserStore, admin_emails
+from .users import UserStore, admin_emails, permissions_for, role_for
 
 ARTIFACTS = Path(os.environ.get("CODINGICT_ARTIFACTS", Path(__file__).resolve().parents[2] / "artifacts"))
 DEFAULT_MODEL = os.environ.get("CODINGICT_MODEL", "synthetic-v1")
@@ -74,15 +74,47 @@ app.include_router(outbox_router)
 app.include_router(ingest_router)
 
 
+def _permission_for(method: str, path: str) -> str | None:
+    """Permission needed for a request; None means public once the backend token is valid."""
+    if path in ("/health", "/auth/users/login"):
+        return None
+    if path.startswith("/auth/users/") and method == "GET":
+        return None
+    if path.startswith("/auth/users/") and path.endswith("/role"):
+        return "roles:write"
+    if path == "/auth/users" or path == "/auth/pending-count" or path.startswith("/auth/users/"):
+        return "users:approve"
+    if path.startswith("/platform/"):
+        return "admin:platform"
+    if method == "GET":
+        return "read"
+    if path.startswith("/flows"):
+        return "admin:tenant" if method == "DELETE" else "flows:edit"
+    if path.startswith(("/datasets", "/train", "/autolearn")):
+        return "admin:tenant"
+    if path.startswith("/encounters/") and path.endswith("/review"):
+        return "review:write"
+    if path.endswith("/query/answer"):
+        return "review:write"
+    return "encounters:write"
+
+
 @app.middleware("http")
 async def require_backend_token(request: Request, call_next):
     """When BACKEND_TOKEN is set, every call except /health must carry it.
 
     Only the Next.js server knows the token, and it forwards a request only for a signed-in,
-    approved user, so the API never trusts a browser directly."""
-    if BACKEND_TOKEN and request.url.path != "/health":
-        if request.headers.get("x-backend-token") != BACKEND_TOKEN:
+    approved user, so the API never trusts a browser directly. The user's role decides what the
+    request may do; local development (no BACKEND_TOKEN) has no sign-in and skips role checks."""
+    if BACKEND_TOKEN:
+        if request.url.path != "/health" and request.headers.get("x-backend-token") != BACKEND_TOKEN:
             return JSONResponse({"detail": "missing or invalid backend token"}, status_code=401)
+        permission = _permission_for(request.method, request.url.path)
+        if permission is not None:
+            try:
+                _permission_gate(request.headers.get("x-user-email"), permission)
+            except HTTPException as e:
+                return JSONResponse({"detail": e.detail}, status_code=e.status_code)
     if tenancy.enabled():
         t = tenancy.from_email(request.headers.get("x-user-email"))
         if t is None and not request.url.path.startswith(("/health", "/auth/")):
@@ -704,12 +736,30 @@ class DecisionBody(BaseModel):
     status: str = Field(pattern="^(pending|approved|denied)$")
 
 
-def _require_admin(x_user_email: str | None) -> str:
+class RoleBody(BaseModel):
+    role: str = Field(pattern="^(coder|auditor|supervisor|tenant_admin|platform_admin)$")
+
+
+def _permission_gate(x_user_email: str | None, permission: str) -> str | None:
+    if not BACKEND_TOKEN:
+        return None
     email = (x_user_email or "").lower()
-    if email not in admin_emails():
-        raise HTTPException(403, "admin only")
+    if not email:
+        raise HTTPException(403, "signed-in user required")
     u = users().get(email)
     if not u or u["status"] != "approved":
+        raise HTTPException(403, "signed-in, approved user required")
+    if permission not in permissions_for(u["role"]):
+        raise HTTPException(403, f"role {u['role']} cannot {permission}")
+    return email
+
+
+def _require_admin(x_user_email: str | None, permission: str = "users:approve") -> str:
+    email = (x_user_email or "").lower()
+    if not email:
+        raise HTTPException(403, "admin only")
+    u = users().get(email)
+    if not u or u["status"] != "approved" or permission not in permissions_for(u["role"]):
         raise HTTPException(403, "admin only")
     return email
 
@@ -718,7 +768,7 @@ def _admin_gate(x_user_email: str | None) -> None:
     """System-wide actions (training, dataset uploads, deleting flows) are for admins only.
     With no BACKEND_TOKEN (local development) there is no sign-in, so the gate is open."""
     if BACKEND_TOKEN:
-        _require_admin(x_user_email)
+        _permission_gate(x_user_email, "admin:tenant")
 
 
 @app.post("/auth/users/login")
@@ -751,3 +801,9 @@ def user_list(x_user_email: str | None = Header(default=None)) -> list[dict]:
 def user_decide(email: str, body: DecisionBody, x_user_email: str | None = Header(default=None)) -> dict:
     admin = _require_admin(x_user_email)
     return _guard(users().decide, email, body.status, admin)
+
+
+@app.post("/auth/users/{email}/role")
+def user_role(email: str, body: RoleBody, x_user_email: str | None = Header(default=None)) -> dict:
+    actor = _require_admin(x_user_email, "roles:write")
+    return _guard(users().set_role, email, body.role, actor)
