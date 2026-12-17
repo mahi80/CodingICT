@@ -362,6 +362,57 @@ class UsClaims:
             self._save(c); self._event(cid, "Closed", actor, {"outcome": outcome, "note": note, "approver": approver}); self.db.commit()
         return self.get(cid)
 
+    # -------------------------------------------------------------- eligibility and claim status
+    def check_eligibility(self, actor: str, provider: dict, subscriber: dict, payer: dict, on: str | None = None,
+                          scenario: str = "active", claim_id: str | None = None) -> dict:
+        """Ask the payer (through the sandbox until a clearinghouse is connected) whether the member is covered."""
+        from . import inquiry
+        with self.lock:
+            control = self._seq("isa")
+            self.db.commit()
+        req = inquiry.build_270(provider, subscriber, payer, control, on=on)
+        resp = inquiry.sandbox_271(req, scenario, control + 500000)
+        result = {**inquiry.parse_271(resp), "checked_at": self.now(), "on": on or dt.date.today().isoformat(),
+                  "source": "sandbox"}
+        if claim_id:
+            c = self.get(claim_id)
+            c["eligibility"] = result
+            with self.lock:
+                self._file(claim_id, "out", "270", req); self._file(claim_id, "in", "271", resp); self._save(c)
+                self._event(claim_id, "EligibilityChecked", actor, {"status": result["status"], "plan": result["plan"]})
+                self.db.commit()
+        return {**result, "request": req, "response": resp}
+
+    def silent(self, days: int = 30) -> list[dict]:
+        """Claims sent more than `days` ago with no 835 yet: candidates for a status inquiry."""
+        out = []
+        for (b,) in self.db.execute("SELECT body FROM us_claims WHERE state IN ('submitted','accepted','acknowledged')").fetchall():
+            c = json.loads(b)
+            sent = (c.get("submissions") or [{}])[-1].get("at")
+            if sent and (self.now() - sent) / 86400 >= days:
+                out.append({"id": c["id"], "pcn": c["patient_control_number"], "days": int((self.now() - sent) / 86400),
+                            "state": c["state"], "total_charge": c.get("total_charge")})
+        return out
+
+    def status_inquiry(self, cid: str, actor: str, scenario: str = "pending") -> dict:
+        from . import inquiry
+        c = self.get(cid)
+        if not c.get("submissions"):
+            raise RcmError("the claim has not been sent yet")
+        with self.lock:
+            control = self._seq("isa")
+            self.db.commit()
+        req = inquiry.build_276(c, control)
+        resp = inquiry.sandbox_277(req, scenario, control + 500000)
+        r = inquiry.parse_277(resp)
+        st = (r["claims"][0]["statuses"] if r["claims"] else [])
+        c["last_status"] = {"statuses": st, "at": self.now(), "source": "sandbox"}
+        with self.lock:
+            self._file(cid, "out", "276", req); self._file(cid, "in", "277", resp); self._save(c)
+            self._event(cid, "StatusChecked", actor, {"status": [f"{x['category']}:{x['status']}" for x in st]})
+            self.db.commit()
+        return self.get(cid)
+
     # -------------------------------------------------------------- deadlines and measures
     def timely(self, c: dict) -> dict:
         try:

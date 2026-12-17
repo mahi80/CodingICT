@@ -21,6 +21,7 @@ const LINKS: L[] = [
   { href: "/rcm", label: "US claims", icon: I(<><path d="M4 5h16v14H4z" /><path d="M4 9h16" /><path d="M8 13h4M8 16h8" /></>) },
   { href: "/tpa", label: "Cashless claims", icon: I(<><path d="M4 7h16v10H4z" /><path d="M4 11h16" /><path d="M8 15h3" /></>) },
   { href: "/queue", label: "Review queue", icon: I(<><path d="M5 12l4 4 10-10" /><rect x="3" y="3" width="18" height="18" rx="3" /></>), group: "Review" },
+  { href: "/qa", label: "QA audit", icon: I(<><circle cx="11" cy="11" r="6" /><path d="M20 20l-4.5-4.5M8.5 11l2 2 3.5-3.5" /></>) },
   { href: "/metrics", label: "Model metrics", icon: I(<><path d="M4 20V10M10 20V4M16 20v-7M22 20H2" /></>), group: "Measure" },
   { href: "/learning", label: "Learning", icon: I(<><path d="M3 17l6-6 4 4 8-8" /><path d="M15 7h6v6" /></>) },
   { href: "/showcase", label: "Showcase", icon: I(<><path d="M5 4h14v16H5z" /><path d="M9 9l6 3-6 3z" /></>), group: "Demo" },

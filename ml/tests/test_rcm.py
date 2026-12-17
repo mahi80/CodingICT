@@ -167,3 +167,32 @@ def test_api_round_trip(tmp_path, monkeypatch):
     assert cl.get("/rcm/metrics").json()["denial_rate_pct"] == 100.0
     assert cl.post("/rcm/claims", json={**body, "diagnoses": None}).status_code == 422
     rcm_api._store.cache_clear()
+
+
+def test_eligibility_271_reading(s):
+    d = data()
+    r = s.check_eligibility("biller@x", d["billing_provider"], d["subscriber"], d["payer"], "2026-12-01", "active")
+    assert r["status"] == "active" and r["plan"] == "SANDBOX PPO GOLD"
+    kinds = {b["kind"] for b in r["benefits"]}
+    assert {"deductible", "co-payment", "co-insurance"} <= kinds
+    assert any(b["kind"] == "co-payment" and b["amount"] == 25.0 for b in r["benefits"])
+    assert r["request"].count("~") > 10 and "EQ*30" in r["request"]
+    assert s.check_eligibility("b@x", d["billing_provider"], d["subscriber"], d["payer"], scenario="inactive")["status"] == "inactive"
+    nf = s.check_eligibility("b@x", d["billing_provider"], d["subscriber"], d["payer"], scenario="not_found")
+    assert nf["status"] == "unknown" and nf["errors"][0]["code"] == "75"
+
+
+def test_silent_claims_and_status_inquiry(s):
+    class Quiet:
+        def send(self, text):
+            return []                                                   # accepted for delivery, answers come later
+    c = s.create("coder@x", data(), ENC)
+    s.submit(c["id"], "b@x"); s.dispatch(Quiet())
+    assert s.silent(30) == []
+    base = s.now()
+    s.now = lambda: base + 31 * 86400
+    assert s.silent(30)[0]["id"] == c["id"]
+    c = s.status_inquiry(c["id"], "ar@x", "pending")
+    assert c["last_status"]["statuses"][0]["group"] == "pending" and {"276", "277"} <= {f["kind"] for f in c["files"]}
+    c = s.status_inquiry(c["id"], "ar@x", "paid")
+    assert c["last_status"]["statuses"][0]["category"] == "F1" and c["last_status"]["statuses"][0]["paid"] > 0

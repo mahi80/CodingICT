@@ -16,6 +16,8 @@ type Claim = {
   adjustments_explained?: Adj[]; work?: { category: string; action: string; reason?: string; text?: string }[];
   files?: { id: string; at: number; direction: string; kind: string }[]; events?: { at: number; kind: string; actor: string }[];
   audit?: { bundle_sha256?: string; chart_sha256?: string | null; codes?: string[] } | null; sandbox_scenario?: string;
+  eligibility?: { status: string; plan: string | null; benefits: { kind: string; amount: number | null; percent: number | null; period?: string | null }[]; errors: { code: string | null }[]; on: string; source: string };
+  last_status?: { statuses: { category: string; status: string | null; group: string; amount: number | null; paid: number | null }[]; source: string };
 };
 type Encounter = { id?: string; encounter_id?: string; status?: string; codes?: string[] };
 
@@ -31,7 +33,7 @@ const EVENT: Record<string, string> = {
   ClaimCreated: "Claim built", ClaimEdited: "Claim edited", Submitted: "Queued for the clearinghouse", SentToClearinghouse: "Sent to the clearinghouse",
   SendOutcomeUnknown: "No answer from the clearinghouse", SendRetry: "Will retry", SendFailed: "Sending failed", SendResolved: "Resolved by a person",
   Ack999: "999 received", Ack277CA: "277CA received", Remittance835: "835 remittance received", Corrected: "Replaced by a corrected claim",
-  Appealed: "Appeal sent", Closed: "Closed",
+  Appealed: "Appeal sent", Closed: "Closed", EligibilityChecked: "Eligibility checked", StatusChecked: "Claim status asked",
 };
 
 async function call<T>(path: string, body?: unknown, method?: string): Promise<T> {
@@ -58,6 +60,10 @@ export default function RcmPage() {
   const [approver, setApprover] = useState("");
   const [packet, setPacket] = useState("");
   const [dxEdit, setDxEdit] = useState("");
+  const [iq, setIq] = useState<{ eligibility: Record<string, string>; status: Record<string, string> }>({ eligibility: {}, status: {} });
+  const [eligScen, setEligScen] = useState("active");
+  const [statScen, setStatScen] = useState("pending");
+  const [silent, setSilent] = useState<{ id: string; pcn: string; days: number; state: string; total_charge: number }[]>([]);
   const [f, setF] = useState({ encounter_id: "", diagnoses: "", cpt: "99213", charge: "120", service_date: new Date(Date.now() - 86400000 * 3).toISOString().slice(0, 10),
     provider: "", npi: "", tax_id: "", p_line: "", p_city: "", p_state: "", p_zip: "",
     first: "", last: "", member_id: "", dob: "", sex: "F", s_line: "", s_city: "", s_state: "", s_zip: "", payer: "", payer_id: "", pos: "11" });
@@ -65,10 +71,12 @@ export default function RcmPage() {
   const load = useCallback(async () => {
     setList(await call<Claim[]>("/rcm/claims").catch(() => []));
     setM(await call<Record<string, unknown>>("/rcm/metrics").catch(() => null));
+    setSilent(await call<typeof silent>("/rcm/silent?days=30").catch(() => []));
   }, []);
   useEffect(() => {
     load();
     call<Record<string, string>>("/rcm/sandbox/scenarios").then(setScen).catch(() => {});
+    call<typeof iq>("/rcm/inquiry-scenarios").then(setIq).catch(() => {});
     call<{ items: Encounter[] }>("/encounters?status=finalized&limit=50").then((r) => setEncs(r.items ?? [])).catch(() => {});
   }, [load]);
 
@@ -172,6 +180,10 @@ export default function RcmPage() {
             </tbody>
           </table>
 
+          {silent.length > 0 && <>
+            <h2 style={{ margin: "8px 0 0" }}>No answer for 30 days</h2>
+            <ul className="small" style={{ margin: 0 }}>{silent.map((x) => <li key={x.id}><button className="ghost" style={{ padding: "1px 8px" }} onClick={() => open(x.id)}>{x.pcn}</button> {x.days} days, {money(x.total_charge)}: ask the payer for its status</li>)}</ul>
+          </>}
           <h2 style={{ margin: "8px 0 0" }}>Responses from the clearinghouse</h2>
           <textarea rows={3} value={inbound} onChange={(e) => setInbound(e.target.value)} placeholder="Paste a 999, 277CA or 835 file" aria-label="Inbound X12" />
           <div className="row"><button disabled={busy || inbound.length < 106} onClick={async () => {
@@ -196,6 +208,23 @@ export default function RcmPage() {
             <div className="small">Diagnoses: {(sel.diagnoses ?? []).join(", ")} · Services: {(sel.lines ?? []).map((l) => `${l.code}${l.modifiers?.length ? "-" + l.modifiers.join("-") : ""} ${money(l.charge)}`).join(", ")}</div>
             {!!sel.issues?.length && <div className="err" role="status"><strong>Missing before it can be sent:</strong><ul style={{ margin: "4px 0 0" }}>{sel.issues.map((i) => <li key={i}>{i}</li>)}</ul></div>}
 
+            <div className="row small">
+              <select value={eligScen} onChange={(e) => setEligScen(e.target.value)} aria-label="Eligibility sandbox answer">{Object.entries(iq.eligibility).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
+              <button className="ghost" disabled={busy} onClick={() => act(() => call<Claim>(`/rcm/claims/${sel.id}/eligibility`, { sandbox_scenario: eligScen }))}>Check eligibility (270/271)</button>
+              {["submitted", "accepted", "acknowledged", "appealed"].includes(sel.state) && <>
+                <select value={statScen} onChange={(e) => setStatScen(e.target.value)} aria-label="Status sandbox answer">{Object.entries(iq.status).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
+                <button className="ghost" disabled={busy} onClick={() => act(() => call<Claim>(`/rcm/claims/${sel.id}/status`, { sandbox_scenario: statScen }))}>Ask claim status (276/277)</button>
+              </>}
+            </div>
+            {sel.eligibility && (
+              <div className={sel.eligibility.status === "active" ? "card" : "err"} style={{ padding: 10 }}>
+                <strong>Eligibility on {sel.eligibility.on}: {sel.eligibility.status}</strong>{sel.eligibility.plan ? ` · ${sel.eligibility.plan}` : ""} <span className="muted small">({sel.eligibility.source})</span>
+                {!!sel.eligibility.benefits.filter((b) => b.amount != null || b.percent != null).length && (
+                  <div className="small">{sel.eligibility.benefits.filter((b) => b.amount != null || b.percent != null).map((b) => `${b.kind}${b.period === "29" ? " left" : ""}: ${b.amount != null ? money(b.amount) : `${(b.percent ?? 0) * 100}%`}`).join(" · ")}</div>)}
+                {sel.eligibility.status !== "active" && <div className="small">Confirm coverage with the patient or payer before sending the claim.</div>}
+              </div>
+            )}
+            {sel.last_status && <div className="small"><strong>Claim status:</strong> {sel.last_status.statuses.map((x) => `${x.group} (${x.category}${x.status ? ":" + x.status : ""})${x.paid != null ? `, paid ${money(x.paid)}` : ""}`).join("; ")} <span className="muted">({sel.last_status.source})</span></div>}
             {["ready", "rejected_999", "rejected_277"].includes(sel.state) && (
               <div className="row">
                 <label className="field" style={{ minWidth: 260 }}><span>Sandbox answer (simulator)</span>

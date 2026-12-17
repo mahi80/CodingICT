@@ -226,6 +226,46 @@ def resolve(mid: str, body: Resolve, x_user_email: str | None = Header(default=N
     return _call(store().resolve_send, mid, _who(x_user_email), body.outcome, body.note)
 
 
+class Eligibility(BaseModel):
+    billing_provider: dict
+    subscriber: dict
+    payer: dict
+    on: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
+    scenario: str = Field(default="active", max_length=20)
+    claim_id: str | None = Field(default=None, max_length=40)
+
+
+@router.post("/eligibility")
+def eligibility(body: Eligibility, x_user_email: str | None = Header(default=None)) -> dict:
+    return _call(store().check_eligibility, _who(x_user_email), body.billing_provider, body.subscriber, body.payer,
+                 body.on, body.scenario, body.claim_id)
+
+
+@router.post("/claims/{cid}/eligibility")
+def claim_eligibility(cid: str, body: Submit, x_user_email: str | None = Header(default=None)) -> dict:
+    s = store()
+    c = _call(s.get, cid)
+    _call(s.check_eligibility, _who(x_user_email), c["billing_provider"], c["subscriber"], c["payer"], c["service_date"],
+          body.sandbox_scenario or "active", cid)
+    return s.get(cid)
+
+
+@router.get("/silent")
+def silent(days: int = 30) -> list[dict]:
+    return store().silent(days)
+
+
+@router.post("/claims/{cid}/status")
+def status(cid: str, body: Submit, x_user_email: str | None = Header(default=None)) -> dict:
+    return _call(store().status_inquiry, cid, _who(x_user_email), body.sandbox_scenario or "pending")
+
+
+@router.get("/inquiry-scenarios")
+def inquiry_scenarios() -> dict:
+    from .rcm import inquiry
+    return {"eligibility": inquiry.ELIGIBILITY_SCENARIOS, "status": inquiry.STATUS_SCENARIOS}
+
+
 @router.get("/metrics")
 def metrics() -> dict:
     return store().metrics()

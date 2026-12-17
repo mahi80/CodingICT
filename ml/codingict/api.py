@@ -44,6 +44,7 @@ from .preflight_api import router as preflight_router
 from .tpa_api import router as tpa_router
 from .market_api import router as market_router
 from .rcm_api import router as rcm_router
+from .qa_api import router as qa_router
 from . import flow_versions, refdata
 from . import tenant as tenancy
 from .flow_versions_api import router as flow_versions_router
@@ -82,6 +83,7 @@ app.include_router(preflight_router)
 app.include_router(tpa_router)
 app.include_router(market_router)
 app.include_router(rcm_router)
+app.include_router(qa_router)
 
 
 def _permission_for(method: str, path: str) -> str | None:
@@ -104,6 +106,8 @@ def _permission_for(method: str, path: str) -> str | None:
         return "admin:tenant"
     if path.startswith("/encounters/") and path.endswith("/review"):
         return "review:write"
+    if path.startswith("/qa/items/") and path.endswith("/audit"):
+        return "read"                 # auditors hold read only; the endpoint itself checks for an audit role
     if path.endswith("/query/answer"):
         return "review:write"
     if (path.startswith("/tpa/claims/") and path.endswith(("/approve", "/deny", "/settle", "/pay", "/assign", "/instruct-payment", "/confirm-payment", "/fail-payment", "/appeal-decision", "/close-investigation"))) or path == "/tpa/reconcile" or (path.startswith("/rcm/claims/") and path.endswith(("/close", "/appeal"))):
