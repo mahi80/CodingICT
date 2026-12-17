@@ -99,8 +99,11 @@ class HashingEmbedder:
 
 
 class RetrievalIndex:
-    def __init__(self, embedder: HashingEmbedder | None = None):
+    def __init__(self, embedder: HashingEmbedder | None = None, tenant: str | None = None):
+        if tenant is not None and (not isinstance(tenant, str) or not tenant.strip() or tenant == "global"):
+            raise ValueError("tenant-bound index needs a tenant id")
         self.embedder = embedder or HashingEmbedder()
+        self.tenant = tenant
         self.chunks: dict[str, dict] = {}
         self.vectors: dict[str, np.ndarray] = {}
 
@@ -122,6 +125,12 @@ class RetrievalIndex:
             raise ValueError("chunk needs chunk_id and doc_id")
         ch.setdefault("tenant", "global")
         ch.setdefault("metadata", {})
+        if self.tenant:
+            c_tenant = ch.get("tenant") or "global"
+            if c_tenant not in ("global", self.tenant):
+                raise PermissionError(f"tenant {self.tenant!r} cannot index chunk owned by {c_tenant!r}")
+            if c_tenant == "global" and CUBES[ch["cube"]].tenant_scope == "tenant":
+                ch["tenant"] = self.tenant
         return ch
 
     def add(self, chunk) -> dict:

@@ -66,6 +66,7 @@ def normalize_node(node: dict) -> dict:
     if kind not in NODE_TYPES:
         raise SchemaError(f"node {out['id']} has unknown type {kind!r}")
     out["type"] = kind
+    out["tenant"] = str(out.get("tenant") or "global")
     if out.get("edition") is not None:
         ed = str(out["edition"])
         out["edition"] = ed if ed.upper().startswith("FY") else f"FY{ed}"
@@ -97,6 +98,7 @@ def normalize_edge(edge: dict) -> dict:
     out.pop("to", None)
     if out.get("domain") is None and edge_domain(out) is not None:
         out["domain"] = edge_domain(out)
+    out["tenant"] = str(out.get("tenant") or "global")
     eff = out.get("effective_from") or out.get("effective_date")
     if eff:
         out["effective_from"] = str(eff)[:10]

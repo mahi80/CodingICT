@@ -81,11 +81,19 @@ def _freshness(ch: dict, service_date=None) -> float:
 
 
 class CubeRetriever:
-    def __init__(self, index: RetrievalIndex):
+    def __init__(self, index: RetrievalIndex, tenant: str | None = None):
+        if index.tenant and tenant and index.tenant != tenant:
+            raise PermissionError("retriever tenant does not match its index")
         self.index = index
+        self.tenant = tenant or index.tenant
 
     def search(self, query, k: int | None = None) -> list[dict]:
         q = parse_query(query)
+        if self.tenant:
+            asked = q.get("tenant")
+            if asked and asked != self.tenant:
+                return []  # fail closed: a bound retriever never answers for another tenant
+            q["tenant"] = self.tenant
         limit = int(k or q["k"])
         q_tokens = _tokens(q["task"])
         q_vec = self.index.embedder.embed(q["task"])

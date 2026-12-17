@@ -12,29 +12,55 @@ from .schema import EVIDENCE_RELS, SchemaError, active_on, edition_of, normalize
 
 
 class NeptuneStore:
-    def __init__(self, runner):
+    def __init__(self, runner, tenant: str | None = None):
+        if tenant is not None and (not isinstance(tenant, str) or not tenant.strip() or tenant == "global"):
+            raise ValueError("tenant-bound graph store needs a tenant id")
         self._runner = runner.run if hasattr(runner, "run") else runner
+        self.tenant = tenant
 
     def _run(self, query: str, params: dict) -> list[dict]:
         return list(self._runner(query, params) or [])
 
+    def _scope(self, item: dict) -> dict:
+        out = dict(item)
+        t = out.get("tenant")
+        if self.tenant is None:
+            if t not in (None, "", "global"):
+                raise SchemaError("tenant-scoped graph data needs a tenant-bound store")
+            out["tenant"] = "global"
+        else:
+            if t not in (None, "", "global") and t != self.tenant:
+                raise SchemaError(f"tenant {self.tenant!r} cannot write {t!r} graph data")
+            out["tenant"] = "global" if t == "global" else self.tenant
+        return out
+
+    def _visible(self, tenant: str | None) -> bool:
+        tenant = tenant or "global"
+        return tenant == "global" or (self.tenant is not None and tenant == self.tenant)
+
+    def _read_tenant(self) -> str:
+        return self.tenant or ""
+
     def upsert(self, nodes: list[dict], edges: list[dict]) -> dict:
-        ns = [normalize_node(n) for n in (nodes or [])]
-        es = [validate_edge(e) for e in (edges or [])]
+        ns = [normalize_node(self._scope(n)) for n in (nodes or [])]
+        es = [validate_edge(self._scope(e)) for e in (edges or [])]
         if ns:
-            rows = [{"key": f"{n['id']}|{n.get('edition') or ''}", "id": n["id"],
-                     "edition": n.get("edition") or "", "props": json.dumps(n)} for n in ns]
+            rows = [{"key": f"{n.get('tenant', 'global')}|{n['id']}|{n.get('edition') or ''}", "id": n["id"],
+                     "edition": n.get("edition") or "", "tenant": n.get("tenant", "global"),
+                     "props": json.dumps(n)} for n in ns]
             self._run(
                 "UNWIND $nodes AS n MERGE (x:Entity {key: n.key}) "
-                "SET x.id = n.id, x.edition = n.edition, x.props = n.props",
+                "SET x.id = n.id, x.edition = n.edition, x.tenant = n.tenant, x.props = n.props",
                 {"nodes": rows},
             )
         if es:
-            rows = [{"key": e.get("id") or f"{e['source']}|{e['rel']}|{e['target']}|{e.get('effective_from', '')}", 
-                     "source": e["source"], "target": e["target"], "rel": e["rel"], "props": json.dumps(e)} for e in es]
+            rows = [{"key": e.get("id") or f"{e.get('tenant', 'global')}|{e['source']}|{e['rel']}|{e['target']}|{e.get('effective_from', '')}",
+                     "source": e["source"], "target": e["target"], "rel": e["rel"],
+                     "tenant": e.get("tenant", "global"), "props": json.dumps(e)} for e in es]
             self._run(
                 "UNWIND $edges AS e MATCH (a:Entity {id: e.source}), (b:Entity {id: e.target}) "
-                "MERGE (a)-[r:LINK {key: e.key}]->(b) SET r.rel = e.rel, r.props = e.props",
+                "MERGE (a)-[r:LINK {key: e.key}]->(b) "
+                "SET r.rel = e.rel, r.tenant = e.tenant, r.props = e.props",
                 {"edges": rows},
             )
         return {"nodes": len(ns), "edges": len(es)}
@@ -53,16 +79,23 @@ class NeptuneStore:
         return None
 
     def neighbors(self, id: str, rel: str | None = None, as_of=None) -> list[dict]:
+        tenant = self._read_tenant()
         rows = self._run(
-            "MATCH (a:Entity {id: $id})-[r:LINK]-(b:Entity) WHERE ($rel IS NULL OR r.rel = $rel) "
+            "MATCH (a:Entity {id: $id})-[r:LINK]-(b:Entity) "
+            "WHERE ($rel IS NULL OR r.rel = $rel) "
+            "AND (a.tenant = 'global' OR a.tenant = $tenant) "
+            "AND (r.tenant = 'global' OR r.tenant = $tenant) "
+            "AND (b.tenant = 'global' OR b.tenant = $tenant) "
             "RETURN b.id AS id, b.edition AS edition, b.props AS props, r.rel AS rel, r.props AS edge",
-            {"id": id, "rel": rel},
+            {"id": id, "rel": rel, "tenant": tenant},
         )
         grouped: dict[str, dict] = {}
         for row in rows:
             nid = row["id"]
             props = json.loads(row["props"]) if isinstance(row["props"], str) else dict(row["props"])
             edge = json.loads(row["edge"]) if isinstance(row.get("edge"), str) else dict(row.get("edge") or {})
+            if not self._visible(props.get("tenant")) or not self._visible(edge.get("tenant")):
+                continue  # defence in depth if the backend returns an unfiltered row
             if not active_on(edge, as_of):
                 continue
             versions = grouped.setdefault(nid, {"versions": {}, "rels": {}})
@@ -80,23 +113,32 @@ class NeptuneStore:
         return out
 
     def path(self, a: str, b: str) -> list[str]:
+        tenant = self._read_tenant()
         rows = self._run(
             "MATCH p = shortestPath((a:Entity {id: $a})-[:LINK*..15]-(b:Entity {id: $b})) "
+            "WHERE (a.tenant = 'global' OR a.tenant = $tenant) "
+            "AND (b.tenant = 'global' OR b.tenant = $tenant) "
+            "AND all(x IN nodes(p) WHERE x.tenant = 'global' OR x.tenant = $tenant) "
+            "AND all(r IN relationships(p) WHERE r.tenant = 'global' OR r.tenant = $tenant) "
             "RETURN [x IN nodes(p) | x.id] AS ids",
-            {"a": a, "b": b},
+            {"a": a, "b": b, "tenant": tenant},
         )
         return list(rows[0]["ids"]) if rows else []
 
     def evidence_for(self, encounter: str, code: str) -> list[dict]:
+        tenant = self._read_tenant()
         rows = self._run(
-            "MATCH (a:Entity)-[r:LINK]->(b:Entity) WHERE r.rel IN $rels "
+            "MATCH (a:Entity)-[r:LINK]->(b:Entity) "
+            "WHERE r.rel IN $rels AND (r.tenant = 'global' OR r.tenant = $tenant) "
             "RETURN a.id AS source, b.id AS target, r.rel AS rel, r.props AS props",
-            {"rels": sorted(EVIDENCE_RELS)},
+            {"rels": sorted(EVIDENCE_RELS), "tenant": tenant},
         )
         out = []
         for row in rows:
             props = json.loads(row["props"]) if isinstance(row.get("props"), str) else dict(row.get("props") or {})
             edge = {**props, "source": row["source"], "target": row["target"], "rel": row["rel"]}
+            if not self._visible(edge.get("tenant")):
+                continue
             if edge.get("encounter") != encounter:
                 continue
             if row["source"] != code and row["target"] != code:
