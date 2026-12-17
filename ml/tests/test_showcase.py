@@ -15,10 +15,14 @@ def test_case_file_is_synthetic_and_complete():
     assert (ROOT / spec["bill"]["bill_file"]).exists() and (ROOT / "data/policies" / f"{spec['bill']['policy_id']}.json").exists()
 
 
-def test_seed_with_the_shipped_model_matches_every_story(tmp_path):
+def test_seed_with_the_shipped_model_matches_every_story(tmp_path, monkeypatch):
     """Runs the real shipped model, so this fails loudly if a retrain changes what the showcase shows."""
+    from codingict import llm as llm_mod
     from codingict.graph import Workspace
     import shutil
+    monkeypatch.setattr(llm_mod, "review_codes", lambda *a, **k: {
+        "agree": True, "missing_codes": [], "unsupported_codes": [], "em_agree": True, "suggested_em": None,
+        "confidence": 1.0, "rationale": "test second opinion agrees", "provider": "test", "model": "test"})
     shutil.copytree(ROOT / "artifacts/models/synthetic-v1", tmp_path / "models/synthetic-v1")
     ws = Workspace(tmp_path, default_model="synthetic-v1")
     m = demo.seed(ws)

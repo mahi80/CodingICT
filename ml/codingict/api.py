@@ -267,6 +267,7 @@ class RunRequest(BaseModel):
     flow_id: str = "autonomous-coding"
     payer: str | None = Field(default=None, max_length=40)
     date_of_service: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
+    charge: float | None = Field(default=None, ge=0, le=1_000_000_000, allow_inf_nan=False)
 
 
 CodeStr = Annotated[str, StringConstraints(pattern=r"^[A-Z][0-9][0-9A-Z](\.[0-9A-Z]{1,4})?$")]
@@ -316,7 +317,7 @@ class ReviewRequest(BaseModel):
 @app.post("/encounters")
 def run_encounter(req: RunRequest, x_user_email: str | None = Header(default=None)) -> dict:
     t = time.perf_counter()
-    out = _guard(ws().submit, req.text, req.flow_id, None, x_user_email, req.payer, req.date_of_service)
+    out = _guard(ws().submit, req.text, req.flow_id, None, x_user_email, req.payer, req.date_of_service, req.charge)
     out["latency_ms"] = round((time.perf_counter() - t) * 1000, 1)
     return out
 

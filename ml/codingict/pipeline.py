@@ -10,6 +10,7 @@ batch evaluation or as a LangGraph node (flow.py).
 from __future__ import annotations
 
 import json
+import math
 import re
 from pathlib import Path
 
@@ -19,7 +20,7 @@ from .codes import EM_LEVELS, ICD10, MDM_ORDER, title
 from .mdm import assign_em
 from .models.baseline import TfidfCoder
 from .models.transformer import TransformerCoder
-from .router import Router
+from .router import DEFAULT_CHARGE_CAP, Router, code_family
 from .rules import RulesResult, apply_guidelines, extract_facts
 from .safety import assertions, injection_signals, provenance, validate
 from .synth import SPECIALTIES, STATUS_CONCEPTS
@@ -106,15 +107,63 @@ class CodingPipeline:
         }
 
     def route(self, p: np.ndarray, rules: RulesResult, feats: dict, pt: np.ndarray | None = None,
-              pb: np.ndarray | None = None, threshold: float | None = None, text: str | None = None) -> dict:
-        """Router decision plus the discrepancies that explain it."""
+              pb: np.ndarray | None = None, threshold: float | None = None, text: str | None = None,
+              charge: float | None = None, charge_cap: float | None = None,
+              llm: dict | None = None, require_llm: bool = False) -> dict:
+        """Router decision plus the discrepancies that explain it.
+
+        When the router was calibrated from QA audits, every proposed code family must clear
+        its own calibrated threshold (uncalibrated families never auto-code). A charge above
+        the cap, or a missing/disagreeing LLM second opinion when required, also sends the
+        claim to a human.
+        """
         reasons = list(rules.flags)
         score = None
         bar = threshold if threshold is not None else (self.router.threshold if self.router else None)
+        family_bars: dict[str, float] = {}
         if self.router is not None:
             score = float(self.router.score([feats])[0])
             if score < bar:
                 reasons.append(f"Router ({self.router.name}) P(correct) {score:.2f} below auto-code bar {bar:.2f}")
+            if self.router.calibration_active():
+                families = sorted({code_family(c) for c in rules.codes})
+                if not families:
+                    bar = max(bar, 1.01)
+                    reasons.append("No code family with a calibrated auto-coding threshold")
+                for fam in families:
+                    calibrated = fam in self.router.family_thresholds
+                    fthr = self.router.family_threshold(fam)
+                    family_bars[fam] = fthr
+                    bar = max(bar, fthr)
+                    if score < fthr:
+                        if calibrated:
+                            reasons.append(f"Router ({self.router.name}) score {score:.2f} below calibrated bar "
+                                           f"{fthr:.2f} for code family {fam}")
+                        else:
+                            reasons.append(f"Code family {fam} has no QA calibration; auto-coding disabled for it")
+        cap = charge_cap if charge_cap is not None else (
+            self.router.charge_cap if self.router is not None else DEFAULT_CHARGE_CAP)
+        charge_ok = True
+        if charge is not None:
+            try:
+                amount = float(charge)
+            except (TypeError, ValueError):
+                amount = float("nan")
+            if not math.isfinite(amount) or amount < 0:
+                charge_ok = False
+                reasons.append(f"Invalid charge amount {charge!r}; auto-coding requires a finite non-negative charge")
+            elif amount > cap:
+                charge_ok = False
+                reasons.append(f"Charge {amount:,.2f} above auto-coding cap {cap:,.2f}")
+        llm_ok = True
+        if require_llm:
+            if llm is None:
+                llm_ok = False
+                reasons.append("LLM second opinion required before auto-coding (not run)")
+            elif llm.get("error") or llm.get("agree") is not True:
+                llm_ok = False
+                detail = llm.get("error") or llm.get("rationale") or "did not agree"
+                reasons.append(f"LLM second opinion did not agree: {str(detail)[:200]}")
         near = [l for l, x in zip(self.labels, p) if abs(x - self.threshold) < 0.3]
         if near:
             reasons.append("Borderline confidence for: " + ", ".join(sorted(near)))
@@ -130,10 +179,19 @@ class CodingPipeline:
         if injected:
             ood = True
             reasons.append("Note contains instructions aimed at an automated system: " + "; ".join(injected))
-        auto = not rules.flags and not ood and score is not None and score >= bar
-        return {"decision": "auto" if auto else "review", "router_score": score, "router_threshold": bar,
-                "router_model": self.router.name if self.router else None,
-                "reasons": [] if auto else reasons, "watch": reasons if auto else []}
+        auto = (not rules.flags and not ood and charge_ok and llm_ok
+                and score is not None and score >= bar)
+        out = {"decision": "auto" if auto else "review", "router_score": score, "router_threshold": bar,
+               "router_model": self.router.name if self.router else None,
+               "reasons": [] if auto else reasons, "watch": reasons if auto else []}
+        if family_bars:
+            out["family_thresholds"] = family_bars
+        if charge is not None:
+            out["charge"] = charge
+        out["charge_cap"] = cap
+        if require_llm:
+            out["llm_required"] = True
+        return out
 
     def assemble(self, text: str, pt: np.ndarray, pb: np.ndarray) -> dict:
         """All symbolic steps for one note (batch training / evaluation path)."""

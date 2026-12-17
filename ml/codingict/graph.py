@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import re
 import threading
 import time
@@ -286,20 +287,27 @@ class Workspace:
             self._event(eid, "ProviderQueryRequested", {"note": (view.get("review") or {}).get("note")}, actor, prov)
 
     def submit(self, text: str, flow_id: str = "autonomous-coding", encounter_id: str | None = None,
-               actor: str | None = None, payer: str | None = None, date_of_service: str | None = None) -> dict:
+               actor: str | None = None, payer: str | None = None, date_of_service: str | None = None,
+               charge: float | None = None) -> dict:
         eid = encounter_id or f"enc-{uuid.uuid4().hex[:10]}"
         g = self.graph(flow_id)
         created = time.time()
         from .edits import PAYERS
         if payer and payer not in PAYERS:
             raise ValueError(f"Unknown payer '{payer}'; use one of {sorted(PAYERS)}")
+        if charge is not None:
+            if isinstance(charge, bool) or not isinstance(charge, (int, float)) or not math.isfinite(float(charge)) \
+                    or charge < 0:
+                raise ValueError("charge must be a finite non-negative number")
+            charge = float(charge)
         dos = date_of_service or time.strftime("%Y-%m-%d")
         self._event(eid, "EncounterReceived", {"flow_id": flow_id, "chars": len(text), "payer": payer or "none",
-                                               "date_of_service": dos}, actor)
+                                               "date_of_service": dos, "charge": charge}, actor)
         started = time.perf_counter()
         with logsafe.protect(text):
             g.invoke({"encounter_id": eid, "flow_id": flow_id, "text": text, "payer": payer or "none",
-                      "date_of_service": dos, "trace": [], "ports": {}, "outputs": {}}, self._cfg(eid))
+                      "date_of_service": dos, "charge": charge, "trace": [], "ports": {}, "outputs": {}},
+                     self._cfg(eid))
             out = self._index(eid, flow_id, created)
             logger.info("encounter %s processed flow=%s chars=%d status=%s latency_ms=%.1f",
                         eid, flow_id, len(text), out["status"], (time.perf_counter() - started) * 1000)

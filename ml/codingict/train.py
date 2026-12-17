@@ -24,7 +24,7 @@ from .codes import ICD_CODES
 from .models.baseline import TfidfCoder
 from .models.transformer import TransformerCoder, TransformerConfig
 from .pipeline import CodingPipeline
-from .router import Router
+from .router import DEFAULT_CHARGE_CAP, Router
 from .rules import apply_guidelines, extract_facts
 from .safety import CODE_SET
 from .automl import search_blend
@@ -105,7 +105,8 @@ def evaluate_claims(pipe: CodingPipeline, encs: list[Encounter], assembled: list
     hard = np.array([bool(a["rules"].flags) for a in assembled])
     router = pipe.router
     scores = router.score([a["features"] for a in assembled])
-    auto = (scores >= router.threshold) & ~hard
+    bars = np.array([router.effective_bar(a["rules"].codes) for a in assembled], dtype=float)
+    auto = (scores >= bars) & ~hard
 
     curve = []
     for t in np.linspace(0, 1, 51):
@@ -156,6 +157,8 @@ def evaluate_claims(pipe: CodingPipeline, encs: list[Encounter], assembled: list
             "target_precision": target_precision,
             "threshold": router.threshold,
             "router_model": router.name,
+            "charge_cap": router.charge_cap,
+            "family_calibration": router.family_calibration,
             "automation_rate": float(auto.mean()),
             "auto_accuracy": float(correct[auto].mean()) if auto.any() else None,
             "review_rate": float(1 - auto.mean()),
@@ -334,9 +337,20 @@ def _train(args, out: Path) -> None:
                       for e, a in zip(dev, dev_a)], dtype=int)
     hard_dev = np.array([bool(a["rules"].flags) for a in dev_a])
     router, _ = Router.fit([a["features"] for a in dev_a], y_dev, hard_dev, args.target_precision)
+    if args.charge_cap is not None:
+        if args.charge_cap <= 0:
+            raise SystemExit("--charge-cap must be positive")
+        router.charge_cap = float(args.charge_cap)
+    if args.qa_audits:
+        cal = router.calibrate_from_qa(args.qa_audits, target_precision=args.target_precision,
+                                       min_audits=args.qa_min_audits, min_auto=args.qa_min_auto)
+        print(f"router family calibration from {args.qa_audits}: " +
+              ", ".join(f"{f}={v['threshold']:.3f} ({v['status']})" for f, v in cal["families"].items()))
     pipe.router = router
     print(f"router {router.name}: threshold for >= {args.target_precision:.0%} auto-coded precision: {router.threshold:.3f}")
-    pipe.automl = {"blend": blend, "router": {"selected": router.name, "leaderboard": router.leaderboard},
+    pipe.automl = {"blend": blend, "router": {"selected": router.name, "leaderboard": router.leaderboard,
+                                              "family_calibration": router.family_calibration,
+                                              "charge_cap": router.charge_cap},
                    "jepa": jepa_info, "feedback_added": n_feedback}
 
     # ---- test evaluation
@@ -403,6 +417,14 @@ def main() -> None:
                     help="extra unlabeled notes for JEPA (JSONL/CSV with a 'text' field, or .txt with one note per blank-line block)")
     ap.add_argument("--feedback", type=Path, default=None,
                     help="coder corrections (artifacts/feedback.jsonl) to add to the training split")
+    ap.add_argument("--qa-audits", type=Path, default=None,
+                    help="QA audit records (JSONL/JSON) used to calibrate the auto-code threshold per code family")
+    ap.add_argument("--qa-min-audits", type=int, default=10,
+                    help="minimum QA audits for a code family before it may be auto-coded")
+    ap.add_argument("--qa-min-auto", type=int, default=10,
+                    help="minimum audited claims above a family's threshold to accept calibration")
+    ap.add_argument("--charge-cap", type=float, default=None,
+                    help="charge above which a claim is never auto-coded (default %s)" % DEFAULT_CHARGE_CAP)
     args = ap.parse_args()
     with staged_output(args.out) as out:
         _train(args, out)

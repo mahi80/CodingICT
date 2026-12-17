@@ -42,6 +42,7 @@ class FlowState(TypedDict, total=False):
     text: str
     payer: str
     date_of_service: str
+    charge: float | None
     probs: list[float]
     transformer_probs: list[float]
     baseline_probs: list[float]
@@ -113,6 +114,7 @@ class Ctx:
     pipe: CodingPipeline
     feedback_path: Any = None
     flow_version: float | None = None
+    auto_llm: bool = False  # every autonomous path runs an LLM second opinion before the claim
 
 
 def _rules_obj(s: dict) -> RulesResult:
@@ -207,9 +209,13 @@ def _arr(s: dict, key: str):
 
 
 @node("route.automl", "AutoML router", "logic",
-      "Predicts P(claim fully correct) with the model family AutoML selected (logistic, forests, boosting, LightGBM or MLP). High scores go straight to billing.",
+      "Predicts P(claim fully correct) with the model family AutoML selected (logistic, forests, boosting, LightGBM or MLP). "
+      "High scores go straight to billing only when every proposed code family clears its QA-calibrated bar, the charge is "
+      "within the auto-coding cap and an LLM second opinion agrees.",
       outputs=["auto", "review"],
       fields=[Field_("threshold", "Auto-code threshold", "number", None, help="Blank = threshold calibrated to the target precision"),
+              Field_("charge_cap", "Auto-coding charge cap", "number", None,
+                     help="Blank = cap saved with the router; claims above it go to a human"),
               Field_("autonomy", "Autonomy", "select", "auto", options=["auto", "shadow"],
                      help="shadow = a coder confirms every claim; the router's would-be decision is recorded, so "
                           "automation is earned on measured agreement before it is switched on")],
@@ -221,13 +227,19 @@ def _router(s, cfg, ctx):
     rules = _rules_obj(s)
     feats = pipe.features(s["text"], p, s["concepts"], rules, s["em"], s["mdm"], pt, pb)
     thr = float(cfg["threshold"]) if cfg.get("threshold") is not None else None
-    routing = pipe.route(p, rules, feats, pt, pb, threshold=thr, text=s["text"])
+    cap = float(cfg["charge_cap"]) if cfg.get("charge_cap") is not None else None
+    shadow = (cfg.get("autonomy") or "auto") == "shadow"
+    auto_llm = bool(getattr(ctx, "auto_llm", False))
+    # Outside shadow mode an auto-code needs the LLM verdict: either a downstream LLM step will run
+    # (auto_llm) or an upstream LLM step already agreed; otherwise the router fails closed here.
+    routing = pipe.route(p, rules, feats, pt, pb, threshold=thr, text=s["text"], charge=s.get("charge"),
+                         charge_cap=cap, llm=s.get("llm"), require_llm=not shadow and not auto_llm)
     routing["would_auto"] = routing["decision"] == "auto"
-    if (cfg.get("autonomy") or "auto") == "shadow":
+    if shadow:
         routing["autonomy"] = "shadow"
         if routing["decision"] == "auto":
             routing = {**routing, "decision": "review", "reasons": list(routing.get("reasons") or []) + [
-                f"Shadow mode: the router would have auto-coded this claim (score {routing['router_score']:.2f}); "
+                f"Shadow mode: the router would have auto-coded this claim (score {routing['router_score'] or 0:.2f}); "
                 "a coder confirms it while automation is being earned"]}
     s2 = {**s, "features": feats}
     return {"features": feats, "routing": routing, "result": _present(s2, ctx, routing),
@@ -243,7 +255,7 @@ def _consensus(s, cfg, ctx):
     if diff:
         issues.append("Transformer and TF-IDF disagree on: " + ", ".join(diff))
     llm = s.get("llm") or {}
-    if llm and not llm.get("agree", True):
+    if llm and (not llm.get("agree", False) or llm.get("error")):
         issues.append(f"LLM ({llm.get('model')}) objects: {llm.get('rationale', '')}")
     out = {"_port": "discrepancy" if issues else "agree"}
     if issues:
@@ -253,14 +265,15 @@ def _consensus(s, cfg, ctx):
 
 
 @node("llm.review", "LLM second opinion", "model",
-      "A large language model (OpenRouter or local Ollama) audits the proposed codes and E/M against the note. Any objection sends the claim to a human.",
+      "A large language model (OpenRouter or local Ollama) audits the proposed codes and E/M against the note. Agreement is "
+      "required before a claim can be finalized without a human; any objection, low confidence or outage goes to a person.",
       outputs=["agree", "disagree"],
       fields=[Field_("provider", "Provider", "select", "default", options=["default", "ollama", "openrouter"],
                      help="default = CODINGICT_LLM_PROVIDER on the server"),
               Field_("model", "Model", "text", "", help="Blank = server default (OLLAMA_MODEL / OPENROUTER_MODEL)"),
               Field_("min_confidence", "Minimum LLM confidence to accept", "number", 0.7),
-              Field_("on_error", "If the LLM is unavailable", "select", "disagree", options=["disagree", "agree"],
-                     help="'disagree' fails safe to a human")],
+              Field_("on_error", "If the LLM is unavailable", "select", "disagree", options=["disagree"],
+                     help="An unavailable LLM always sends the claim to a human")],
       requires=["codes", "em"], produces=["llm"])
 def _llm_review(s, cfg, ctx):
     from .llm import LLMError, LLMSettings, review_codes
@@ -268,14 +281,17 @@ def _llm_review(s, cfg, ctx):
     prov = None if cfg.get("provider") in (None, "", "default") else cfg["provider"]
     settings = LLMSettings.from_env(prov, cfg.get("model") or None)
     try:
-        v = review_codes(s["text"], s["rules"]["codes"], s.get("em"), settings)
-        ok = v["agree"] and v["confidence"] >= float(cfg.get("min_confidence") or 0)
-        if v["agree"] and not ok:
-            v["rationale"] = f"(confidence {v['confidence']:.2f} below {cfg.get('min_confidence')}) " + v["rationale"]
+        v = dict(review_codes(s["text"], s["rules"]["codes"], s.get("em"), settings))
+        ok = bool(v.get("agree")) and float(v.get("confidence") or 0) >= float(cfg.get("min_confidence") or 0) \
+            and not v.get("error")
+        if v.get("agree") and not ok:
+            v["agree"] = False
+            v["rationale"] = f"(confidence {float(v.get('confidence') or 0):.2f} below {cfg.get('min_confidence')}) " + \
+                str(v.get("rationale") or "")
     except (LLMError, ValueError) as e:
-        v = {"agree": cfg.get("on_error") == "agree", "error": str(e)[:300], "provider": settings.provider,
-             "model": settings.model, "rationale": f"LLM unavailable: {str(e)[:200]}"}
-        ok = v["agree"]
+        v = {"agree": False, "error": str(e)[:300], "provider": settings.provider,
+             "model": settings.model, "confidence": 0.0, "rationale": f"LLM unavailable: {str(e)[:200]}"}
+        ok = False
     result = dict(s.get("result") or _present(s, ctx))
     note = f"LLM ({v.get('provider')}/{v.get('model')}): {v.get('rationale', '')}"
     if ok:
@@ -444,6 +460,7 @@ def _claim(s, cfg, ctx):
                 "trainable": _trainable(review), "ts": time.time(),
                 "would_auto": (s.get("routing") or {}).get("would_auto"),
                 "autonomy": (s.get("routing") or {}).get("autonomy", "auto"),
+                "charge": s.get("charge"),
                 "changed": claim["changed_from_proposal"], "em_changed": claim["em_changed"],
             }) + "\n")
     out = {"claim": claim, "status": "finalized"}
@@ -585,10 +602,44 @@ def _producer_hint(key: str) -> str:
     return key
 
 
+def _auto_paths_safe(flow: dict) -> bool:
+    """True when every path from a router's auto port to a finalized claim passes an LLM step
+    (or a human review). Flows saved before this guard existed fail closed at the router."""
+    nodes = {n["id"]: n for n in flow.get("nodes", [])}
+    out: dict[str, list[str]] = {nid: [] for nid in nodes}
+    for e in flow.get("edges", []):
+        if e.get("source") in nodes and e.get("target") in nodes:
+            out[e["source"]].append(e["target"])
+    routers = [nid for nid, n in nodes.items() if n["type"] == "route.automl"]
+    if not routers:
+        return False
+
+    def safe_from(nid: str, seen: frozenset[str], guarded: bool) -> bool:
+        if nid in seen:
+            return True
+        nt = nodes[nid]["type"]
+        guarded = guarded or nt in ("llm.review", "review.human")
+        if nt == "output.claim":
+            return guarded
+        if not out[nid]:
+            return True
+        return all(safe_from(t, seen | {nid}, guarded) for t in out[nid])
+
+    for r in routers:
+        auto_targets = [e["target"] for e in flow.get("edges", [])
+                        if e.get("source") == r and (e.get("sourceHandle") or "out") == "auto"
+                        and e.get("target") in nodes]
+        if not auto_targets or not all(safe_from(t, frozenset(), False) for t in auto_targets):
+            return False
+    return True
+
+
 def compile_flow(flow: dict, ctx: Ctx, checkpointer=None):
     problems = [e for e in validate_flow(flow) if e["level"] == "error"]
     if problems:
         raise FlowError(problems)
+    if ctx is not None:
+        ctx.auto_llm = _auto_paths_safe(flow)
     nodes = {n["id"]: n for n in flow["nodes"]}
     out: dict[str, dict[str, str]] = {nid: {} for nid in nodes}
     for e in flow["edges"]:
@@ -646,16 +697,18 @@ def _e(s, t, h="out"):
 def default_flows(model: str) -> list[dict]:
     standard = {
         "id": "autonomous-coding", "name": "Autonomous coding with review", "settings": {"model": model},
-        "description": "Transformer + TF-IDF -> AutoML ensemble -> guideline rules -> E/M -> AutoML router. Low-confidence claims go to a coder.",
+        "description": "Transformer + TF-IDF -> AutoML ensemble -> guideline rules -> E/M -> calibrated AutoML router -> "
+                       "LLM second opinion -> claim. Anything the router, code-family bars, charge cap or LLM disputes goes to a coder.",
         "nodes": [
             _n("note", "input.note", 0, 130), _n("tf", "model.transformer", 210, 40),
             _n("tfidf", "model.tfidf", 210, 220), _n("ens", "model.ensemble", 420, 130),
             _n("rules", "rules.icd10", 630, 130), _n("em", "em.mdm", 840, 130),
-            _n("router", "route.automl", 1050, 130), _n("review", "review.human", 1260, 280),
-            _n("claim", "output.claim", 1470, 130),
+            _n("router", "route.automl", 1050, 130), _n("llm", "llm.review", 1260, 40),
+            _n("review", "review.human", 1260, 280), _n("claim", "output.claim", 1470, 130),
         ],
         "edges": [_e("note", "tf"), _e("tf", "tfidf"), _e("tfidf", "ens"), _e("ens", "rules"), _e("rules", "em"), _e("em", "router"),
-                  _e("router", "claim", "auto"), _e("router", "review", "review"), _e("review", "claim")],
+                  _e("router", "llm", "auto"), _e("router", "review", "review"),
+                  _e("llm", "claim", "agree"), _e("llm", "review", "disagree"), _e("review", "claim")],
     }
     bh = {
         "id": "behavioral-health-review", "name": "Behavioral health always reviewed", "settings": {"model": model},
