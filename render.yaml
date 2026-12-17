@@ -49,6 +49,12 @@ services:
         sync: false
       - key: OUTBOX_WORKER_SECONDS       # send queued claims every N seconds (needs the secret)
         value: "60"
+      - key: CODINGICT_OCR_LLM           # vision-model OCR: off | ollama | openrouter
+        value: "off"
+      - key: OCR_LLM_MODEL               # vision model id for that provider
+        value: google/gemini-2.5-flash
+      - key: CODINGICT_OCR_LLM_ALLOW_OFFSITE   # "1" lets page images go to OpenRouter: synthetic or covered data only
+        sync: false
 
   # Next.js UI + Google / Microsoft sign-in + authenticated proxy to the API.
   - type: web

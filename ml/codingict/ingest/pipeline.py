@@ -9,12 +9,38 @@ from .normalise import normalise
 from .secure import check, store_original
 
 
-def process(data: bytes, filename: str, store_root: Path | None = None, engine: LayoutEngine | None = None,
-            expect: str | None = None) -> dict:
+def _choose(engine) -> tuple:
+    """engine: an object, or "auto" | "tesseract" | "llm" | "both"."""
+    from .layout import BasicEngine, TesseractEngine
+    from .llm_ocr import LlmVisionEngine
+    if engine is None or engine == "auto":
+        return default_engine(), None
+    if engine == "tesseract":
+        return TesseractEngine(), None
+    if engine == "basic":
+        return BasicEngine(), None
+    if engine == "llm":
+        return LlmVisionEngine(), None
+    if engine == "both":
+        return TesseractEngine(), LlmVisionEngine()
+    if isinstance(engine, str):
+        raise ValueError("engine must be auto, tesseract, llm or both")
+    return engine, None
+
+
+def process(data: bytes, filename: str, store_root: Path | None = None, engine=None,
+            expect: str | None = None, min_agreement: float = 0.9) -> dict:
     """Raises secure.Rejected for an unsafe file (nothing stored). Otherwise returns the record and its route."""
     meta = check(data, filename)
     stored = str(store_original(store_root, data, meta["sha256"])) if store_root else None
-    lay = (engine or default_engine()).analyse(data, filename)
+    primary, second = _choose(engine)
+    lay = primary.analyse(data, filename)
+    cross = None
+    if second is not None:
+        from .llm_ocr import agreement
+        other = second.analyse(data, filename)
+        cross = {"engine": other["engine"], "agreement": round(agreement(lay["text"], other["text"]), 3), "text": other["text"],
+                 "fields": other.get("fields", [])}
     cls = classify(lay["text"])
     rec = normalise(cls["label"], lay["text"], lay["blocks"], meta["sha256"])
     reasons = []
@@ -34,6 +60,10 @@ def process(data: bytes, filename: str, store_root: Path | None = None, engine: 
         reasons.append("no malware scanner configured")
     if rec.get("checks", {}).get("lines_without_source"):
         reasons.append(f"{rec['checks']['lines_without_source']} bill line(s) could not be traced to the page")
+    if lay["engine"].startswith("llm-vision") and cross is None:
+        reasons.append("read by a vision model only, not cross-checked; use engine 'both' to compare with Tesseract")
+    if cross and cross["agreement"] < min_agreement:
+        reasons.append(f"the two OCR readings agree on only {cross['agreement']:.0%} of words")
     blocking = [r for r in reasons if not r.startswith("no malware scanner")]
     return {"file": meta, "stored": stored, "text": lay["text"], "layout": {"engine": lay["engine"], "limits": lay["limits"], "quality": q, "fields": lay.get("fields", [])},
-            "class": cls, "record": rec, "route": "human_review" if blocking else "auto", "reasons": reasons}
+            "class": cls, "record": rec, "cross_check": cross, "route": "human_review" if blocking else "auto", "reasons": reasons}

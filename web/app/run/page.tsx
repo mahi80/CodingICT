@@ -51,10 +51,13 @@ export default function RunPage() {
   const [run, setRun] = useState<Run | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const [reader, setReader] = useState("auto");
+  const [llmOcr, setLlmOcr] = useState<{ ready: boolean; sends_images_off_site: boolean; model: string | null } | null>(null);
 
   useEffect(() => {
     call<Policy[]>("/policies").then(setPolicies).catch(() => setPolicies([]));
     call<Sample[]>("/samples").then(setSamples).catch(() => setSamples([]));
+    call<{ llm: { ready: boolean; sends_images_off_site: boolean; model: string | null } }>("/ingest/engines").then((e) => setLlmOcr(e.llm)).catch(() => setLlmOcr(null));
   }, []);
 
   async function readFile(f: File | undefined, expect: string, put: (t: string) => void) {
@@ -62,7 +65,7 @@ export default function RunPage() {
     setErr(null); setBusy(true);
     try {
       const r = await call<{ text: string; route: string; reasons: string[]; class: { label: string } }>(
-        `/ingest/document?filename=${encodeURIComponent(f.name)}&expect=${expect}`, { method: "POST", body: await f.arrayBuffer() });
+        `/ingest/document?filename=${encodeURIComponent(f.name)}&expect=${expect}&engine=${reader}`, { method: "POST", body: await f.arrayBuffer() });
       put(r.text);
       const shown = r.reasons.filter((x) => !x.startsWith("no malware scanner"));
       if (r.route !== "auto") setErr(`Check the text before running: ${shown.join("; ")}.`);
@@ -105,8 +108,18 @@ export default function RunPage() {
             </select>
           </label>
           <label>Or upload the note<br /><input type="file" accept=".pdf,.docx,.txt,.png,.jpg,.jpeg,.tif,.tiff" onChange={(e) => readFile(e.target.files?.[0], "clinical_note", setNote)} /></label>
+          <label>Scan reader<br />
+            <select value={reader} onChange={(e) => setReader(e.target.value)} aria-label="Scan reader">
+              <option value="auto">OCR (Tesseract)</option>
+              <option value="llm" disabled={!llmOcr?.ready}>Vision model{llmOcr?.model ? ` (${llmOcr.model})` : ""}</option>
+              <option value="both" disabled={!llmOcr?.ready}>Both, and compare</option>
+            </select>
+          </label>
           <label>Date of service<br /><input type="date" value={dos} onChange={(e) => setDos(e.target.value)} /></label>
         </div>
+        {llmOcr?.ready && llmOcr.sends_images_off_site && reader !== "auto" && (
+          <div className="err" role="status">The vision model runs outside this server: only upload synthetic or de-identified documents.</div>
+        )}
         <textarea rows={9} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Paste the clinical note. Synthetic notes only on a demo deployment." aria-label="Clinical note" />
       </section>
 

@@ -42,6 +42,7 @@ Everything measured so far is synthetic. Nothing here claims real-world accuracy
 | 33 | Package 5, document intake (`ml/codingict/ingest/`, `POST /ingest/document`): type/size/extension checks, malware hook (clamd), write-once original by SHA-256, layout engine interface, transparent document classifier, canonical records with page provenance, route auto/human | Ingest | Done (tests D1-D4). Scans and images now use a layout engine: orientation fix, per-line boxes and confidence, 'Label: value' fields. Still no tables or word-level boxes; no malware scanner on Render (reported in every result) |
 | 34 | Package 6, outbox (`ml/codingict/outbox/`, `POST /encounters/{eid}/send`, `/outbox`): durable queue, HMAC-signed requests with replay window, backoff, crash reclaim, dead letter, requeue | Claims | Done (tests O1-O4). Needs BILLING_WEBHOOK_URL and OUTBOX_SIGNING_SECRET on Render, and a receiver that honours Idempotency-Key |
 | 35 | End-to-end run page (`/run`): upload note and bill files, run, check again after review; a completed run queues the claim for billing when configured, and a background worker sends it | UI | Done |
+| 36 | Vision-LLM OCR engine (`ingest/llm_ocr.py`): Ollama (stays on your servers) or OpenRouter (off-site, needs explicit ALLOW_OFFSITE=1); engine `both` cross-checks against Tesseract and sends disagreements to a person; LLM-only readings always go to a person | Ingest | Done with a mocked model in tests; not run against a real vision model yet; off on Render by default |
 
 ## Needs the owner (not code)
 
