@@ -19,13 +19,6 @@ const STEPS = [
 
 const TICKER = ["E11.22", "N18.30", "I10", "E78.5", "J20.9", "M54.50", "F41.1", "Z23", "99213", "99214", "R05.9", "K21.9", "E03.9", "G47.00", "99203", "M17.11", "J45.909", "99215", "N39.0", "Z00.00"];
 
-const SHOTS = [
-  ["/shots/result.jpg", "Codes with evidence", "Every code, its confidence, and the words in the note behind it."],
-  ["/shots/flow.jpg", "A flow you can watch", "A test run lights each step green, amber or red as it goes."],
-  ["/shots/review.jpg", "A person decides when unsure", "Approve or correct. The decision is recorded and feeds learning."],
-  ["/shots/nuclei.jpg", "Nuclei, the assistant", "Looks up codes and answers from live data. Asks before it changes anything."],
-];
-
 const TRUST = [
   ["Evidence for every code", "Each code links to the sentence that supports it, so coders and auditors see why it was chosen."],
   ["Fails safe", "Unsure, conflicting or flagged claims go to a person, never straight to the payer."],
@@ -121,18 +114,6 @@ export default async function Welcome({ searchParams }: { searchParams: Promise<
             <p>A 72-second screen recording of the live app: upload, read, code, flow health, human review, assistant.</p>
           </div>
           <IntroVideo />
-        </div>
-      </section>
-
-      <section className="wrap land-shots" aria-label="The product">
-        <h2>The real tool, not a mock-up</h2>
-        <div className="shots">
-          {SHOTS.map(([src, t, d]) => (
-            <figure key={src} className="shot">
-              <div className="frame"><i /><i /><i /><img src={src} alt={t} loading="lazy" width={1000} height={620} /></div>
-              <figcaption><b>{t}</b><span>{d}</span></figcaption>
-            </figure>
-          ))}
         </div>
       </section>
 
