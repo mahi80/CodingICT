@@ -1,0 +1,107 @@
+"use client";
+
+// Cases: every document of one hospital visit in one place. Uploads are matched by hospital ID, ABHA number,
+// or name plus admission date; a scan holding several patients is split by page. Anything uncertain is flagged.
+import { useCallback, useEffect, useState } from "react";
+
+type Doc = { sha256: string; filename: string; type: string; pages: number[] | null; matched_by: string; at: number; identity: Record<string, string | null> };
+type Case = { id: string; created: number; patient: string | null; hospital_id: string | null; abha: string | null; admission: string | null; flags: string[]; documents: number };
+type Full = Omit<Case, "documents"> & { documents: Doc[] };
+type Seg = { case_id: string; patient: string | null; pages: number[]; how: string; duplicate: boolean; conflict: boolean; new: boolean };
+
+const TYPE: Record<string, string> = { invoice: "Bill", clinical_note: "Clinical note", discharge_summary: "Discharge summary" };
+
+export default function CasesPage() {
+  const [list, setList] = useState<Case[]>([]);
+  const [sel, setSel] = useState<Full | null>(null);
+  const [log, setLog] = useState<{ file: string; segs: Seg[]; reasons: string[] }[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    const r = await fetch("/api/ingest/cases", { cache: "no-store" });
+    if (r.ok) setList(await r.json());
+  }, []);
+  useEffect(() => { load(); }, [load]);
+
+  async function open(id: string) {
+    const r = await fetch(`/api/ingest/cases/${id}`, { cache: "no-store" });
+    if (r.ok) setSel(await r.json());
+  }
+
+  async function upload(files: FileList | null) {
+    if (!files?.length) return;
+    setBusy(true); setErr(null);
+    const out: typeof log = [];
+    for (const f of Array.from(files)) {
+      const r = await fetch(`/api/ingest/document?assemble=true&filename=${encodeURIComponent(f.name)}`, { method: "POST", body: await f.arrayBuffer() });
+      const j = await r.json().catch(() => null);
+      if (!r.ok) { setErr(`${f.name}: ${typeof j?.detail === "string" ? j.detail : `the server answered ${r.status}`}`); continue; }
+      out.push({ file: f.name, segs: j.assembly.segments, reasons: j.assembly.reasons });
+    }
+    setLog((l) => [...out, ...l]);
+    setBusy(false);
+    await load();
+  }
+
+  return (
+    <div className="grid" style={{ maxWidth: 1080 }}>
+      <div>
+        <h1>Cases</h1>
+        <p className="muted">Upload every document from a hospital visit: notes, bills, lab reports, discharge summary. Each one is filed with the right patient by hospital ID, ABHA number, or name and admission date. A scan with several patients is split by page. Anything uncertain is flagged for a person. Synthetic documents only.</p>
+      </div>
+      <section className="card grid">
+        <label className="row" style={{ gap: 12 }}>
+          <span className="btn primary" role="button">{busy ? "Filing…" : "Upload documents"}</span>
+          <input type="file" multiple hidden disabled={busy} onChange={(e) => { upload(e.target.files); e.target.value = ""; }}
+            accept=".pdf,.png,.jpg,.jpeg,.tif,.tiff,.txt,.docx" />
+          <span className="muted small">PDF, image, Word or text; several at once</span>
+        </label>
+        {err && <div className="err" role="alert">{err}</div>}
+        {log.length > 0 && (
+          <table className="t small">
+            <thead><tr><th>File</th><th>Filed in</th><th>How</th><th>Needs a person</th></tr></thead>
+            <tbody>{log.flatMap((l) => l.segs.map((s, k) => (
+              <tr key={l.file + k}>
+                <td>{l.file}{s.pages.length && l.segs.length > 1 ? ` (pages ${s.pages.join(", ")})` : ""}</td>
+                <td><button className="ghost" style={{ padding: "1px 8px" }} onClick={() => open(s.case_id)}>{s.patient ?? s.case_id}</button></td>
+                <td>{s.duplicate ? "already filed" : s.how}</td>
+                <td style={{ color: l.reasons.length ? "#a86200" : undefined }}>{k === 0 ? (l.reasons.join("; ") || "no") : ""}</td>
+              </tr>)))}
+            </tbody>
+          </table>
+        )}
+      </section>
+      <div className="grid g2" style={{ alignItems: "start" }}>
+        <section className="card">
+          <table className="t">
+            <thead><tr><th>Patient</th><th>Hospital ID</th><th>Admission</th><th style={{ textAlign: "right" }}>Documents</th></tr></thead>
+            <tbody>
+              {list.map((c) => (
+                <tr key={c.id} className={`click ${sel?.id === c.id ? "sel" : ""}`} onClick={() => open(c.id)}>
+                  <td>{c.patient ?? <span className="muted">no name found</span>}{c.flags.length > 0 && <div className="small" style={{ color: "#a86200" }}>{c.flags.length} to check</div>}</td>
+                  <td className="mono small">{c.hospital_id ?? c.abha ?? "-"}</td>
+                  <td>{c.admission ?? "-"}</td>
+                  <td style={{ textAlign: "right" }}>{c.documents}</td>
+                </tr>))}
+              {!list.length && <tr><td colSpan={4} className="muted">No cases yet. Upload documents to start.</td></tr>}
+            </tbody>
+          </table>
+        </section>
+        {sel && (
+          <section className="card grid" aria-live="polite">
+            <h2 style={{ margin: 0 }}>{sel.patient ?? "Unnamed patient"}</h2>
+            <div className="muted small">{[sel.hospital_id && `Hospital ID ${sel.hospital_id}`, sel.abha && `ABHA ${sel.abha}`, sel.admission && `admitted ${sel.admission}`].filter(Boolean).join(" · ")}</div>
+            {sel.flags.map((f, i) => <div key={i} className="err" role="status">{f}</div>)}
+            <table className="t small">
+              <thead><tr><th>Document</th><th>Type</th><th>Filed by</th></tr></thead>
+              <tbody>{sel.documents.map((d) => (
+                <tr key={d.sha256 + (d.pages ?? []).join()}><td>{d.filename}{d.pages ? ` (pages ${d.pages.join(", ")})` : ""}</td><td>{TYPE[d.type] ?? d.type}</td><td className="muted">{d.matched_by}</td></tr>))}
+              </tbody>
+            </table>
+          </section>
+        )}
+      </div>
+    </div>
+  );
+}

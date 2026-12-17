@@ -15,6 +15,7 @@ const LINKS: L[] = [
   { href: "/flows", label: "Flow builder", icon: I(<><rect x="3" y="4" width="6" height="6" rx="1.5" /><rect x="15" y="14" width="6" height="6" rx="1.5" /><path d="M9 7h3a3 3 0 0 1 3 3v4" /></>), group: "Set up" },
   { href: "/data", label: "Data and training", icon: I(<><ellipse cx="12" cy="6" rx="8" ry="3" /><path d="M4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6" /></>) },
   { href: "/", label: "Workbench", icon: I(<><rect x="4" y="3" width="16" height="18" rx="2" /><path d="M8 8h8M8 12h8M8 16h5" /></>), group: "Run" },
+  { href: "/cases", label: "Cases", icon: I(<><path d="M3 7h6l2 2h10v10H3z" /><path d="M3 7V5h6l2 2" /></>) },
   { href: "/run", label: "End-to-end run", icon: I(<><path d="M4 12h12" /><path d="M12 6l6 6-6 6" /><path d="M20 5v14" /></>) },
   { href: "/billing", label: "Bill and policy", icon: I(<><path d="M6 3h12v18l-3-2-3 2-3-2-3 2z" /><path d="M9 8h6M9 12h6" /></>) },
   { href: "/tpa", label: "Cashless claims", icon: I(<><path d="M4 7h16v10H4z" /><path d="M4 11h16" /><path d="M8 15h3" /></>) },
@@ -27,6 +28,14 @@ const LINKS: L[] = [
 export default function Nav({ admin = false }: { admin?: boolean }) {
   const path = usePathname();
   const [pending, setPending] = useState(0);
+  const [switching, setSwitching] = useState(false);
+  async function switchMarket(m: string) {
+    setSwitching(true);
+    try {
+      const r = await fetch("/api/market", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ market: m }) });
+      if (r.ok) { setMarket(await r.json()); window.dispatchEvent(new Event("codingict:market")); }
+    } finally { setSwitching(false); }
+  }
   const [closed, setClosed] = useState<string[]>([]);
   useEffect(() => { try { setClosed(JSON.parse(localStorage.getItem("codingict:nav-closed") || "[]")); } catch { /* storage off */ } }, []);
   const toggle = (name: string) => setClosed((c) => {
@@ -78,7 +87,17 @@ export default function Nav({ admin = false }: { admin?: boolean }) {
   }, [path, activeSection]);
   return (
     <nav className="nav" aria-label="Main">
-      {market && market.market !== "ALL" && <div className="nav-market" title="Chosen by an admin under Access approvals">Market: {market.market === "IN" ? "India" : "United States"}</div>}
+      {market && (admin ? (
+        <label className="nav-market">
+          <span>Market</span>
+          <select value={market.market} disabled={switching} aria-label="Market for this organisation"
+            onChange={(e) => switchMarket(e.target.value)}>
+            <option value="IN">India</option>
+            <option value="US">United States</option>
+            <option value="ALL">Both</option>
+          </select>
+        </label>
+      ) : market.market !== "ALL" && <div className="nav-market">Market: {market.market === "IN" ? "India" : "United States"}</div>)}
       {sections.map((sec) => {
         const open = !closed.includes(sec.name);
         const id = `nav-sec-${sec.name.replace(/\W+/g, "-").toLowerCase() || "top"}`;

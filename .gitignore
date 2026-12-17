@@ -26,6 +26,9 @@ video/build/
 artifacts/users.sqlite*
 artifacts/champion.json
 artifacts/autolearn.json
+artifacts/market.json
+artifacts/cases.sqlite*
+artifacts/tpa.sqlite*
 web/.env*
 !web/.env.example
 

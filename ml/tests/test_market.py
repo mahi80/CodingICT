@@ -26,8 +26,9 @@ def test_set_and_profiles(tmp_path):
 
 
 def test_api_round_trip(tmp_path, monkeypatch):
-    monkeypatch.setenv("CODINGICT_ARTIFACTS", str(tmp_path))
+    from types import SimpleNamespace
     from codingict import api
+    monkeypatch.setattr(api, "ws", lambda *a, **k: SimpleNamespace(root=tmp_path))
     c = TestClient(api.app)
     assert c.get("/market").status_code == 200
     r = c.post("/market", json={"market": "IN"})
