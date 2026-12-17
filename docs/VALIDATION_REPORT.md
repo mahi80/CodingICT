@@ -29,7 +29,10 @@ JOBLIB_MULTIPROCESSING=0 python -m pytest -q
 | Run | Result | Notes |
 |---|---|---|
 | Baseline (`31b03ea`) | 393 passed, 2 failed, 13 skipped, 83 warnings in 239.47 s | Two pre-existing Windows font-path failures |
-| After handoff changes | **425 passed, 2 failed, 13 skipped, 83 warnings in 184.82 s** | 32 new tests added; only the same two pre-existing failures remain |
+| After handoff changes (rebased on remote `95642c8`) | **431 passed, 2 failed, 13 skipped, 83 warnings in 187.95 s** | 32 tests from this handoff plus 6 incoming TPA tests; only the same two pre-existing failures remain |
+
+A pre-rebase run on commits `7de984e`..`b1d7f1b` recorded 425 passed, 2 failed, 13 skipped; the
+difference is the six tests added by the remote TPA commits integrated before pushing.
 
 The two failing tests are unchanged from baseline and fail because the Windows host has no Linux
 `DejaVuSans.ttf` at the path they use:
@@ -37,7 +40,7 @@ The two failing tests are unchanged from baseline and fail because the Windows h
 - `tests/test_ingest_llm.py::test_off_by_default_and_offsite_needs_explicit_permission`
 - `tests/test_ingest_llm.py::test_llm_only_reading_goes_to_a_person`
 
-New tests included in the 425 passed total:
+New tests included in the 431 passed total:
 
 | File | Tests | Covers |
 |---|---|---|
@@ -126,6 +129,6 @@ cd ../web && npm run typecheck && npm run build
 cd .. && bash scripts/backup_restore_drill.sh
 ```
 
-Expected local result on this Windows host: 425 passed, 2 failed (the two known
+Expected local result on this Windows host: 431 passed, 2 failed (the two known
 `test_ingest_llm.py` font-path tests), 13 skipped; web typecheck and build exit 0; drill PASS with
 the PostgreSQL leg skipped unless disposable database URLs are supplied.
