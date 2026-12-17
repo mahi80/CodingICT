@@ -93,7 +93,16 @@ def create(body: NewClaim, x_user_email: str | None = Header(default=None)) -> d
     data = body.model_dump(exclude_none=True)
     if not enc and not data.get("diagnoses"):
         raise HTTPException(422, "give an encounter_id of a finalized encounter, or the diagnoses")
-    return _call(store().create, _who(x_user_email), data, enc, _audit(body.encounter_id, enc))
+    c = _call(store().create, _who(x_user_email), data, enc, _audit(body.encounter_id, enc))
+    from .case_registry import attach_quietly
+    bp = c.get("billing_provider") or {}
+    c["case_id"] = attach_quietly(
+        "us_claim", c["id"], _who(x_user_email), via=("encounter", c.get("encounter_id")), market="US",
+        payer=(c.get("payer") or {}).get("name") or "unknown", product=(c.get("payer") or {}).get("payer_id") or "unknown",
+        service_date=c["service_date"], setting="outpatient",
+        organisation={"id": "npi-" + str(bp.get("npi") or "unknown"), "kind": "other", "name": (bp.get("name") or None)},
+        metadata={"organisation_verified": False})
+    return c
 
 
 @router.get("/claims")
@@ -159,7 +168,16 @@ class Corrected(BaseModel):
 
 @router.post("/claims/{cid}/corrected")
 def corrected(cid: str, body: Corrected, x_user_email: str | None = Header(default=None)) -> dict:
-    return _call(store().corrected_claim, cid, _who(x_user_email), body.changes, body.reason)
+    c = _call(store().corrected_claim, cid, _who(x_user_email), body.changes, body.reason)
+    from .case_registry import registry
+    try:  # the corrected claim belongs to the same case as the claim it replaces
+        case = registry().case_of("us_claim", cid)
+        if case and c.get("id") and c["id"] != cid:
+            registry().link(case, "us_claim", c["id"], _who(x_user_email))
+        c["case_id"] = case
+    except Exception:
+        c["case_id"] = None
+    return c
 
 
 def _evidence(c: dict) -> list[dict]:

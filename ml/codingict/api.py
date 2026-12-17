@@ -46,6 +46,7 @@ from .market_api import router as market_router
 from .rcm_api import router as rcm_router
 from .qa_api import router as qa_router
 from .tenants_api import router as tenants_router
+from .cases_api import router as case_router
 from . import flow_versions, refdata
 from . import identity_guard
 from . import memberships
@@ -89,6 +90,7 @@ app.include_router(market_router)
 app.include_router(rcm_router)
 app.include_router(qa_router)
 app.include_router(tenants_router)
+app.include_router(case_router)
 
 
 def _permission_for(method: str, path: str) -> str | None:
@@ -107,7 +109,7 @@ def _permission_for(method: str, path: str) -> str | None:
         return "read"
     if path.startswith("/flows"):
         return "admin:tenant" if method == "DELETE" else "flows:edit"
-    if path.startswith(("/datasets", "/train", "/autolearn")):
+    if path.startswith(("/datasets", "/train", "/autolearn")) or path == "/case/backfill":
         return "admin:tenant"
     if path.startswith("/encounters/") and path.endswith("/review"):
         return "review:write"

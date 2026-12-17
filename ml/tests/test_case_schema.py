@@ -75,13 +75,13 @@ def test_bad_context_is_rejected():
         _case(payer="  ")
 
 
-def test_case_links_cover_all_six_surfaces_and_reject_unknown():
-    assert CASE_SURFACES == ("intake", "encounter", "e2e", "tpa_claim", "claim_export", "outbox")
+def test_case_links_cover_all_surfaces_and_reject_unknown():
+    assert CASE_SURFACES == ("intake", "encounter", "e2e", "tpa_claim", "claim_export", "outbox", "us_claim")
     c = _case()
     links = CaseLinks.from_case(c)
     ids = {
         "intake": "case-abc123", "encounter": "enc-123", "e2e": "enc-123",
-        "tpa_claim": "tpa-123", "claim_export": "export-enc-123", "outbox": "msg-123",
+        "tpa_claim": "tpa-123", "claim_export": "export-enc-123", "outbox": "msg-123", "us_claim": "us-123",
     }
     for surface, source_id in ids.items():
         links = links.bind(surface, source_id)

@@ -1,0 +1,97 @@
+"""Milestone 1: one canonical case ties an encounter's US claim, India claim and corrections together, per tenant."""
+from __future__ import annotations
+
+import pytest
+from fastapi.testclient import TestClient
+
+from codingict import api
+from codingict.case_registry import CaseRegistry, CaseRegistryError, hospital_ref
+
+
+def _new(r, **k):
+    return r.create("a@x.example", market=k.get("market", "IN"), payer="Demo insurer", product="demo-policy-1",
+                    service_date="2026-12-01", setting="inpatient", organisation=hospital_ref("Demo Hospital (fictional)"))
+
+
+def test_links_are_unique_and_events_recorded(tmp_path):
+    r = CaseRegistry(tmp_path / "c.sqlite", "alpha")
+    a, b = _new(r), _new(r)
+    r.link(a["case_id"], "encounter", "enc-1", "a@x.example")
+    r.link(a["case_id"], "encounter", "enc-1", "a@x.example")          # same link again: no-op
+    with pytest.raises(CaseRegistryError):                              # a record belongs to one case
+        r.link(b["case_id"], "encounter", "enc-1", "a@x.example")
+    with pytest.raises(CaseRegistryError):
+        r.link(a["case_id"], "not-a-surface", "x", "a@x.example")
+    with pytest.raises(LookupError):
+        r.link("case-missing", "encounter", "enc-2", "a@x.example")
+    got = r.get(a["case_id"])
+    assert [l["source_id"] for l in got["links"]] == ["enc-1"]
+    assert [e["kind"] for e in got["events"]] == ["created", "linked"]
+    assert got["organisation"]["kind"] == "hospital" and got["country"] == "IN"
+
+
+def test_attach_reuses_the_encounters_case(tmp_path):
+    r = CaseRegistry(tmp_path / "c.sqlite", "alpha")
+    kw = dict(market="IN", payer="p", product="q", service_date="2026-12-01", setting="inpatient",
+              organisation=hospital_ref("H"))
+    one = r.attach("a@x", "tpa_claim", "tpa-1", via=("encounter", "enc-9"), **kw)
+    two = r.attach("a@x", "us_claim", "us-1", via=("encounter", "enc-9"), **{**kw, "market": "US"})
+    assert one["case_id"] == two["case_id"]
+    assert {(l["source"], l["source_id"]) for l in r.get(one["case_id"])["links"]} == {
+        ("encounter", "enc-9"), ("tpa_claim", "tpa-1"), ("us_claim", "us-1")}
+    alone = r.attach("a@x", "tpa_claim", "tpa-2", via=("encounter", None), **kw)   # no encounter: its own case
+    assert alone["case_id"] != one["case_id"]
+
+
+@pytest.fixture
+def client(tmp_path, monkeypatch):
+    monkeypatch.setenv("MULTI_TENANT", "1")
+    monkeypatch.delenv("TENANT_SOURCE", raising=False)
+    monkeypatch.setattr(api, "BACKEND_TOKEN", "")
+    monkeypatch.setattr(api, "ARTIFACTS", tmp_path)
+    (tmp_path / "models").mkdir()
+    api.ws.cache_clear()
+    yield TestClient(api.app)
+    api.ws.cache_clear()
+
+
+A = {"x-user-email": "desk@alpha.example"}
+B = {"x-user-email": "desk@beta.example"}
+
+
+def test_api_links_claims_and_keeps_cases_in_their_tenant(client):
+    from codingict.rcm_api import SYNTHETIC
+    us = client.post("/rcm/claims", headers=A, json={**SYNTHETIC, "service_date": "2026-12-01",
+                                                     "diagnoses": ["E11.9"], "em_code": "99213"})
+    assert us.status_code == 200, us.text
+    cid = us.json()["case_id"]
+    assert cid
+    india = client.post("/tpa/claims", headers=A, json={"patient": "Synthetic Patient", "hospital": "Demo Hospital (fictional)",
+                                                        "policy_id": "demo-policy-1", "diagnosis": "synthetic",
+                                                        "estimate": 1000, "planned_days": 1})
+    assert india.status_code == 200, india.text
+    assert india.json()["case_id"] and india.json()["case_id"] != cid   # no shared encounter: separate cases
+    case = client.get(f"/case/{cid}", headers=A).json()
+    assert case["market"] == "US" and [l["source"] for l in case["links"]] == ["us_claim"]
+    assert client.get(f"/case/lookup?source=us_claim&source_id={us.json()['id']}", headers=A).json()["case_id"] == cid
+    assert client.get(f"/case/{cid}", headers=B).status_code == 404
+    assert client.get("/case", headers=B).json() == []
+
+
+def test_backfill_links_existing_claims_once(tmp_path):
+    from codingict.case_registry import backfill
+    from codingict.e2e import load_policy
+    from codingict.rcm.claims import UsClaims
+    from codingict.rcm_api import SYNTHETIC
+    from codingict.tpa import Claims
+    us = UsClaims(tmp_path / "u.sqlite")
+    u = us.create("a@x", {**SYNTHETIC, "service_date": "2026-12-01"},
+                  {"diagnoses": ["E11.9"], "em_code": "99213", "encounter_id": "enc-5"})
+    tp = Claims(tmp_path / "t.sqlite")
+    k = tp.request("hospital:demo", "P", "Demo Hospital (fictional)", load_policy("demo-policy-1"), "demo-policy-1",
+                   "synthetic", 100.0, 1, "enc-5")
+    r = CaseRegistry(tmp_path / "c.sqlite", "alpha")
+    full = [tp.get(c["id"]) for c in tp.list()]
+    assert backfill(r, us.list(), full) == {"us_claim": 1, "tpa_claim": 1}
+    assert backfill(r, us.list(), full) == {"us_claim": 0, "tpa_claim": 0}
+    assert r.case_of("us_claim", u["id"]) == r.case_of("tpa_claim", k["id"]) == r.case_of("encounter", "enc-5")
