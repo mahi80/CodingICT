@@ -33,6 +33,7 @@ from .flow import REVIEW_REASONS, FlowError, palette, validate_flow
 from .graph import UNSET, Workspace, slug
 from .assistant_api import router as assistant_router
 from .query_api import router as query_router
+from .stp_api import router as stp_router
 from . import flow_versions, refdata
 from . import tenant as tenancy
 from .flow_versions_api import router as flow_versions_router
@@ -60,6 +61,7 @@ app.include_router(assistant_router)
 app.include_router(refdata_router)
 app.include_router(flow_versions_router)
 app.include_router(query_router)
+app.include_router(stp_router)
 
 
 @app.middleware("http")

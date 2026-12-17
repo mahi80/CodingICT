@@ -11,7 +11,7 @@ Everything measured so far is synthetic. Nothing here claims real-world accuracy
 | 2 | India payable estimate: room cap, proportionate deduction, sub-limits, co-pay, sum insured, every step shown | §26.2 | **Done**, `policy.py`, `POST /intake/policy-calc`, demo `data/demo/policy_1.json` |
 | 3 | Policy catalogue UI: author, version and approve policies (rules are JSON today) | §24 `:PolicyRule` | Open |
 | 4 | Documentation query (CDI) workflow: draft, send, answer, resume (UI-05) | §4, Optum Integrity One | **Done** (`queries.py`, queue "Queries" tab; reply becomes a linked follow-up encounter) |
-| 5 | STP report: coverage, selective risk, false-accept by risk tier | §14, §27 | Partial (calibration and routing curves exist) |
+| 5 | STP report: coverage, selective risk, false-accept by risk tier | §14, §27 | **Done** (`stp.py`, metrics page panel, `/stp/{model}`); tier rule needs sign-off from coding governance |
 | 6 | Drift monitoring and conformal prediction | §9, §12 | Open |
 | 7 | Out-of-time and patient-level validation reports on real data | §14 | Open (needs real data) |
 | 8 | Neptune loader and benchmark (graph is NetworkX today) | §24 | Open (needs a decision on AWS) |

@@ -3,6 +3,7 @@
 import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 import { HBars, LineChart } from "@/components/Charts";
+import StpPanel from "@/components/StpPanel";
 import { api, pct, type ModelInfo, type Report } from "@/lib/api";
 
 const PIPELINES: Record<string, string> = {
@@ -60,6 +61,8 @@ function Metrics() {
         <div className="card stat"><div className="v">{pct(r.errors_caught_by_review)}</div><div className="l">Wrong claims caught by routing to review</div></div>
         <div className="card stat"><div className="v">{pct(rep.pipeline_claim_accuracy)}</div><div className="l">Claim accuracy, all encounters (codes + E/M exact)</div></div>
       </div>
+
+      {model && <StpPanel model={model} />}
 
       <div className="grid g2">
         <div className="card">

@@ -92,6 +92,9 @@ def calibration(scores: np.ndarray, correct: np.ndarray, bins: int = 10) -> dict
     return {"ece": float(ece), "brier": float(np.mean((scores - correct) ** 2)), "reliability": rel}
 
 
+from . import stp as _stp  # noqa: E402
+
+
 def evaluate_claims(pipe: CodingPipeline, encs: list[Encounter], assembled: list[dict], code_labels: list[str],
                     target_precision: float, synthetic: bool) -> dict:
     """Claim accuracy, routing curves, per-specialty and per-code results for assembled encounters."""
@@ -161,6 +164,7 @@ def evaluate_claims(pipe: CodingPipeline, encs: list[Encounter], assembled: list
             "coverage": float(auto.mean()),
             "selective_risk": float(1 - correct[auto].mean()) if auto.any() else None,
             "calibration": calibration(scores, correct),
+            "stp": _stp.build(encs, assembled, scores, hard, correct, router.threshold),
             "curve": curve,
             "budget_curve": budget,
             "feature_importance": router.feature_importance(),
