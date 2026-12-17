@@ -1,0 +1,107 @@
+"""Durable outbox table (SQLite file in the workspace).
+
+States: pending -> sending -> acknowledged | pending (retry) | dead.
+A message may only be created for a claim that a person approved, or that the rules and router passed with no flag.
+A model score on its own never creates a message.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import sqlite3
+import threading
+import time
+import uuid
+from pathlib import Path
+
+APPROVALS = {"human", "rules_and_router"}
+
+
+class NotApproved(ValueError):
+    pass
+
+
+def claim_key(claim: dict) -> str:
+    core = {"encounter_id": claim.get("encounter_id"), "icd10": claim.get("icd10"), "em": claim.get("em")}
+    return hashlib.sha256(json.dumps(core, sort_keys=True, default=str).encode()).hexdigest()[:32]
+
+
+class Outbox:
+    def __init__(self, path: Path):
+        self.path = Path(path)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.lock = threading.Lock()
+        self.db = sqlite3.connect(str(self.path), check_same_thread=False, timeout=30)
+        self.db.execute("PRAGMA journal_mode=WAL")
+        self.db.execute("""CREATE TABLE IF NOT EXISTS outbox (
+            id TEXT PRIMARY KEY, key TEXT NOT NULL, target TEXT NOT NULL, payload TEXT NOT NULL, approval TEXT NOT NULL,
+            state TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, next_at REAL NOT NULL, lease_until REAL,
+            last_status INTEGER, last_error TEXT, created REAL NOT NULL, updated REAL NOT NULL, UNIQUE (key, target))""")
+        self.db.commit()
+
+    def enqueue(self, claim: dict, target: str, approval: str, now: float | None = None) -> dict:
+        """Write one message. Same claim + same target twice returns the existing row (no duplicate)."""
+        if approval not in APPROVALS:
+            raise NotApproved("a claim may only be sent after a person approved it, or the rules and router passed it")
+        if not claim or not claim.get("icd10"):
+            raise NotApproved("only a finalized claim with at least one diagnosis can be sent")
+        if not target.startswith("https://") and not target.startswith("http://localhost"):
+            raise ValueError("the billing endpoint must use https")
+        now = time.time() if now is None else now
+        key = claim_key(claim)
+        with self.lock:
+            row = self.db.execute("SELECT id FROM outbox WHERE key=? AND target=?", (key, target)).fetchone()
+            if row:
+                return {**self.get(row[0]), "duplicate": True}
+            mid = f"msg-{uuid.uuid4().hex[:16]}"
+            self.db.execute("INSERT INTO outbox (id,key,target,payload,approval,state,next_at,created,updated) "
+                            "VALUES (?,?,?,?,?,'pending',?,?,?)",
+                            (mid, key, target, json.dumps(claim, default=str), approval, now, now, now))
+            self.db.commit()
+        return {**self.get(mid), "duplicate": False}
+
+    def get(self, mid: str) -> dict | None:
+        r = self.db.execute("SELECT id,key,target,approval,state,attempts,next_at,last_status,last_error,created,updated,payload "
+                            "FROM outbox WHERE id=?", (mid,)).fetchone()
+        if not r:
+            return None
+        p = json.loads(r[11])
+        return {"id": r[0], "key": r[1], "target": r[2], "approval": r[3], "state": r[4], "attempts": r[5], "next_at": r[6],
+                "last_status": r[7], "last_error": r[8], "created": r[9], "updated": r[10], "encounter_id": p.get("encounter_id")}
+
+    def list(self, state: str | None = None, limit: int = 100) -> list[dict]:
+        q = "SELECT id FROM outbox" + (" WHERE state=?" if state else "") + " ORDER BY created DESC LIMIT ?"
+        return [self.get(r[0]) for r in self.db.execute(q, ((state, limit) if state else (limit,))).fetchall()]
+
+    def claim_due(self, now: float, lease: float = 60.0, limit: int = 20) -> list[tuple[str, str, str, str, int]]:
+        """Take due messages for sending. A 'sending' row whose lease ran out (worker crashed) is taken again."""
+        with self.lock:
+            rows = self.db.execute(
+                "SELECT id,key,target,payload,attempts FROM outbox WHERE (state='pending' AND next_at<=?) "
+                "OR (state='sending' AND lease_until<?) ORDER BY next_at LIMIT ?", (now, now, limit)).fetchall()
+            for r in rows:
+                self.db.execute("UPDATE outbox SET state='sending', lease_until=?, attempts=attempts+1, updated=? WHERE id=?",
+                                (now + lease, now, r[0]))
+            self.db.commit()
+        return [(r[0], r[1], r[2], r[3], r[4] + 1) for r in rows]
+
+    def mark(self, mid: str, state: str, now: float, status: int | None = None, error: str | None = None,
+             next_at: float | None = None) -> None:
+        with self.lock:
+            self.db.execute("UPDATE outbox SET state=?, last_status=?, last_error=?, next_at=COALESCE(?, next_at), "
+                            "lease_until=NULL, updated=? WHERE id=?", (state, status, (error or "")[:300] or None, next_at, now, mid))
+            self.db.commit()
+
+    def requeue(self, mid: str, now: float | None = None) -> dict:
+        """A person sends a dead message again (after fixing the receiver)."""
+        now = time.time() if now is None else now
+        with self.lock:
+            n = self.db.execute("UPDATE outbox SET state='pending', attempts=0, next_at=?, updated=? WHERE id=? AND state='dead'",
+                                (now, now, mid)).rowcount
+            self.db.commit()
+        if not n:
+            raise ValueError("only a dead message can be sent again")
+        return self.get(mid)
+
+    def counts(self) -> dict:
+        return dict(self.db.execute("SELECT state, COUNT(*) FROM outbox GROUP BY state").fetchall())
