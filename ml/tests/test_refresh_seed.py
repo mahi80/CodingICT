@@ -52,3 +52,12 @@ def test_next_image_with_a_new_model_replaces_again(tmp_path):
     refresh_seed.main(seed, art)
     assert (art / "models" / "demo" / "model" / "marker.txt").read_text() == "three"
     assert len(list((art / "models_backup").iterdir())) == 1
+
+
+def test_a_new_file_in_the_shipped_model_refreshes_the_disk_copy(tmp_path):
+    seed, art = tmp_path / "seed", tmp_path / "art"
+    d = _model(seed, "demo", {"v": 2}, "two")
+    refresh_seed.main(seed, art)
+    (d / "model" / "artifact.json").write_text("{}")          # e.g. a signature added later, report unchanged
+    refresh_seed.main(seed, art)
+    assert (art / "models" / "demo" / "model" / "artifact.json").exists()

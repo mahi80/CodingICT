@@ -14,12 +14,11 @@ MARK = ".seed_id"
 
 
 def seed_id(model_dir: Path) -> str:
+    """Fingerprint of every file in the shipped model, so any change (a retrain, a new signature file) refreshes it."""
     h = hashlib.sha256()
-    for name in ("report.json", "model/router.json", "model/meta.json"):
-        p = model_dir / name
-        if p.exists():
-            h.update(name.encode())
-            h.update(p.read_bytes())
+    for p in sorted(x for x in model_dir.rglob("*") if x.is_file() and x.name != MARK):
+        h.update(str(p.relative_to(model_dir)).encode())
+        h.update(p.read_bytes())
     return h.hexdigest()[:16]
 
 
