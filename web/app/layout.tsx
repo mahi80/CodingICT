@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import "@xyflow/react/dist/style.css";
 import "./globals.css";
 import Nav from "@/components/Nav";
+import Assistant from "@/components/Assistant";
 import { auth, AUTH_DISABLED, signOut } from "@/auth";
 
 export const metadata: Metadata = {
@@ -41,6 +42,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
               )}
             </aside>
             <main className="main">{children}</main>
+            <Assistant />
           </div>
         ) : (
           <main className="main">{children}</main>
