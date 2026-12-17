@@ -109,4 +109,5 @@ def test_backend_token_and_admin_only(tmp_path, monkeypatch):
     r = c.post("/auth/users/x@example.com", json={"status": "approved"}, headers={**h, "x-user-email": "admin@example.com"})
     assert r.json()["status"] == "approved"
     monkeypatch.delenv("BACKEND_TOKEN")
-    importlib.reload(api)
+    monkeypatch.delenv("CODINGICT_ARTIFACTS")
+    importlib.reload(api)  # leave the module pointing at the real artifacts, not the tmp dir
