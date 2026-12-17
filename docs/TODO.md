@@ -26,7 +26,7 @@ Everything measured so far is synthetic. Nothing here claims real-world accuracy
 | 17 | SBOM, dependency scanning, signed images | §15 | Open (versions are pinned) |
 | 18 | Backup/restore drill with RTO/RPO written down | §16 | Partial (scripts exist, no drill) |
 | 19 | Two-domain multi-tenant test in production, cross-tenant red-team set | §15.1 | Partial (T-007 passes locally) |
-| 20 | Date-of-service-aware code sets (e.g. L30.81 and L30.89 valid from 2027-04-01) | §12 | Open |
+| 20 | Date-of-service-aware code sets (e.g. L30.81 and L30.89 valid from 2027-04-01) | §12 | Partly done: edition lookup by service date + /codeset/check; only FY2027 is loaded, FY2026 must be fetched |
 | 21 | Better retrieval ranking, or pgvector with an embedding model | §8 | Partial (TF-IDF plus graph) |
 | 22 | Upload screen for the bill extractor and policy calculator | UI | **Done** (`web/app/billing`) |
 | 23 | Benchmark against a baseline before any "better than X" claim | Optum §8 | Open |
