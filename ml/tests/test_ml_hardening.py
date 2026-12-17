@@ -121,7 +121,8 @@ def test_rl_refuses_to_overwrite_base_in_place(tmp_path):
     base.mkdir(parents=True)
     proc = subprocess.run([sys.executable, "-m", "codingict.rl", "--base", str(base),
                            "--feedback", str(tmp_path / "feedback.jsonl"), "--out", str(base)],
-                          capture_output=True, text=True, cwd=Path(__file__).resolve().parents[1])
+                          stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                          cwd=Path(__file__).resolve().parents[1])
     assert proc.returncode != 0
     assert "--out must differ from --base" in (proc.stdout + proc.stderr)
 

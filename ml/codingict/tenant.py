@@ -39,5 +39,5 @@ def root_for(base: Path, tenant: str) -> Path:
         except OSError:  # Windows without symlink privilege: a junction needs no elevation
             if os.name == "nt":
                 subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(target)],
-                               capture_output=True, check=False)
+                               stdin=subprocess.DEVNULL, capture_output=True, check=False)
     return root
