@@ -347,7 +347,7 @@ button.wide { width: 100%; padding: 10px 14px; }
 .intake .drop button { white-space: nowrap; }
 
 /* ---- assistant ---- */
-.asst-fab { position: fixed; right: 20px; bottom: 20px; z-index: 40; display: inline-flex; align-items: center; gap: 8px; padding: 10px 16px; border-radius: 999px; background: var(--accent); color: var(--accent-ink); border: 0; box-shadow: 0 6px 20px rgba(14,90,84,.35); font-weight: 600; }
+.asst-fab { position: fixed; right: 20px; bottom: 20px; z-index: 40; display: inline-flex; align-items: center; gap: 8px; padding: 6px 16px 6px 8px; border-radius: 999px; background: var(--accent); color: var(--accent-ink); border: 0; box-shadow: 0 6px 20px rgba(14,90,84,.35); font-weight: 600; }
 .asst { position: fixed; right: 20px; bottom: 20px; z-index: 40; width: min(400px, calc(100vw - 24px)); height: min(600px, calc(100vh - 40px)); display: flex; flex-direction: column; background: var(--surface, #fff); border: 1px solid var(--border); border-radius: 14px; box-shadow: 0 16px 48px rgba(0,0,0,.22); overflow: hidden; }
 .asst header { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--border); }
 .asst header .icon { padding: 3px 8px; font-size: 12px; background: transparent; border-color: transparent; }

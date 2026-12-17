@@ -11,7 +11,7 @@ type Msg = { role: "user" | "bot"; text: string; actions?: Action[]; done?: bool
 type Reply = { text: string; actions: Action[]; chips: string[] };
 
 const KEY = "codingict.assistant";
-const HELLO: Msg = { role: "bot", text: "Hi. I can check the review queue, explain how an encounter was coded, run a note you paste, or take you to a screen. What do you need?" };
+const HELLO: Msg = { role: "bot", text: "Hi, I'm Nuclei. I can check the review queue, explain how an encounter was coded, run a note you paste, or take you to a screen. What do you need?" };
 const START = ["What is waiting for review?", "Summarise today", "List my flows", "How do I upload a scan?"];
 
 export default function Assistant() {
@@ -81,15 +81,18 @@ export default function Assistant() {
   return (
     <>
       {!open && (
-        <button className="asst-fab" onClick={() => setOpen(true)} aria-label="Open assistant (Ctrl+/)">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z" /></svg>
+        <button className="asst-fab" onClick={() => setOpen(true)} aria-label="Open Nuclei assistant (Ctrl+/)">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/nuclei.png" alt="" width={26} height={26} />
           Ask
         </button>
       )}
       {open && (
-        <section className="asst" aria-label="Assistant">
+        <section className="asst" aria-label="Nuclei assistant">
           <header>
-            <strong>Assistant</strong>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/nuclei.png" alt="" width={24} height={24} />
+            <strong>Nuclei</strong>
             <span className="small muted">Answers from your live data</span>
             <span className="spacer" />
             <button className="icon" onClick={() => { setMsgs([HELLO]); setChips(START); }} title="Clear conversation">Clear</button>
