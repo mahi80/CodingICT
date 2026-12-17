@@ -16,6 +16,7 @@ const LINKS = [
   { href: "/queue", label: "Review queue", icon: I(<><path d="M5 12l4 4 10-10" /><rect x="3" y="3" width="18" height="18" rx="3" /></>) },
   { href: "/data", label: "Data and training", icon: I(<><ellipse cx="12" cy="6" rx="8" ry="3" /><path d="M4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6" /></>) },
   { href: "/metrics", label: "Model metrics", icon: I(<><path d="M4 20V10M10 20V4M16 20v-7M22 20H2" /></>) },
+  { href: "/billing", label: "Bill and policy", icon: I(<><path d="M6 3h12v18l-3-2-3 2-3-2-3 2z" /><path d="M9 8h6M9 12h6" /></>) },
   { href: "/learning", label: "Learning", icon: I(<><path d="M3 17l6-6 4 4 8-8" /><path d="M15 7h6v6" /></>) },
 ];
 
