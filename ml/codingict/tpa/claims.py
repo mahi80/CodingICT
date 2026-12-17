@@ -53,6 +53,8 @@ class Claims:
         self.lock = threading.Lock()
         self.db = sqlite3.connect(str(path), check_same_thread=False, timeout=30)
         self.db.execute("""CREATE TABLE IF NOT EXISTS tpa_claims (id TEXT PRIMARY KEY, created REAL, state TEXT, body TEXT)""")
+        self.db.execute("""CREATE TABLE IF NOT EXISTS tpa_outbox (id TEXT PRIMARY KEY, claim TEXT, kind TEXT, payload TEXT,
+                           status TEXT, attempts INTEGER, next_at REAL, last_error TEXT, created REAL, done_at REAL)""")
         self.db.execute("""CREATE TABLE IF NOT EXISTS tpa_events (id TEXT PRIMARY KEY, claim TEXT, at REAL, kind TEXT,
                            actor TEXT, body TEXT)""")
         self.db.commit()
@@ -256,6 +258,9 @@ class Claims:
         if not reimb and payable > c["approved_total"] + 0.005:
             gap.append(f"The policy would pay {payable:,.2f} but only {c['approved_total']:,.2f} was approved: "
                        "an enhancement is needed for the rest, or the patient pays it.")
+        risky = [r["what"] for r in bill["risk"]]
+        if len(risky) >= 2 and not c.get("investigation"):
+            c.update(investigation_suggested=True, investigation_suggested_reasons=risky)
         c.update(state="discharged", final_bill={k: bill[k] for k in ("items", "line_total", "tax", "bill_total", "checks", "risk")},
                  policy_estimate=est["totals"], estimate_steps=est["steps"], proposed_settlement=proposed,
                  estimate_lines=[{k: l[k] for k in ("description", "billed", "allowed", "reasons")} for l in est["lines"]],
@@ -272,6 +277,8 @@ class Claims:
         if c["state"] != "discharged":
             raise ClaimError("settlement comes after the final bill")
         self._approver(c, actor, c["requested_by"])
+        if (c.get("investigation") or {}).get("status") in ("referred", "in_progress"):
+            raise ClaimError("the claim is under investigation: close the investigation before settling")
         self._limit(amount, limit, "settlement")
         cap = c["sum_insured_left"] if c.get("route") == "reimbursement" else min(c["approved_total"], c["sum_insured_left"])
         if (c.get("eligibility") or {}).get("blocking") and amount > 0 and not note.strip():
@@ -333,6 +340,135 @@ class Claims:
                             "remind_on": req["remind_on"]})
         return out
 
+    # ------------------------------------------------------------------ investigation (suspected fraud or abuse)
+    def refer(self, cid: str, actor: str, reasons: list[str], note: str = "") -> dict:
+        """Refer a claim for investigation. Risk indicators are prompts, not findings: the referral says why."""
+        c = self.get(cid)
+        if c["state"] in ("paid", "denied_final"):
+            raise ClaimError(f"the claim is already {c['state']}")
+        if (c.get("investigation") or {}).get("status") in ("referred", "in_progress"):
+            raise ClaimError("this claim is already under investigation")
+        reasons = [r.strip()[:300] for r in reasons if r and r.strip()]
+        if not reasons:
+            raise ClaimError("give at least one reason for the referral")
+        c["investigation"] = {"status": "referred", "reasons": reasons, "note": note, "referred_by": actor, "at": self.now(),
+                              "assigned_to": None, "findings": [], "outcome": None}
+        with self.lock:
+            self._save(c); self._event(cid, "ReferredForInvestigation", actor, {"reasons": reasons}); self.db.commit()
+        return self.get(cid)
+
+    def investigate(self, cid: str, actor: str, finding: str | None = None, assign_to: str | None = None) -> dict:
+        c = self.get(cid)
+        inv = c.get("investigation") or {}
+        if inv.get("status") not in ("referred", "in_progress"):
+            raise ClaimError("there is no open investigation")
+        if assign_to:
+            inv["assigned_to"] = assign_to.strip().lower()
+        if finding and finding.strip():
+            inv["findings"].append({"text": finding.strip()[:2000], "by": actor, "at": self.now()})
+        inv["status"] = "in_progress"
+        c["investigation"] = inv
+        with self.lock:
+            self._save(c)
+            self._event(cid, "InvestigationUpdated", actor, {"assigned_to": inv["assigned_to"], "finding": (finding or "")[:300]})
+            self.db.commit()
+        return self.get(cid)
+
+    def close_investigation(self, cid: str, actor: str, outcome: str, note: str) -> dict:
+        c = self.get(cid)
+        inv = c.get("investigation") or {}
+        if inv.get("status") not in ("referred", "in_progress"):
+            raise ClaimError("there is no open investigation")
+        if outcome not in ("cleared", "confirmed", "inconclusive"):
+            raise ClaimError("outcome must be cleared, confirmed or inconclusive")
+        if actor.lower() == (inv.get("referred_by") or "").lower():
+            raise ClaimError("the person who referred the claim cannot close the investigation")
+        if not note.strip():
+            raise ClaimError("write the conclusion and what it rests on")
+        inv.update(status="closed", outcome=outcome, closed_by=actor, closed_at=self.now(), conclusion=note)
+        c["investigation"] = inv
+        with self.lock:
+            self._save(c); self._event(cid, "InvestigationClosed", actor, {"outcome": outcome, "note": note}); self.db.commit()
+        return self.get(cid)
+
+    def investigations(self) -> list[dict]:
+        out = []
+        for (b,) in self.db.execute("SELECT body FROM tpa_claims").fetchall():
+            c = json.loads(b)
+            inv = c.get("investigation")
+            if inv or c.get("investigation_suggested"):
+                out.append({"id": c["id"], "patient": c["patient"], "hospital": c["hospital"], "state": c["state"],
+                            "status": (inv or {}).get("status", "suggested"), "reasons": (inv or {}).get("reasons")
+                            or c.get("investigation_suggested_reasons"), "assigned_to": (inv or {}).get("assigned_to"),
+                            "outcome": (inv or {}).get("outcome")})
+        return out
+
+    # ------------------------------------------------------------------ outbound messages (same database as the claim)
+    def _enqueue(self, cid: str, kind: str, payload: dict, key: str) -> None:
+        """Called inside the claim's own transaction, so the state change and the message commit together or not at
+        all. `key` is the idempotency key: the same key is never queued twice."""
+        self.db.execute("INSERT OR IGNORE INTO tpa_outbox VALUES (?,?,?,?,?,?,?,?,?,?)",
+                        (key, cid, kind, json.dumps(payload), "queued", 0, self.now(), None, self.now(), None))
+
+    def enqueue(self, cid: str, kind: str, payload: dict, key: str, event: tuple[str, str, dict] | None = None) -> None:
+        with self.lock:
+            if event:
+                self._event(cid, *event)
+            self._enqueue(cid, kind, payload, key)
+            self.db.commit()
+
+    def outbox(self, status: str | None = None) -> list[dict]:
+        q = "SELECT id, claim, kind, payload, status, attempts, next_at, last_error, created, done_at FROM tpa_outbox"
+        rows = self.db.execute(q + (" WHERE status=?" if status else "") + " ORDER BY created", (status,) if status else ()).fetchall()
+        keys = ("id", "claim", "kind", "payload", "status", "attempts", "next_at", "last_error", "created", "done_at")
+        return [{**dict(zip(keys, r)), "payload": json.loads(r[3])} for r in rows]
+
+    def dispatch(self, senders: dict, max_attempts: int = 5) -> dict:
+        """Send due messages. senders[kind](payload) returns normally on success, raises TimeoutError when the outcome is
+        unknown (never retried blindly: a person reconciles it), and raises anything else for a retryable failure."""
+        done = {"sent": 0, "retry": 0, "failed": 0, "unknown": 0, "skipped": 0}
+        for m in self.outbox("queued"):
+            if m["next_at"] > self.now():
+                continue
+            fn = senders.get(m["kind"])
+            if fn is None:
+                done["skipped"] += 1                     # no connector configured for this kind: stays queued, visible
+                continue
+            try:
+                fn(m["payload"])
+                status, err = "sent", None
+            except TimeoutError as e:
+                status, err = "unknown", f"no answer: {e}"
+            except Exception as e:  # retryable
+                status, err = ("failed" if m["attempts"] + 1 >= max_attempts else "queued"), f"{type(e).__name__}: {str(e)[:200]}"
+            backoff = min(3600, 30 * 2 ** m["attempts"])
+            with self.lock:
+                self.db.execute("UPDATE tpa_outbox SET status=?, attempts=attempts+1, next_at=?, last_error=?, done_at=? WHERE id=?",
+                                (status, self.now() + backoff, err, self.now() if status == "sent" else None, m["id"]))
+                self._event(m["claim"], {"sent": "MessageSent", "unknown": "MessageOutcomeUnknown", "failed": "MessageFailed"}
+                            .get(status, "MessageRetry"), "system", {"message": m["id"], "message_kind": m["kind"], "error": err})
+                self.db.commit()
+            done["sent" if status == "sent" else "retry" if status == "queued" else status] += 1
+        return done
+
+    def resolve_message(self, mid: str, actor: str, outcome: str, note: str) -> dict:
+        """A person settles an 'unknown' or 'failed' message after checking with the other side."""
+        if outcome not in ("sent", "requeue", "cancelled"):
+            raise ClaimError("outcome must be sent, requeue or cancelled")
+        if not note.strip():
+            raise ClaimError("write what you checked")
+        r = self.db.execute("SELECT claim, status FROM tpa_outbox WHERE id=?", (mid,)).fetchone()
+        if not r:
+            raise LookupError(f"no message {mid}")
+        if r[1] not in ("unknown", "failed"):
+            raise ClaimError("only an unknown or failed message needs resolving")
+        with self.lock:
+            self.db.execute("UPDATE tpa_outbox SET status=?, next_at=?, done_at=? WHERE id=?",
+                            ("queued" if outcome == "requeue" else outcome, self.now(), self.now(), mid))
+            self._event(r[0], "MessageResolved", actor, {"message": mid, "outcome": outcome, "note": note})
+            self.db.commit()
+        return next(m for m in self.outbox() if m["id"] == mid)
+
     def record(self, cid: str, kind: str, actor: str, body: dict) -> None:
         with self.lock:
             self._event(cid, kind, actor, body); self.db.commit()
@@ -382,6 +518,8 @@ class Claims:
             self._save(c)
             self._event(cid, "PaymentInstructed", actor, {"amount": ins["net"], "instruction_id": ins["instruction_id"],
                                                           "tds": tds, "note": note})
+            self._enqueue(cid, "payment_instruction", {"instruction_id": ins["instruction_id"], "payee": payee,
+                                                        "amount": ins["net"], "tds": tds}, key=ins["instruction_id"])
             self.db.commit()
         return self.get(cid)
 

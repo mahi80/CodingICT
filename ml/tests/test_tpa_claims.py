@@ -376,7 +376,8 @@ def test_letters_by_email(c):
     with pytest.raises(ClaimError):
         send(c, k["id"], "settlement", DESK, settings=None) if False else send(c, k["id"], "denial", DESK, "patient",
                                                                                mailer=lambda m, s: None, settings=cfg)
-    assert any(e["kind"] == "LetterSent" and e["letter"] == "settlement" for e in c.get(k["id"])["events"])
+    kinds = [e["kind"] for e in c.get(k["id"])["events"]]
+    assert "LetterQueued" in kinds and "MessageSent" in kinds, " ".join(kinds)
 
 
 def test_desk_metrics(c):
@@ -391,3 +392,55 @@ def test_desk_metrics(c):
     assert m["claims"] == 3 and m["denial_rate_pct"] == round(100 / 3, 1) and m["appeal_overturn_pct"] == 100.0
     assert m["query_rate_pct"] == round(100 / 3, 1) and m["preauth_decision_minutes"]["n"] == 2
     assert m["bill_to_settlement_hours"]["n"] == 1 and m["by_state"]["settled"] == 1
+
+
+def test_investigation_blocks_settlement_until_closed_by_someone_else(c):
+    k = c.approve(_new(c)["id"], DESK, 30000)
+    k = c.discharge(k["id"], DOCTOR, BILL)
+    for d in k["documents"]["missing"]:
+        k = c.add_document(k["id"], DOCTOR, d, f"{d}.pdf")
+    k = c.refer(k["id"], DESK, ["Pharmacy is 45% of the bill", "ECG billed twice"])
+    with pytest.raises(ClaimError):
+        c.refer(k["id"], DESK, ["again"])
+    with pytest.raises(ClaimError):
+        c.settle(k["id"], "lead@tpa.example", k["proposed_settlement"])
+    k = c.investigate(k["id"], "siu@tpa.example", "Pharmacy bills match the prescriptions", "siu@tpa.example")
+    assert k["investigation"]["status"] == "in_progress" and k["investigation"]["assigned_to"] == "siu@tpa.example"
+    with pytest.raises(ClaimError):
+        c.close_investigation(k["id"], DESK, "cleared", "fine")         # the referrer cannot close it
+    k = c.close_investigation(k["id"], "siu@tpa.example", "cleared", "Bills and prescriptions agree; duplicate ECG removed")
+    assert k["investigation"]["outcome"] == "cleared"
+    assert c.settle(k["id"], "lead@tpa.example", k["proposed_settlement"])["state"] == "settled"
+    assert c.investigations()[0]["status"] == "closed"
+
+
+def test_outbox_commits_with_state_retries_and_unknown_needs_a_person(c):
+    from codingict.tpa.letters import send
+    k = _settled(c)
+    c.set_contacts(k["id"], DESK, "billing@hospital.example", None)
+    r = send(c, k["id"], "settlement", DESK, settings=None)                    # email not set up: queued, not lost
+    assert r["status"] == "queued" and "queued" in r["note"]
+    again = send(c, k["id"], "settlement", DESK, settings=None)                # same letter again: one message only
+    assert len([m for m in c.outbox() if m["kind"] == "email"]) == 1
+    calls = {"n": 0}
+
+    def flaky(m, s):
+        calls["n"] += 1
+        raise ConnectionError("smtp down")
+    from codingict.tpa.letters import email_sender
+    out = c.dispatch({"email": email_sender({"from": "x@y.z", "desk": []}, flaky)})
+    assert out["retry"] == 1 and c.outbox()[0]["status"] == "queued" and c.outbox()[0]["attempts"] == 1
+    base = c.now()
+    c.now = lambda: base + 10_000
+
+    def timeout(m, s):
+        raise TimeoutError("server did not answer")
+    out = c.dispatch({"email": email_sender({"from": "x@y.z", "desk": []}, timeout)})
+    assert out["unknown"] == 1 and c.outbox()[0]["status"] == "unknown"
+    assert c.dispatch({"email": email_sender({"from": "x@y.z", "desk": []}, lambda m, s: None)})["sent"] == 0   # not resent blindly
+    m = c.resolve_message(c.outbox()[0]["id"], "ops@tpa.example", "sent", "Hospital confirmed receipt by phone")
+    assert m["status"] == "sent"
+    i = c.instruct_payment(k["id"], "finance@tpa.example", 0)
+    pay = [m for m in c.outbox() if m["kind"] == "payment_instruction"]
+    assert len(pay) == 1 and pay[0]["id"] == i["payment"]["instruction_id"]   # instruction and its message together
+    assert c.dispatch({})["skipped"] >= 1                                      # no finance connector: stays queued

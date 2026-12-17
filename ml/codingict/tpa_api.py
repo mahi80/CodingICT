@@ -17,6 +17,9 @@ def _alert_loop(every: float) -> None:
             from .api import _shared_ws
             root = _shared_ws().root
             run(_claims(str(root)), Sent(root / "alerts.sqlite"))
+            from .tpa.letters import email_sender
+            sender = email_sender()
+            _claims(str(root)).dispatch({"email": sender} if sender else {})
         except Exception:  # never kill the worker; the next run retries
             pass
 
@@ -25,7 +28,7 @@ def _start_alerts() -> None:
     import os
     import threading
     every = float(os.environ.get("ALERT_EVERY_SECONDS", "0") or 0)
-    if every > 0 and os.environ.get("SMTP_HOST"):
+    if every > 0:
         threading.Thread(target=_alert_loop, args=(every,), name="tpa-alerts", daemon=True).start()
 
 
@@ -160,6 +163,65 @@ def reimbursement(body: Reimbursement, x_user_email: str | None = Header(default
     if body.hospital_email or body.patient_email:
         c = _call(claims().set_contacts, c["id"], _who(x_user_email), body.hospital_email, body.patient_email)
     return c
+
+
+class Refer(BaseModel):
+    reasons: list[str] = Field(min_length=1, max_length=20)
+    note: str = Field(default="", max_length=2000)
+
+
+@router.post("/claims/{cid}/refer")
+def refer(cid: str, body: Refer, x_user_email: str | None = Header(default=None)) -> dict:
+    return _call(claims().refer, cid, _who(x_user_email), body.reasons, body.note)
+
+
+class Investigate(BaseModel):
+    finding: str | None = Field(default=None, max_length=2000)
+    assign_to: str | None = Field(default=None, max_length=200)
+
+
+@router.post("/claims/{cid}/investigation")
+def investigation(cid: str, body: Investigate, x_user_email: str | None = Header(default=None)) -> dict:
+    to = _who(x_user_email) if (body.assign_to or "").strip().lower() == "me" else body.assign_to
+    return _call(claims().investigate, cid, _who(x_user_email), body.finding, to)
+
+
+class Close(BaseModel):
+    outcome: str = Field(pattern="^(cleared|confirmed|inconclusive)$")
+    note: str = Field(max_length=2000)
+
+
+@router.post("/claims/{cid}/close-investigation")
+def close_investigation(cid: str, body: Close, x_user_email: str | None = Header(default=None)) -> dict:
+    return _call(claims().close_investigation, cid, _who(x_user_email), body.outcome, body.note)
+
+
+@router.get("/investigations")
+def investigations() -> list[dict]:
+    return claims().investigations()
+
+
+@router.get("/outbox")
+def outbox(status: str | None = None) -> list[dict]:
+    return [{k: v for k, v in m.items() if k != "payload"} | {"to": m["payload"].get("to"), "subject": m["payload"].get("subject")}
+            for m in claims().outbox(status)]
+
+
+@router.post("/outbox/dispatch")
+def outbox_dispatch() -> dict:
+    from .tpa.letters import email_sender
+    sender = email_sender()
+    return claims().dispatch({"email": sender} if sender else {})
+
+
+class Resolve(BaseModel):
+    outcome: str = Field(pattern="^(sent|requeue|cancelled)$")
+    note: str = Field(max_length=1000)
+
+
+@router.post("/outbox/{mid}/resolve")
+def outbox_resolve(mid: str, body: Resolve, x_user_email: str | None = Header(default=None)) -> dict:
+    return _call(claims().resolve_message, mid, _who(x_user_email), body.outcome, body.note)
 
 
 @router.get("/metrics")

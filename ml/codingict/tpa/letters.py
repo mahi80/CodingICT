@@ -50,7 +50,25 @@ def recipient(c: dict, to: str | None) -> str:
     return to
 
 
+def email_sender(settings: dict | None = None, mailer=None):
+    """The outbox sender for kind 'email'; None when email is not set up (messages then wait in the queue)."""
+    cfg = settings if settings is not None else smtp_settings()
+    if cfg is None:
+        return None
+
+    def _send(payload: dict) -> None:
+        msg = EmailMessage()
+        msg["From"], msg["To"], msg["Subject"] = cfg["from"], payload["to"], payload["subject"]
+        msg["Message-ID"] = f"<{payload['key']}@codingict>"
+        msg.set_content(payload["text"])
+        (mailer or _smtp_send)(msg, cfg)
+    return _send
+
+
 def send(claims, cid: str, kind: str, actor: str, to: str | None = None, mailer=None, settings: dict | None = None) -> dict:
+    """Queue the letter in the claim's own database (with an event), then try to send it straight away.
+    If email is not set up the letter waits in the queue and goes out once it is."""
+    import hashlib
     from .claims import ClaimError
     c = claims.get(cid)
     try:
@@ -58,12 +76,12 @@ def send(claims, cid: str, kind: str, actor: str, to: str | None = None, mailer=
         addr = recipient(c, to)
     except ValueError as e:
         raise ClaimError(str(e))
-    cfg = settings if settings is not None else smtp_settings()
-    if cfg is None:
-        raise ClaimError("email is not set up on the server (SMTP_HOST and ALERT_FROM); the letter was not sent")
-    msg = EmailMessage()
-    msg["From"], msg["To"], msg["Subject"] = cfg["from"], addr, letter["subject"]
-    msg.set_content(letter["text"])
-    (mailer or _smtp_send)(msg, cfg)
-    claims.record(cid, "LetterSent", actor, {"letter": kind, "to": addr, "subject": letter["subject"]})
-    return {**claims.get(cid), "letter": {"text": letter["text"], "remind_on": ""}, "sent_to": addr}
+    key = f"{cid}:{kind}:{addr}:{hashlib.sha256(letter['text'].encode()).hexdigest()[:12]}"
+    claims.enqueue(cid, "email", {"to": addr, "subject": letter["subject"], "text": letter["text"], "letter": kind, "key": key},
+                   key, ("LetterQueued", actor, {"letter": kind, "to": addr, "subject": letter["subject"]}))
+    sender = email_sender(settings, mailer)
+    result = claims.dispatch({"email": sender} if sender else {})
+    status = next(m["status"] for m in claims.outbox() if m["id"] == key)
+    return {**claims.get(cid), "letter": {"text": letter["text"], "remind_on": ""}, "sent_to": addr, "status": status,
+            "note": None if sender else "Email is not set up on the server yet; the letter is queued and goes out once it is.",
+            "dispatch": result}

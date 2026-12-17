@@ -21,6 +21,8 @@ type Claim = {
     coverage?: { findings: { rule: string; status: string; detail: string }[]; blocking: boolean; advice: string } };
   payment_history?: { failed_reason?: string }[];
   hospital_email?: string | null; patient_email?: string | null;
+  investigation_suggested?: boolean; investigation_suggested_reasons?: string[];
+  investigation?: { status: string; reasons: string[]; assigned_to: string | null; findings: { text: string; by: string }[]; outcome: string | null; conclusion?: string } | null;
   approvals?: { kind: string; requested: number; approved: number; previous: number; delta: number; by: string; at: number; note?: string; reason?: string | null }[];
   appeal?: { grounds: string; late: boolean; outcome?: string; note?: string };
   grievances?: { text: string; channel: string; at: number }[];
@@ -51,7 +53,7 @@ const STATE: Record<string, [string, string]> = {
 };
 const EVENT: Record<string, string> = {
   PreauthRequested: "Pre-auth requested", PreauthApproved: "Pre-auth approved", EnhancementRequested: "Enhancement requested",
-  EnhancementApproved: "Enhancement approved", FinalBillSubmitted: "Final bill submitted", DocumentReceived: "Document received", DocumentsRequested: "Missing documents requested", Assigned: "Assigned", Unassigned: "Unassigned", Paid: "Paid", PaymentInstructed: "Payment instruction sent", PaymentConfirmed: "Payment confirmed by bank", PaymentFailed: "Payment failed", AppealRaised: "Appeal raised", AppealDecided: "Appeal decided", GrievanceRecorded: "Grievance recorded", LetterSent: "Letter emailed", ContactsUpdated: "Contact emails updated", Reconciled: "Matched in bank statement", ReimbursementSubmitted: "Reimbursement claim submitted", Settled: "Settled", QueryRaised: "Query raised", Denied: "Denied",
+  EnhancementApproved: "Enhancement approved", FinalBillSubmitted: "Final bill submitted", DocumentReceived: "Document received", DocumentsRequested: "Missing documents requested", Assigned: "Assigned", Unassigned: "Unassigned", Paid: "Paid", PaymentInstructed: "Payment instruction sent", PaymentConfirmed: "Payment confirmed by bank", PaymentFailed: "Payment failed", AppealRaised: "Appeal raised", AppealDecided: "Appeal decided", GrievanceRecorded: "Grievance recorded", LetterSent: "Letter emailed", LetterQueued: "Letter queued", MessageSent: "Message sent", MessageRetry: "Message will be retried", MessageFailed: "Message failed", MessageOutcomeUnknown: "Message outcome unknown", MessageResolved: "Message resolved by a person", ReferredForInvestigation: "Referred for investigation", InvestigationUpdated: "Investigation updated", InvestigationClosed: "Investigation closed", ContactsUpdated: "Contact emails updated", Reconciled: "Matched in bank statement", ReimbursementSubmitted: "Reimbursement claim submitted", Settled: "Settled", QueryRaised: "Query raised", Denied: "Denied",
 };
 const DEMO_BILL = `SYNTHETIC DEMO DATA - not a real patient
 Demo Hospital (fictional)
@@ -99,6 +101,7 @@ export default function TpaPage() {
   const [mails, setMails] = useState({ hospital: "", patient: "" });
   const [sendTo, setSendTo] = useState<"hospital" | "patient">("hospital");
   const [m, setM] = useState<Record<string, unknown> | null>(null);
+  const [box, setBox] = useState<{ id: string; claim: string; kind: string; status: string; attempts: number; last_error: string | null; to?: string; subject?: string }[]>([]);
   const [stmt, setStmt] = useState("");
   const [recon, setRecon] = useState<{ matched: { claim: string; payee: string; amount: number; how: string }[]; statement_rows_unmatched: Record<string, string>[]; payments_not_in_statement: { claim: string; payee: string; amount: number; utr: string }[] } | null>(null);
   const [reminders, setReminders] = useState<{ id: string; patient: string; missing: string[] }[]>([]);
@@ -110,6 +113,7 @@ export default function TpaPage() {
     setTimes(await call<Timeliness>("/tpa/timeliness").catch(() => null));
     setDesk(await call<typeof desk>("/tpa/settings").catch(() => null));
     setM(await call<Record<string, unknown>>("/tpa/metrics").catch(() => null));
+    setBox(await call<typeof box>("/tpa/outbox").catch(() => []));
     setAlerts(await call<typeof alerts>("/tpa/alerts").catch(() => null));
     setReminders(await call<{ id: string; patient: string; missing: string[] }[]>("/tpa/reminders").catch(() => []));
   }, []);
@@ -194,6 +198,23 @@ export default function TpaPage() {
           )}
         </section>
       </div>
+      {box.some((x) => x.status !== "sent" && x.status !== "cancelled") && (
+        <section className="card grid" style={{ gap: 6 }}>
+          <h2 style={{ margin: 0 }}>Outgoing messages waiting</h2>
+          <p className="muted small" style={{ margin: 0 }}>Letters and payment instructions are saved with the claim first, then sent. "Unknown" means the other side did not answer: check with them before resending.</p>
+          <table className="t small">
+            <thead><tr><th>Claim</th><th>What</th><th>Status</th><th>Tries</th><th>Last error</th><th></th></tr></thead>
+            <tbody>{box.filter((x) => x.status !== "sent" && x.status !== "cancelled").map((x) => (
+              <tr key={x.id}><td className="mono">{x.claim}</td><td>{x.kind === "email" ? `Email to ${x.to}: ${x.subject}` : "Payment instruction (no finance connector yet)"}</td>
+                <td style={{ color: x.status === "queued" ? undefined : "#b42318" }}>{x.status}</td><td>{x.attempts}</td><td className="muted">{x.last_error ?? ""}</td>
+                <td>{["unknown", "failed"].includes(x.status) && <>
+                  <button className="ghost" style={{ padding: "1px 6px" }} disabled={busy} onClick={async () => { const note = window.prompt("What did you check with the other side?"); if (note) { await call(`/tpa/outbox/${encodeURIComponent(x.id)}/resolve`, { outcome: "sent", note }).catch((e) => setErr((e as Error).message)); load(); } }}>It arrived</button>
+                  <button className="ghost" style={{ padding: "1px 6px" }} disabled={busy} onClick={async () => { const note = window.prompt("Why send it again?"); if (note) { await call(`/tpa/outbox/${encodeURIComponent(x.id)}/resolve`, { outcome: "requeue", note }).catch((e) => setErr((e as Error).message)); load(); } }}>Send again</button>
+                </>}</td></tr>))}
+            </tbody>
+          </table>
+        </section>
+      )}
       {err && <div className="err" role="alert">{err}</div>}
       <div className="grid g2" style={{ alignItems: "start" }}>
         <section className="card grid">
@@ -419,6 +440,28 @@ export default function TpaPage() {
               </div>
             )}
 
+            {(sel.investigation || sel.investigation_suggested || sel.final_bill?.risk.length) && !["paid", "denied_final"].includes(sel.state) && (
+              <div className={sel.investigation && sel.investigation.status !== "closed" ? "err" : "card"} style={{ padding: 10 }}>
+                <strong>Investigation.</strong>{" "}
+                {!sel.investigation && <>
+                  {sel.investigation_suggested ? "Two or more risk indicators on this bill: consider a referral." : "Refer only if something needs checking; risk indicators are prompts, not findings."}
+                  <div className="row" style={{ marginTop: 6 }}><button disabled={busy} onClick={() => go("refer", { reasons: sel.investigation_suggested_reasons?.length ? sel.investigation_suggested_reasons : (sel.final_bill?.risk ?? []).map((r) => r.what).concat(words ? [words] : []).slice(0, 20), note: words })}>Refer for investigation</button></div>
+                </>}
+                {sel.investigation && <>
+                  {sel.investigation.status === "closed" ? `Closed: ${sel.investigation.outcome}. ${sel.investigation.conclusion ?? ""}` : `Open (${sel.investigation.status.replace("_", " ")}${sel.investigation.assigned_to ? `, with ${sel.investigation.assigned_to}` : ""}). Settlement waits until it is closed.`}
+                  <ul className="small" style={{ margin: "4px 0" }}>{sel.investigation.reasons.map((r, i) => <li key={i}>{r}</li>)}{sel.investigation.findings.map((f, i) => <li key={"f" + i}><em>Finding:</em> {f.text} <span className="muted">({f.by})</span></li>)}</ul>
+                  {sel.investigation.status !== "closed" && (
+                    <div className="row small">
+                      <input placeholder="Finding, or the conclusion" value={words} onChange={(e) => setWords(e.target.value)} style={{ flex: 1 }} />
+                      <button className="ghost" disabled={busy} onClick={() => go("investigation", { assign_to: "me", finding: words || null })}>{words ? "Add finding" : "Take it"}</button>
+                      <button disabled={busy || !words} onClick={() => go("close-investigation", { outcome: "cleared", note: words })}>Close: cleared</button>
+                      <button disabled={busy || !words} onClick={() => go("close-investigation", { outcome: "confirmed", note: words })}>Close: confirmed</button>
+                      <button disabled={busy || !words} onClick={() => go("close-investigation", { outcome: "inconclusive", note: words })}>Close: inconclusive</button>
+                    </div>
+                  )}
+                </>}
+              </div>
+            )}
             {!!sel.approvals?.length && (
               <div>
                 <h3 style={{ margin: "6px 0 4px" }}>Approvals</h3>
