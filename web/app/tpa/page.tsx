@@ -20,6 +20,8 @@ type Claim = {
   eligibility?: { findings: { rule: string; clause: string; status: string; detail: string }[]; blocking: boolean; advice: string;
     coverage?: { findings: { rule: string; status: string; detail: string }[]; blocking: boolean; advice: string } };
   payment_history?: { failed_reason?: string }[];
+  hospital_email?: string | null; patient_email?: string | null;
+  approvals?: { kind: string; requested: number; approved: number; previous: number; delta: number; by: string; at: number; note?: string; reason?: string | null }[];
   appeal?: { grounds: string; late: boolean; outcome?: string; note?: string };
   grievances?: { text: string; channel: string; at: number }[];
 };
@@ -49,7 +51,7 @@ const STATE: Record<string, [string, string]> = {
 };
 const EVENT: Record<string, string> = {
   PreauthRequested: "Pre-auth requested", PreauthApproved: "Pre-auth approved", EnhancementRequested: "Enhancement requested",
-  EnhancementApproved: "Enhancement approved", FinalBillSubmitted: "Final bill submitted", DocumentReceived: "Document received", DocumentsRequested: "Missing documents requested", Assigned: "Assigned", Unassigned: "Unassigned", Paid: "Paid", PaymentInstructed: "Payment instruction sent", PaymentConfirmed: "Payment confirmed by bank", PaymentFailed: "Payment failed", AppealRaised: "Appeal raised", AppealDecided: "Appeal decided", GrievanceRecorded: "Grievance recorded", Reconciled: "Matched in bank statement", ReimbursementSubmitted: "Reimbursement claim submitted", Settled: "Settled", QueryRaised: "Query raised", Denied: "Denied",
+  EnhancementApproved: "Enhancement approved", FinalBillSubmitted: "Final bill submitted", DocumentReceived: "Document received", DocumentsRequested: "Missing documents requested", Assigned: "Assigned", Unassigned: "Unassigned", Paid: "Paid", PaymentInstructed: "Payment instruction sent", PaymentConfirmed: "Payment confirmed by bank", PaymentFailed: "Payment failed", AppealRaised: "Appeal raised", AppealDecided: "Appeal decided", GrievanceRecorded: "Grievance recorded", LetterSent: "Letter emailed", ContactsUpdated: "Contact emails updated", Reconciled: "Matched in bank statement", ReimbursementSubmitted: "Reimbursement claim submitted", Settled: "Settled", QueryRaised: "Query raised", Denied: "Denied",
 };
 const DEMO_BILL = `SYNTHETIC DEMO DATA - not a real patient
 Demo Hospital (fictional)
@@ -94,6 +96,9 @@ export default function TpaPage() {
   const [alertNote, setAlertNote] = useState<string | null>(null);
   const [pay, setPay] = useState({ utr: "", paid_on: new Date().toISOString().slice(0, 10), tds: "" });
   const [assignTo, setAssignTo] = useState("");
+  const [mails, setMails] = useState({ hospital: "", patient: "" });
+  const [sendTo, setSendTo] = useState<"hospital" | "patient">("hospital");
+  const [m, setM] = useState<Record<string, unknown> | null>(null);
   const [stmt, setStmt] = useState("");
   const [recon, setRecon] = useState<{ matched: { claim: string; payee: string; amount: number; how: string }[]; statement_rows_unmatched: Record<string, string>[]; payments_not_in_statement: { claim: string; payee: string; amount: number; utr: string }[] } | null>(null);
   const [reminders, setReminders] = useState<{ id: string; patient: string; missing: string[] }[]>([]);
@@ -104,6 +109,7 @@ export default function TpaPage() {
     setList(await call<Claim[]>("/tpa/claims").catch(() => []));
     setTimes(await call<Timeliness>("/tpa/timeliness").catch(() => null));
     setDesk(await call<typeof desk>("/tpa/settings").catch(() => null));
+    setM(await call<Record<string, unknown>>("/tpa/metrics").catch(() => null));
     setAlerts(await call<typeof alerts>("/tpa/alerts").catch(() => null));
     setReminders(await call<{ id: string; patient: string; missing: string[] }[]>("/tpa/reminders").catch(() => []));
   }, []);
@@ -136,6 +142,26 @@ export default function TpaPage() {
           <div className="muted small" style={{ maxWidth: 360 }}>Limits: 1 hour to decide a cashless request or enhancement, 3 hours for final authorisation at discharge (IRDAI, May 2024). A query to the hospital does not stop the clock.</div>
         </div>
       )}
+      {m && (m.claims as number) > 0 && (() => {
+        const t = (x: unknown, suf = "") => (x == null ? "-" : `${x}${suf}`);
+        const pd = m.preauth_decision_minutes as { n: number; median: number | null; p90: number | null };
+        const bs = m.bill_to_settlement_hours as { n: number; median: number | null };
+        return (
+          <section className="card" aria-label="Desk measures">
+            <div className="row" style={{ gap: 26, alignItems: "flex-start" }}>
+              <div><div className="muted small">Pre-auth decision, median / 90th pct</div><strong>{t(pd.median, " min")} / {t(pd.p90, " min")}</strong> <span className="muted small">n={pd.n}</span></div>
+              <div><div className="muted small">Final bill to settlement, median</div><strong>{t(bs.median, " h")}</strong> <span className="muted small">n={bs.n}</span></div>
+              <div><div className="muted small">Query rate</div><strong>{t(m.query_rate_pct, "%")}</strong></div>
+              <div><div className="muted small">Enhancement rate</div><strong>{t(m.enhancement_rate_pct, "%")}</strong></div>
+              <div><div className="muted small">Denial rate</div><strong>{t(m.denial_rate_pct, "%")}</strong></div>
+              <div><div className="muted small">Appeals overturned</div><strong>{t(m.appeal_overturn_pct, "%")}</strong> <span className="muted small">of {String(m.appeals)}</span></div>
+              <div><div className="muted small">Payments failed</div><strong>{t(m.payment_failure_pct, "%")}</strong> <span className="muted small">of {String(m.payments)}</span></div>
+              <div><div className="muted small">Paid and matched in bank</div><strong>{t(m.reconciled_pct, "%")}</strong> <span className="muted small">of {String(m.paid)}</span></div>
+            </div>
+            <p className="muted small" style={{ margin: "8px 0 0" }}>{String(m.claims)} claims ({String(m.cashless)} cashless, {String(m.reimbursement)} reimbursement). Measures of this desk's own claims, synthetic ones included; not market benchmarks.</p>
+          </section>
+        );
+      })()}
       <div className="grid g2" style={{ alignItems: "start" }}>
         <section className="card grid" style={{ gap: 6 }}>
           <div className="row" style={{ justifyContent: "space-between" }}>
@@ -393,12 +419,40 @@ export default function TpaPage() {
               </div>
             )}
 
+            {!!sel.approvals?.length && (
+              <div>
+                <h3 style={{ margin: "6px 0 4px" }}>Approvals</h3>
+                <table className="t small">
+                  <thead><tr><th>Step</th><th style={{ textAlign: "right" }}>Asked</th><th style={{ textAlign: "right" }}>Approved</th><th style={{ textAlign: "right" }}>Change</th><th>By</th><th>Why</th></tr></thead>
+                  <tbody>{sel.approvals.map((a, i) => (
+                    <tr key={i}><td>{a.kind === "initial" ? "Pre-auth" : "Enhancement"}</td><td style={{ textAlign: "right" }}>{money(a.requested)}</td><td style={{ textAlign: "right" }}>{money(a.approved)}</td>
+                      <td style={{ textAlign: "right" }}>{a.kind === "initial" ? "" : `+${money(a.delta)}`}</td><td className="muted">{a.by}</td><td className="muted">{[a.reason, a.note].filter(Boolean).join(" · ")}</td></tr>))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            <div className="grid" style={{ gap: 6 }}>
+              <h3 style={{ margin: "6px 0 0" }}>Letters by email</h3>
+              <div className="row small">
+                <input placeholder={sel.hospital_email ?? "hospital email"} value={mails.hospital} onChange={(e) => setMails({ ...mails, hospital: e.target.value })} aria-label="Hospital email" />
+                <input placeholder={sel.patient_email ?? "patient email"} value={mails.patient} onChange={(e) => setMails({ ...mails, patient: e.target.value })} aria-label="Patient email" />
+                <button className="ghost" disabled={busy || (!mails.hospital && !mails.patient)} onClick={() => { go("contacts", { hospital_email: mails.hospital || null, patient_email: mails.patient || null }); setMails({ hospital: "", patient: "" }); }}>Save emails</button>
+              </div>
+              <div className="row small">
+                <select value={sendTo} onChange={(e) => setSendTo(e.target.value as "hospital" | "patient")} aria-label="Send to"><option value="hospital">to the hospital</option><option value="patient">to the patient</option></select>
+                {["denied", "denied_final", "appeal"].includes(sel.state) && <button disabled={busy} onClick={() => go("send-letter", { kind: "denial", to: sendTo })}>Email denial letter</button>}
+                {sel.documents && !sel.documents.complete && !["paid", "denied", "denied_final"].includes(sel.state) && <button disabled={busy} onClick={() => go("send-letter", { kind: "missing_documents", to: sendTo })}>Email missing-document letter</button>}
+                {["settled", "payment_instructed", "payment_failed", "paid"].includes(sel.state) && <button disabled={busy} onClick={() => go("send-letter", { kind: "settlement", to: sendTo })}>Email settlement letter</button>}
+                {sel.state === "paid" && <button disabled={busy} onClick={() => go("send-letter", { kind: "payment_advice", to: sendTo })}>Email payment advice</button>}
+              </div>
+            </div>
+
             <h3 style={{ margin: "6px 0 0" }}>History</h3>
             <table className="t small">
               <tbody>{(sel.events ?? []).map((e, k) => (
                 <tr key={k}><td style={{ whiteSpace: "nowrap" }}>{new Date(e.at * 1000).toLocaleString()}</td><td>{EVENT[e.kind] ?? e.kind}</td>
                   <td className="muted">{e.actor}</td>
-                  <td className="muted">{["approved_total", "estimate", "amount", "proposed_settlement"].filter((k2) => typeof e[k2] === "number").map((k2) => money(e[k2] as number)).join(" · ")}{e.note ? ` · ${e.note}` : ""}{e.reason ? ` · ${e.reason}` : ""}{e.question ? ` · ${e.question}` : ""}{typeof e.name === "string" ? ` · ${e.name}` : ""}{typeof e.to === "string" ? ` · to ${e.to}` : ""}{typeof e.utr === "string" ? ` · UTR ${e.utr}` : ""}</td></tr>))}
+                  <td className="muted">{["approved_total", "estimate", "amount", "proposed_settlement"].filter((k2) => typeof e[k2] === "number").map((k2) => money(e[k2] as number)).join(" · ")}{e.note ? ` · ${e.note}` : ""}{e.reason ? ` · ${e.reason}` : ""}{e.question ? ` · ${e.question}` : ""}{typeof e.name === "string" ? ` · ${e.name}` : ""}{typeof e.to === "string" ? ` · to ${e.to}` : ""}{typeof e.utr === "string" ? ` · UTR ${e.utr}` : ""}{typeof e.letter === "string" ? ` · ${String(e.letter).replace("_", " ")}` : ""}</td></tr>))}
               </tbody>
             </table>
           </section>

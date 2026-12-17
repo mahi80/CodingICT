@@ -345,3 +345,49 @@ def test_email_alerts_sent_once_to_assignee_or_desk(c, tmp_path):
     c.now = lambda: base + 70 * 60                                        # now overdue: a new, urgent alert
     r = run(c, sent, mailer=lambda m, s: box.append(m), settings=cfg)
     assert r["sent"] == 2 and box[-1]["X-Priority"] == "1" and "Missed" in box[-1]["Subject"]
+
+
+def test_enhancement_history_keeps_each_approval(c):
+    k = c.approve(_new(c)["id"], DESK, 30000, "initial")
+    k = c.enhance(k["id"], DOCTOR, 45000, "two more days in the ward", ["daily progress notes.pdf"])
+    with pytest.raises(ClaimError):
+        c.approve(k["id"], DESK, 20000)                                    # an enhancement cannot lower the approval
+    k = c.approve(k["id"], DESK, 40000, "one day justified")
+    a = k["approvals"]
+    assert [x["kind"] for x in a] == ["initial", "enhancement"]
+    assert a[1]["previous"] == 30000 and a[1]["delta"] == 10000 and a[1]["requested"] == 45000
+    assert a[1]["reason"] == "two more days in the ward" and a[1]["documents"] == ["daily progress notes.pdf"]
+
+
+def test_letters_by_email(c):
+    from codingict.tpa.letters import send
+    k = _settled(c)
+    box, cfg = [], {"from": "claims@tpa.example", "desk": []}
+    with pytest.raises(ClaimError):
+        send(c, k["id"], "settlement", DESK, mailer=lambda m, s: box.append(m), settings=cfg)        # no address yet
+    c.set_contacts(k["id"], DESK, "billing@hospital.example", "patient@example.test")
+    with pytest.raises(ClaimError):
+        c.set_contacts(k["id"], DESK, "not-an-email", None)
+    r = send(c, k["id"], "settlement", DESK, mailer=lambda m, s: box.append(m), settings=cfg)
+    assert r["sent_to"] == "billing@hospital.example" and "Settled amount" in box[0].get_content()
+    assert "Deductions:" in box[0].get_content()
+    with pytest.raises(ClaimError):
+        send(c, k["id"], "payment_advice", DESK, mailer=lambda m, s: box.append(m), settings=cfg)    # not paid yet
+    with pytest.raises(ClaimError):
+        send(c, k["id"], "settlement", DESK, settings=None) if False else send(c, k["id"], "denial", DESK, "patient",
+                                                                               mailer=lambda m, s: None, settings=cfg)
+    assert any(e["kind"] == "LetterSent" and e["letter"] == "settlement" for e in c.get(k["id"])["events"])
+
+
+def test_desk_metrics(c):
+    from codingict.tpa.metrics import compute
+    k = _settled(c)
+    d = c.deny(_new(c)["id"], DESK, "Not covered", "Demo 7.3")
+    c.appeal(d["id"], DOCTOR, "review please")
+    c.decide_appeal(d["id"], "lead@tpa.example", "overturned", "covered after all")
+    q = _new(c)
+    c.query(q["id"], DESK, "send the admission notes")
+    m = compute(c)
+    assert m["claims"] == 3 and m["denial_rate_pct"] == round(100 / 3, 1) and m["appeal_overturn_pct"] == 100.0
+    assert m["query_rate_pct"] == round(100 / 3, 1) and m["preauth_decision_minutes"]["n"] == 2
+    assert m["bill_to_settlement_hours"]["n"] == 1 and m["by_state"]["settled"] == 1

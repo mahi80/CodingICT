@@ -76,6 +76,8 @@ class Preauth(BaseModel):
     admission_date: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
     declared: list[str] = Field(default_factory=list, max_length=20)
     member_id: str | None = Field(default=None, max_length=40)
+    hospital_email: str | None = Field(default=None, max_length=200)
+    patient_email: str | None = Field(default=None, max_length=200)
 
 
 class Amount(BaseModel):
@@ -86,6 +88,7 @@ class Amount(BaseModel):
 class Enhance(BaseModel):
     estimate: float = Field(gt=0, lt=1e9)
     reason: str = Field(max_length=1000)
+    documents: list[str] = Field(default_factory=list, max_length=20)
 
 
 class Text(BaseModel):
@@ -141,6 +144,8 @@ class Reimbursement(BaseModel):
     admission_date: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
     declared: list[str] = Field(default_factory=list, max_length=20)
     member_id: str | None = Field(default=None, max_length=40)
+    hospital_email: str | None = Field(default=None, max_length=200)
+    patient_email: str | None = Field(default=None, max_length=200)
     accident: bool = False
 
 
@@ -149,9 +154,18 @@ def reimbursement(body: Reimbursement, x_user_email: str | None = Header(default
     """Filed by the patient after paying the hospital; recorded as the patient's act."""
     from .e2e import load_policy
     policy = _call(load_policy, body.policy_id)
-    return _call(claims().reimburse, f"patient:{body.patient.strip().lower()}", body.patient, body.hospital, policy,
+    c = _call(claims().reimburse, f"patient:{body.patient.strip().lower()}", body.patient, body.hospital, policy,
                  body.policy_id, body.diagnosis, body.bill_text, body.room_days, body.policy_start, body.admission_date,
                  [d[:80] for d in body.declared], body.accident, body.member_id)
+    if body.hospital_email or body.patient_email:
+        c = _call(claims().set_contacts, c["id"], _who(x_user_email), body.hospital_email, body.patient_email)
+    return c
+
+
+@router.get("/metrics")
+def desk_metrics() -> dict:
+    from .tpa.metrics import compute
+    return compute(claims())
 
 
 @router.get("/timeliness")
@@ -168,9 +182,12 @@ def one(cid: str) -> dict:
 def preauth(body: Preauth, x_user_email: str | None = Header(default=None)) -> dict:
     from .e2e import load_policy
     policy = _call(load_policy, body.policy_id)
-    return _call(claims().request, _hospital(body.hospital), body.patient, body.hospital, policy, body.policy_id, body.diagnosis,
+    c = _call(claims().request, _hospital(body.hospital), body.patient, body.hospital, policy, body.policy_id, body.diagnosis,
                  body.estimate, body.planned_days, body.encounter_id, body.policy_start, body.admission_date,
                  [d[:80] for d in body.declared], member_id=body.member_id)
+    if body.hospital_email or body.patient_email:
+        c = _call(claims().set_contacts, c["id"], _who(x_user_email), body.hospital_email, body.patient_email)
+    return c
 
 
 DEFAULT_LIMITS = {"coder": 100000.0, "auditor": 0.0, "supervisor": None, "tenant_admin": None, "platform_admin": None}
@@ -230,7 +247,7 @@ def approve(cid: str, body: Amount, x_user_email: str | None = Header(default=No
 @router.post("/claims/{cid}/enhance")
 def enhance(cid: str, body: Enhance, x_user_email: str | None = Header(default=None)) -> dict:
     c = _call(claims().get, cid)
-    return _call(claims().enhance, cid, _hospital(c["hospital"]), body.estimate, body.reason)
+    return _call(claims().enhance, cid, _hospital(c["hospital"]), body.estimate, body.reason, body.documents)
 
 
 @router.post("/claims/{cid}/query")
@@ -330,6 +347,33 @@ def appeal_decision(cid: str, body: Decision, x_user_email: str | None = Header(
 @router.post("/claims/{cid}/grievance")
 def grievance(cid: str, body: Text, x_user_email: str | None = Header(default=None)) -> dict:
     return _call(claims().grievance, cid, _who(x_user_email), body.text, body.clause or "insurer grievance cell")
+
+
+class Contacts(BaseModel):
+    hospital_email: str | None = Field(default=None, max_length=200)
+    patient_email: str | None = Field(default=None, max_length=200)
+
+
+@router.post("/claims/{cid}/contacts")
+def contacts(cid: str, body: Contacts, x_user_email: str | None = Header(default=None)) -> dict:
+    return _call(claims().set_contacts, cid, _who(x_user_email), body.hospital_email, body.patient_email)
+
+
+class Letter(BaseModel):
+    kind: str = Field(pattern="^(denial|settlement|payment_advice|missing_documents)$")
+    to: str | None = Field(default=None, max_length=200)
+
+
+@router.post("/claims/{cid}/send-letter")
+def send_letter(cid: str, body: Letter, x_user_email: str | None = Header(default=None)) -> dict:
+    from .tpa.letters import send
+    return _call(send, claims(), cid, body.kind, _who(x_user_email), body.to)
+
+
+@router.get("/claims/{cid}/letter/{kind}")
+def preview_letter(cid: str, kind: str) -> dict:
+    from .tpa.letters import compose
+    return _call(lambda: compose(claims(), claims().get(cid), kind))
 
 
 class Statement(BaseModel):

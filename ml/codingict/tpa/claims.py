@@ -177,12 +177,21 @@ class Claims:
                              + "): deny citing the clause, or write why you are approving anyway")
         self._limit(amount, limit, "approval")
         kind = "EnhancementApproved" if c["state"] == "enhancement_requested" else "PreauthApproved"
+        if kind == "EnhancementApproved" and amount < c["approved_total"] - 0.005:
+            raise ClaimError(f"an enhancement cannot lower the approved amount ({c['approved_total']:,.2f}); deny the enhancement instead")
+        prev = c["approved_total"]
+        c["approvals"] = (c.get("approvals") or []) + [{
+            "kind": "enhancement" if kind == "EnhancementApproved" else "initial", "requested": c["estimate"],
+            "approved": _r(amount), "previous": prev, "delta": _r(amount - prev), "by": actor, "at": self.now(), "note": note,
+            "reason": (c.get("pending_enhancement") or {}).get("reason") if kind == "EnhancementApproved" else None,
+            "documents": (c.get("pending_enhancement") or {}).get("documents") if kind == "EnhancementApproved" else None}]
+        c.pop("pending_enhancement", None)
         c.update(state="approved", approved_total=_r(amount))
         with self.lock:
             self._save(c); self._event(cid, kind, actor, {"approved_total": c["approved_total"], "note": note}); self.db.commit()
         return self.get(cid)
 
-    def enhance(self, cid: str, actor: str, new_estimate: float, reason: str) -> dict:
+    def enhance(self, cid: str, actor: str, new_estimate: float, reason: str, documents: list[str] | None = None) -> dict:
         c = self.get(cid)
         if c["state"] != "approved":
             raise ClaimError("an enhancement can only follow an approval")
@@ -190,7 +199,9 @@ class Claims:
             raise ClaimError("the new estimate must be above the amount already approved")
         if not reason.strip():
             raise ClaimError("say why more is needed (for example, a longer stay or a change of procedure)")
-        c.update(state="enhancement_requested", estimate=_r(new_estimate), enhancement_by=actor)
+        c.update(state="enhancement_requested", estimate=_r(new_estimate), enhancement_by=actor,
+                 pending_enhancement={"reason": reason, "documents": [d[:200] for d in (documents or [])][:20],
+                                      "previous_estimate": c["estimate"], "at": self.now()})
         with self.lock:
             self._save(c); self._event(cid, "EnhancementRequested", actor, {"estimate": c["estimate"], "reason": reason}); self.db.commit()
         return self.get(cid)
@@ -247,6 +258,7 @@ class Claims:
                        "an enhancement is needed for the rest, or the patient pays it.")
         c.update(state="discharged", final_bill={k: bill[k] for k in ("items", "line_total", "tax", "bill_total", "checks", "risk")},
                  policy_estimate=est["totals"], estimate_steps=est["steps"], proposed_settlement=proposed,
+                 estimate_lines=[{k: l[k] for k in ("description", "billed", "allowed", "reasons")} for l in est["lines"]],
                  patient_share=_r(est["totals"]["billed"] + (est["totals"].get("tax") or 0) - proposed), discharge_notes=gap)
         with self.lock:
             self._save(c)
@@ -320,6 +332,22 @@ class Claims:
                 out.append({"id": c["id"], "patient": c["patient"], "hospital": c["hospital"], "missing": still,
                             "remind_on": req["remind_on"]})
         return out
+
+    def record(self, cid: str, kind: str, actor: str, body: dict) -> None:
+        with self.lock:
+            self._event(cid, kind, actor, body); self.db.commit()
+
+    def set_contacts(self, cid: str, actor: str, hospital_email: str | None, patient_email: str | None) -> dict:
+        c = self.get(cid)
+        for k, v in (("hospital_email", hospital_email), ("patient_email", patient_email)):
+            if v is not None:
+                v = v.strip().lower()
+                if v and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", v):
+                    raise ClaimError(f"{v} is not an email address")
+                c[k] = v or None
+        with self.lock:
+            self._save(c); self._event(cid, "ContactsUpdated", actor, {}); self.db.commit()
+        return self.get(cid)
 
     # ------------------------------------------------------------------ work assignment
     def assign(self, cid: str, actor: str, to: str | None) -> dict:
@@ -522,3 +550,23 @@ def payment_advice(c: dict) -> str:
         "",
         "Deductions from the bill are listed in the settlement letter with their policy clauses.",
     ])
+
+
+def settlement_letter(c: dict) -> str:
+    lines = [f"Claim {c['id']}: settlement", f"Patient: {c['patient']}    Hospital: {c['hospital']}    Policy: {c['policy_id']}", ""]
+    total = (c.get("final_bill") or {}).get("bill_total")
+    if total is not None:
+        lines.append(f"Bill total              {float(total):>14,.2f}")
+    lines.append(f"Settled amount          {c['settled_amount']:>14,.2f}")
+    cuts = [l for l in c.get("estimate_lines") or [] if l["billed"] - l["allowed"] > 0.005]
+    if cuts:
+        lines += ["", "Deductions:"]
+        lines += [f"  {l['description']}: billed {l['billed']:,.2f}, paid {l['allowed']:,.2f} ({'; '.join(l['reasons'])})" for l in cuts]
+    pe = c.get("policy_estimate") or {}
+    if pe.get("copay"):
+        lines.append(f"  Co-pay: {pe['copay']:,.2f}")
+    if c.get("proposed_settlement") is not None and abs(c["settled_amount"] - c["proposed_settlement"]) > 0.005:
+        note = next((e.get("note") for e in reversed(c.get("events") or []) if e["kind"] == "Settled"), "")
+        lines.append(f"  Changed from the calculated {c['proposed_settlement']:,.2f}: {note}")
+    lines += ["", "The amount not settled is payable by the patient unless another policy covers it.", ""]
+    return "\n".join(lines)

@@ -97,7 +97,7 @@ retrieval, policies, router/training), **O** = owner decision or purchase.
 | 53 | EHR write-back adapter (FHIR first) behind the outbox | US | v4 Tier 3 | Medium | A |
 | 54 | Layout OCR tables and word-level boxes; Hindi and handwriting via vision engine | Both | v4 Tier 1 | **Hindi done** (eng+hin OCR, script detection, Hindi identity labels, Hindi pages go to a person); handwriting is detected and sent to a person, not read reliably; tables and word boxes open | A |
 | 55 | Notifications (coder, team lead, hospital, patient); downtime fallback route | Both | Process doc | **Email alerts done** (`tpa/alerts.py`: due-soon/missed limits and document reminders, sent once, SMTP_* settings); SMS, hospital/patient messages and downtime fallback open | A |
-| 56 | KPIs on Measure: clean-claim rate, DNFB days, coder handling time, external audit accuracy | Both | v4 §8 | Medium | A (once 835 exists) |
+| 56 | KPIs on Measure: clean-claim rate, DNFB days, coder handling time, external audit accuracy | Both | v4 §8 | **India desk done** (`/tpa/metrics`: pre-auth decision time, bill-to-settlement, IRDAI on-time, query/enhancement/denial rates, appeal overturns, payment failures, reconciled share); US KPIs wait for 835 | A |
 | 57 | NHCX FHIR profiles and ABHA ID with consent artefacts | IN | v4 §6.2, item 11 | Medium | B |
 | 58 | Payment to hospital, TDS, payment advice, reconciliation; investigation and grievance tracking | IN | Process doc | **Payment done** (UTR, TDS at the finance team's rate, advice, payer cannot be settler, bank CSV reconciliation by UTR or amount+date); payment instruction vs confirmation split, failed payments, investigation and grievance open | A |
 | 59 | Code-set update calendar: test run and sign-off before 1 Oct (ICD-10-CM), 1 Jan (CPT), each NCCI quarter | Both | v4 §1 | High | B |
@@ -117,13 +117,13 @@ Gaps the handoff names that the backlog did not already cover. Owner: A = this b
 | 65 | Payment instruction and payment confirmation as separate events; failed and returned payments; no double payment on retry | WP-05.6 | **Done** (instruct, confirm by UTR or bank statement, fail and re-instruct, one open instruction at a time, duplicate confirmation ignored); live bank/finance connector open | A |
 | 66 | Denial letter with clause and evidence, appeal and grievance with deadlines, communication history | WP-05.7 | **Done** (letter with reason, clause, findings and review deadline; appeal decided by someone other than the denier; upheld or reopened; grievances logged); sending letters to the hospital/patient open | A |
 | 67 | Policy coverage check at pre-auth: policy active on admission date, member matches, sum insured left | 9.2 #1-2 | **Done** (status, cover period, member, sum insured; missing values reported as not checked; failure needs a reason to approve); live insurer member lookup open | A |
-| 68 | Enhancement keeps original and revised approvals separately with the delta and its documents | WP-05.3 | Medium | A |
+| 68 | Enhancement keeps original and revised approvals separately with the delta and its documents | WP-05.3 | **Done** (approval history: asked, approved, previous, change, reason, documents, by; an enhancement cannot lower the approval) | A |
 | 69 | Rule registry: effective dates, source, licence, author/reviewer/approver, status; no silent fallback to another market | 5.2 | P0 | B |
 | 70 | Document corrections: before/after value and reviewer for every OCR fix; versioned extractions; retention and deletion | 5.5 | High | A |
 | 71 | Security and privacy pack: threat model, data-flow inventory, PHI-safe logging check, retention/deletion, backup restore drill | WP-09 | P0 | B |
 | 72 | Docs the handoff asks for: TARGET_ARCHITECTURE, API_CONTRACTS, OPERATIONS_RUNBOOK, SECURITY_AND_DATA_PROTECTION, VALIDATION_REPORT, RELEASE_READINESS | 12.4 | High | B (docs) |
 | 73 | Europe: country-ready fields only; no country workflow until a launch country and partner are chosen | 4.3, WP-11 | P2 | O decides |
-| 74 | Send denial letters, payment advice and missing-document letters to the hospital or patient (email first) | IN | Follow-up | High | A |
+| 74 | Send denial letters, payment advice and missing-document letters to the hospital or patient (email first) | IN | Follow-up | **Done** (`tpa/letters.py`: denial, settlement with deductions, payment advice, missing documents; hospital/patient emails on the claim; each send logged); needs SMTP on Render; SMS open | A |
 | 75 | Live bank/finance connector for payment instructions and confirmations | IN | WP-05.6 | Medium | A (needs owner's bank/finance partner) |
 | 76 | Live insurer/TPA member and policy lookup at pre-auth | IN | WP-05.1 | Medium | A (needs partner API) |
 
