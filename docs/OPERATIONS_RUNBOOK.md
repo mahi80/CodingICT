@@ -1,0 +1,222 @@
+# Operations Runbook
+
+Operational procedures for running, deploying, checking, backing up and recovering CodingICT. For the
+storage map and baseline commands see [`BASELINE_AUDIT.md`](BASELINE_AUDIT.md); storage and security
+details are in [`TARGET_ARCHITECTURE.md`](TARGET_ARCHITECTURE.md) and
+[`SECURITY_AND_DATA_PROTECTION.md`](SECURITY_AND_DATA_PROTECTION.md).
+
+## 1. Local development and verification
+
+Prerequisites: Python 3.11+ (tested on 3.14.3), Node 22+ (tested on 24.13.0), optional Tesseract +
+Poppler for OCR, optional PostgreSQL for DB mode.
+
+```bash
+# Backend
+python -m venv .venv && . .venv/bin/activate
+pip install -e "ml[dev]"
+cd ml && uvicorn codingict.api:app --port 8000
+
+# Frontend (separate terminal)
+cd web && cp .env.example .env.local    # set AUTH_DISABLED=1 for local development
+npm install && npm run dev              # http://localhost:3000
+```
+
+Without `BACKEND_TOKEN` the API runs in local development mode: auth and role checks are skipped and
+CORS is open. Never deploy in that mode.
+
+Checks to run before every push:
+
+```bash
+cd ml && JOBLIB_MULTIPROCESSING=0 python -m pytest -q
+cd web && npm run typecheck && npm run build
+```
+
+On Windows, `JOBLIB_MULTIPROCESSING=0` avoids loky worker failures; the two OCR fixture tests in
+`ml/tests/test_ingest_llm.py` fail only because their test font path is Linux-specific (see baseline
+audit).
+
+### Local browser smoke test
+
+```bash
+# Terminal 1: API (use a temporary artifacts copy if you do not want to touch working state)
+cd ml && CODINGICT_ARTIFACTS=/path/to/artifacts uvicorn codingict.api:app --port 8010
+
+# Terminal 2: signed-out web server
+cd web && AUTH_SECRET=local AUTH_TRUST_HOST=true CODINGICT_API_URL=http://127.0.0.1:8010 \
+  npx next start -p 3100
+
+# Terminal 3: app server with auth disabled for smoke
+cd web && AUTH_DISABLED=1 AUTH_SECRET=local AUTH_TRUST_HOST=true CODINGICT_API_URL=http://127.0.0.1:8010 \
+  npx next start -p 3101
+
+# Terminal 4: Playwright Chromium
+python scripts/smoke_web.py --signed-out-url http://127.0.0.1:3100 \
+  --app-url http://127.0.0.1:3101 --out /tmp/smoke-shots
+```
+
+`smoke_web.py` needs `playwright` and a Chromium browser. It checks the landing video and signed-out
+redirects, the workbench run and the flow builder test run. On a hosted deployment with real sign-in,
+run the same three flows manually while signed in; the script's auth-disabled second server is a
+local/rehearsal tool only.
+
+`docker compose up` starts API, PostgreSQL 16 and web together when `AUTH_SECRET` and desired
+sign-in/backend env vars are exported (or in a `.env`); compose defaults are for local use only.
+
+## 2. Production configuration checklist
+
+Set these through the hosting secret store/environment, never in git:
+
+- **Required auth boundary:** `BACKEND_TOKEN` (generated/shared by web and API), `AUTH_SECRET`,
+  `AUTH_URL` (public https URL, used for Auth.js callbacks), `AUTH_TRUST_HOST=true`, and at least one
+  identity provider (`AUTH_GOOGLE_ID`/`AUTH_GOOGLE_SECRET` and/or
+  `AUTH_MICROSOFT_ENTRA_ID_ID`/`AUTH_MICROSOFT_ENTRA_ID_SECRET`).
+- **Access bootstrap:** `ADMIN_EMAILS`, optional `APPROVED_EMAILS`, optional `APPROVED_DOMAINS`
+  (leave domains empty unless Google-verified domain auto-approval is intended), optional
+  `ADMINS_CAN_CODE=0` for strict separation of duties, optional `USER_ROLES`.
+- **Storage:** `CODINGICT_ARTIFACTS` (disk/volume mount), `DATABASE_URL` (prefer PostgreSQL in
+  production; unset uses SQLite files on the artifacts disk), `CODINGICT_DB_SCHEMA` (default
+  `codingict`), `CODINGICT_DB_POOL` (default 4). Ensure the DB role can create/use the schema or
+  pre-create it.
+- **Model/runtime:** `CODINGICT_MODEL` (default `synthetic-v1`), `CODINGICT_MODEL_SIGNING_KEY` for
+  production-signed models, `CODINGICT_MARKET` / tenant market settings.
+- **LLM/OCR:** `CODINGICT_LLM_PROVIDER=none` unless a provider with appropriate data terms is agreed;
+  `OPENROUTER_API_KEY`/`OPENROUTER_MODEL` or `OLLAMA_BASE_URL`/`OLLAMA_MODEL`; `CODINGICT_OCR_LLM=off`
+  unless vision OCR is agreed; `CODINGICT_OCR_LLM_ALLOW_OFFSITE=1` is an explicit PHI-egress switch.
+- **Uploads:** `CODINGICT_MALWARE_SCANNER=clamd` and `CLAMD_SOCKET` when a clamd daemon is available;
+  otherwise uploads are accepted with `malware_scan: "not_scanned"`.
+- **Outbox/alerts:** `BILLING_WEBHOOK_URL`, `OUTBOX_SIGNING_SECRET`, `OUTBOX_WORKER_SECONDS`;
+  `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `ALERT_FROM`, `ALERT_TO`,
+  `ALERT_EVERY_SECONDS` (alerts only run when both `SMTP_HOST` and `ALERT_EVERY_SECONDS > 0` are set).
+- **Optional market/TPA:** `CODINGICT_WHO_ICD10`, `CODINGICT_INDIA_RATES`, `CODINGICT_TPA_LIMITS`,
+  `CODINGICT_TDS_PCT`, `ELIGIBILITY_URL`, `MULTI_TENANT=1` when serving isolated tenants.
+
+Secrets to rotate on a schedule or after exposure: `BACKEND_TOKEN`, `AUTH_SECRET`,
+`OUTBOX_SIGNING_SECRET`, OAuth client secrets, `OPENROUTER_API_KEY`, `SMTP_PASSWORD`,
+`CODINGICT_MODEL_SIGNING_KEY`, any database password. Rotating `BACKEND_TOKEN` requires updating both
+web and API together. Rotating `OUTBOX_SIGNING_SECRET` must be coordinated with the billing receiver;
+unsent messages will be signed with the new secret. Rotating `AUTH_SECRET` invalidates active sessions.
+
+## 3. Deployment
+
+### Render
+
+1. Apply the Blueprint from `render.yaml`; fill `sync: false` values: `DATABASE_URL` (internal URL),
+   `ADMIN_EMAILS`, `APPROVED_EMAILS`, `OPENROUTER_API_KEY` (if used), `AUTH_GOOGLE_*`,
+   `AUTH_MICROSOFT_ENTRA_ID_*`, SMTP/alert/outbox settings as needed.
+2. Set OAuth redirect URIs to `<web-url>/api/auth/callback/google` and
+   `<web-url>/api/auth/callback/microsoft-entra-id`.
+3. Wait for the API image build (CPU PyTorch, several minutes on first deploy) and check:
+   `GET <api>/health`, then the web `/welcome` page and admin sign-in.
+4. Keep the API on a single instance and `standard` plan/5 GB disk unless state is moved to shared
+   services; the private API has no public URL.
+
+### Azure Container Apps
+
+```bash
+cd infra/azure-aca
+cp terraform.tfvars.example terraform.tfvars   # fill values, including secrets; do not commit
+az login
+./deploy.sh
+```
+
+The recipe uses PostgreSQL for DB state and an Azure Files share for artifacts; SQLite is avoided on
+SMB due to unreliable locking. Add the printed site URL's OAuth callbacks to the identity provider
+registrations. Terraform/Kubernetes manifests are syntax-checked only and must be validated on a real
+target before relying on them.
+
+### Kubernetes (AKS/EKS)
+
+Build and push both images (`ml/Dockerfile`, `web/Dockerfile`), set image tags in
+`infra/k8s/overlays/{aks,eks}/kustomization.yaml`, create the namespace and secret from
+`infra/k8s/base/secret.example.yaml` (never commit a real secret), set the ingress host, then
+`kubectl apply -k` the overlay. NetworkPolicy keeps the API internal; ensure the artifacts volume is
+shared/persistent and `DATABASE_URL` points to managed PostgreSQL.
+
+### Release verification (every deploy)
+
+1. `GET /health` on the API (through the private network) returns `ok: true` and expected model list.
+2. `GET /preflight` through the signed-in web app shows expected green/amber lines (LLM/vision/billing
+   may be amber when deliberately unconfigured).
+3. Sign in as an admin, check `Access approvals` and the review queue.
+4. Run the workbench and flow-builder golden path signed in; verify login redirect, pending-user
+   handling and role restrictions.
+5. Confirm background workers you rely on: outbox worker and alert loop log no repeated errors.
+
+## 4. Monitoring and routine checks
+
+- **Health:** `GET /health`; demo readiness `GET /preflight`.
+- **Logs:** API/uvicorn logs contain metadata, not note text (`logsafe`). Before sharing logs, run
+  `cd ml && python -m codingict.privacy scan-logs <paths>`.
+- **Upload/job retention:** preview `cd ml && python -m codingict.privacy purge <artifacts>`.
+  Schedule `--confirm` sweeps according to the client's retention agreement for `originals/`, `jobs/`,
+  `e2e/`, `datasets/`.
+- **Disk/volume:** `/app/artifacts` holds uploads, models, jobs and SQLite files when Postgres is not
+  used; alert on capacity and back up before upgrades.
+- **Workers:** outbox (`OUTBOX_WORKER_SECONDS`) and alerts (`ALERT_EVERY_SECONDS`) are daemon threads
+  in the API process. If the API restarts, due work resumes on the next tick; check `GET /outbox` and
+  `GET /tpa/alerts`.
+- **PostgreSQL:** monitor connections against `CODINGICT_DB_POOL`, schema `codingict` size and
+  backups. The API creates its tables/schema on use; back up before schema-changing upgrades.
+- **Model/rules:** model promotion only moves `champion.json` after the promotion gate. Published rule
+  versions are immutable; create a new version and retire/supersede the old one.
+
+## 5. Backup, restore and drill
+
+```bash
+# Back up artifacts and (when DATABASE_URL is set) the CodingICT schema
+ARTIFACTS=/app/artifacts DATABASE_URL=postgresql://... ./scripts/state_backup.sh backups/<stamp>
+
+# Restore onto a new host (stop the API first)
+ARTIFACTS=/app/artifacts DATABASE_URL=postgresql://... CONFIRM=yes \
+  ./scripts/state_restore.sh backups/<stamp>
+
+# Rehearse in a temp directory (never touches live state)
+bash scripts/backup_restore_drill.sh
+```
+
+`state_backup.sh` excludes model files by default (they ship in the image); set `INCLUDE_MODELS=1` if
+you retrained models that are not in the image. Backups contain PHI and emails; `backups/` is
+gitignored. Store backups encrypted and access-controlled, and rotate them under the retention policy.
+`state_restore.sh` verifies `SHA256SUMS` before extracting artifacts and refuses database restore
+without `CONFIRM=yes`. For the optional live database drill, point `DRILL_DATABASE_URL` at the source
+and `DRILL_RESTORE_DATABASE_URL` at a throwaway database only.
+
+After restoring, start the API and run the smoke checks in section 1 and `/preflight`.
+
+## 6. Deletion and retention requests
+
+- Run retention preview/purge as above for managed upload/job/e2e/dataset files.
+- For a specific upload, remove the write-once original with
+  `python -c "from codingict import privacy; print(privacy.delete_original(r'<artifacts>', '<sha256>'))"`
+  from `ml/`, then remove related rows/files in `cases.sqlite`, encounter/TPA/outbox stores and flow
+  backups according to the data agreement. Record the action in the operator log.
+- Remember that backups and logs are separate copies: expire rotated backups and scan job logs before
+  archiving or sharing.
+
+## 7. Troubleshooting
+
+| Symptom | Likely cause | Action |
+|---|---|---|
+| API returns 401 `missing or invalid backend token` | `BACKEND_TOKEN` differs between web and API or caller omitted header | Sync env on both services; direct callers send `x-backend-token` |
+| API returns 403 `signed-in, approved user required` / role message | User pending, revoked, or role lacks permission | Approve/assign role in `Access approvals`; check `ADMIN_EMAILS`, `USER_ROLES` |
+| Web loops to `/pending` or `/welcome` | Sign-in provider callback/`AUTH_URL` wrong, or approval missing | Check OAuth redirect URI, `AUTH_URL`, provider env; approve user |
+| API startup/database errors in production | DB URL wrong, missing schema create rights, pool exhausted | Check `DATABASE_URL`, `CODINGICT_DB_SCHEMA`, DB grants, `CODINGICT_DB_POOL` |
+| `ModelIntegrityError` / model not signed | Model signed with production key but `CODINGICT_MODEL_SIGNING_KEY` unset, or files altered | Set key or re-seed/resign model artifacts; verify storage |
+| Scans return 503/422 or OCR amber in preflight | Tesseract/Poppler missing or OCR engine config off/not allowed | Install tesseract/poppler in image/host; check `CODINGICT_OCR_LLM*` |
+| Outbox messages stay queued | `BILLING_WEBHOOK_URL` or `OUTBOX_SIGNING_SECRET` unset, or receiver error | Configure both; inspect message state; fix receiver and requeue dead message (admin) |
+| No alert emails | `SMTP_HOST` or `ALERT_EVERY_SECONDS` unset; alerts already sent once | Configure SMTP/alert env; check `GET /tpa/alerts` and sent-state store |
+| `state_restore.sh` refuses database step | `CONFIRM=yes` not set | Set `CONFIRM=yes` only when restoring over the intended database |
+| Local tests fail in OCR LLM tests on Windows | Hardcoded DejaVu font path | Expected baseline environment issue; run on Linux/CI for full green |
+| Smoke script fails on video selector | Landing page markup changed | Update selector in `scripts/smoke_web.py` to match current landing video |
+
+## 8. Rollback
+
+- **Model:** point `champion.json` back to the previous model name or redeploy the previous image/artifact
+  snapshot; champion changes are logged and previous model directories are retained.
+- **Rules:** published rule versions cannot be edited. Publish a new corrected version with an earlier
+  effective date or retire the bad version according to the security and policy procedures; do not edit
+  the registry file by hand.
+- **Application:** redeploy the previous image tag; if a change altered persisted state, restore from a
+  backup taken before the upgrade using `state_restore.sh` after stopping the API.
+- **Secrets:** rotate according to section 2; coordinate `BACKEND_TOKEN` and outbox signing secret
+  changes with the other side.

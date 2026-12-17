@@ -1,0 +1,259 @@
+# API Contracts
+
+The API is a single FastAPI application in `ml/codingict/api.py` (version `0.2.0`) with routers included
+from `intake_api.py`, `assistant_api.py`, `refdata_api.py`, `flow_versions_api.py`, `query_api.py`,
+`stp_api.py`, `codeset_api.py`, `e2e_api.py`, `validate_api.py`, `outbox_api.py`, `ingest_api.py`,
+`demo_api.py`, `preflight_api.py`, `tpa_api.py` and `market_api.py`. The generated OpenAPI document is
+served at `/openapi.json` with interactive docs at `/docs` and `/redoc` (subject to the same backend
+token check when `BACKEND_TOKEN` is set).
+
+This page is the human-readable contract for the current endpoints. Route shapes below were extracted
+from the running `app.routes` table; response bodies are JSON unless noted.
+
+## 1. Transport, authentication and errors
+
+### Base URL and proxy
+
+- The browser talks only to Next.js. `web/app/api/[...path]/route.ts` forwards `/api/<path>` to
+  FastAPI `/<path>` after checking the Auth.js session and approval status.
+- When `BACKEND_TOKEN` is set, FastAPI requires header `x-backend-token: <BACKEND_TOKEN>` on **every**
+  route except `GET /health`. Missing/wrong token returns **401** `{"detail": "missing or invalid backend token"}`.
+- The Next proxy adds `x-backend-token` and `x-user-email: <signed-in email>`. Direct API callers
+  (scripts, tests) must send both when `BACKEND_TOKEN` is configured.
+- `web/app/api/[...path]/route.ts` maps browser `/api/admin/users*` to `/auth/users*`,
+  `/api/admin/pending-count` to `/auth/pending-count`, hides `/api/auth/*` (404), and rejects bodies
+  over 13 MiB with **413** before buffering. `/api/auth/*` is handled by Auth.js, not forwarded.
+- With `BACKEND_TOKEN` unset (local development only), auth and role checks are skipped and CORS allows
+  all origins.
+
+### Roles and permissions
+
+`ml/codingict/users.py` defines roles and permissions; `api._permission_for()` maps requests to a
+permission, then `_permission_gate()` checks the approved user record for `x-user-email`.
+
+| Role | Permissions |
+|---|---|
+| `coder` | `read`, `encounters:write`, `review:write`, `flows:edit` |
+| `auditor` | `read` |
+| `supervisor` | `read`, `review:write` |
+| `tenant_admin` | `read`, `admin:tenant`, `users:approve`, `flows:edit`, `encounters:write` |
+| `platform_admin` | `read`, `admin:tenant`, `admin:platform`, `users:approve`, `roles:write`; also gains coder permissions when `ADMINS_CAN_CODE` is not `0` |
+
+Permission rules in order (`_permission_for`):
+
+- `GET /health`, `POST /auth/users/login`, `GET /auth/users/{email}`: no permission once the backend
+  token is valid.
+- `POST /auth/users/{email}/role`: `roles:write`.
+- Other `/auth/users*` and `/auth/pending-count`: `users:approve`.
+- Any `GET` (except the public cases above): `read`.
+- `DELETE /flows*`: `admin:tenant`; other non-GET `/flows*`: `flows:edit`.
+- `/datasets*`, `/train*`, `/autolearn*`: `admin:tenant`.
+- `POST /encounters/{eid}/review` and `POST /encounters/{eid}/query/answer`: `review:write`.
+- `POST /tpa/claims/{cid}/{approve|deny|settle|pay|assign}` and `POST /tpa/reconcile`: `review:write`.
+- Everything else (non-GET): `encounters:write`.
+
+Additional in-handler owner/admin gates exist: training/dataset/autolearn actions use `admin:tenant`;
+`POST /outbox/run` and `POST /outbox/{mid}/requeue` call `_admin_gate` (`admin:tenant`).
+
+### Multi-tenancy
+
+When `MULTI_TENANT` is `1`/`true`/`yes`, middleware derives the tenant from `x-user-email`; a missing
+signed-in user on routes other than `/health` and `/auth/*` returns **401**. Tenant-scoped requests use
+the per-tenant workspace root (`tenant.root_for`) and tenant-scoped DB rows; with PostgreSQL, RLS is
+available through `db.DB.enable_rls`.
+
+### Error envelope
+
+FastAPI errors are `{"detail": "<message>"}`. Flow validation errors return
+`{"detail": {"message": "...", "problems": [...]}}` with **422**. Common status codes:
+
+| Code | When |
+|---|---|
+| 401 | Missing/invalid `x-backend-token`; multi-tenant signed-in user missing |
+| 403 | Not signed in/approved, role lacks permission, admin-only route |
+| 404 | Unknown flow, encounter, claim, case, model, job or message |
+| 409 | State conflict (already finalized/sent, claim state not allowed, missing billing configuration) |
+| 413 | Upload or proxy body over the limit |
+| 422 | Pydantic validation error, bad flow, unsupported file or invalid claim/bill input |
+| 503 | Configured external dependency (LLM) unavailable |
+
+Uploads for `/intake/*` and `/ingest/document` are sent as the **raw request body** (not multipart);
+the original name is passed as `?filename=` and is a hint only. File type and size limits are reported
+by `GET /intake/limits` (`MAX_BYTES`, pages, CSV rows, OCR availability, accepted types).
+
+## 2. System, auth and settings
+
+| Method | Path | Contract |
+|---|---|---|
+| GET | `/health` | Public readiness: `{ok, models, default_model}` |
+| GET | `/preflight` | Meeting/demo readiness checks with green/amber/red levels (market, model, coding, OCR, bill, showcase, billing, vision, LLM) |
+| GET | `/tenant` | Current tenant context |
+| GET | `/catalog` | ICD-10 and E/M catalog |
+| GET | `/market` | Current market selection and profile/readiness |
+| POST | `/market` | Choose market (`US`, `IN`, `ALL` as supported by `market_api.py`) |
+| GET | `/settings/llm` | Which LLM providers are configured; keys never returned |
+| GET | `/showcase` | Prepared showcase state |
+| POST | `/showcase/reset` | Reset the showcase demo |
+| GET | `/policies` | Demo/e2e policy list |
+| POST | `/assistant/chat` | Assistant chat endpoint |
+| POST | `/auth/users/login` | Record sign-in `{email, name?, provider?, email_verified?}`; new users stay `pending`; returns status/admin |
+| GET | `/auth/users` | List users (admin approval) |
+| GET | `/auth/users/{email}` | Look up one user's approval status/admin flag |
+| POST | `/auth/users/{email}` | Approve/deny/pending decision `{status}` (`users:approve`) |
+| POST | `/auth/users/{email}/role` | Set role `{role}` (`roles:write`) |
+| GET | `/auth/pending-count` | Count of pending sign-ins |
+| GET | `/eligibility` | Eligibility check using configured `ELIGIBILITY_URL` |
+
+## 3. Intake and ingestion
+
+| Method | Path | Contract |
+|---|---|---|
+| GET | `/intake/limits` | `{max_mb, max_pages, max_csv_rows, ocr, types}` |
+| POST | `/intake/document` | Raw document (`?filename=`) → extracted text/fields; nothing stored by this endpoint |
+| POST | `/intake/csv` | Raw CSV batch (`?note_column=`) → encounters list |
+| POST | `/intake/sas` | Raw `.sas7bdat`/`.xpt` dataset (`?filename=&note_column=`) → encounters list |
+| POST | `/intake/sas-program` | Raw SAS program/log → formats, code lists, unconverted items |
+| POST | `/intake/bill` | Raw hospital bill/TPA sheet text → fields, itemised charges, totals check |
+| POST | `/intake/policy-calc` | JSON `{bill, policy, room_days?}` → payable estimate with steps |
+| POST | `/ingest/document` | Secure intake: type/size checks, malware-scan hook, write-once original, layout/class/route; `?expect=&engine=auto&assemble=`; with `assemble=true` links pages into cases |
+| GET | `/ingest/cases` | List intake cases |
+| GET | `/ingest/cases/{cid}` | One intake case and its documents |
+| POST | `/ingest/cases/{cid}/move` | Move a document `{sha256, to}` to another case |
+| GET | `/ingest/engines` | OCR engine availability (Tesseract, LLM config) |
+
+## 4. Models, learning and datasets
+
+| Method | Path | Contract |
+|---|---|---|
+| GET | `/models` | List model versions |
+| GET | `/report?model=` | Evaluation report for a model |
+| GET | `/samples?model=` | Held-out sample examples for workbench |
+| GET | `/feedback` | Coder feedback entries |
+| GET | `/review-reasons` | Allowed edit/rejection reasons |
+| GET | `/datasets` | List uploaded training datasets |
+| POST | `/datasets` | Upload a dataset (`admin:tenant`) |
+| POST | `/train` | Start training job (`admin:tenant`) |
+| GET | `/jobs` | List training/RL jobs and state |
+| GET | `/jobs/{jid}` | Job metadata, log and exit code |
+| GET | `/autolearn` | Autolearn state and runs |
+| POST | `/autolearn/run` | Start a GRPO run manually (`admin:tenant`) |
+| GET | `/stp/{model}` | Stored straight-through-processing report and any running job |
+| POST | `/stp/{model}` | Start STP computation from held-out test (`202`; poll GET) |
+
+## 5. Flows
+
+| Method | Path | Contract |
+|---|---|---|
+| GET | `/palette` | Available flow node types/ports |
+| GET | `/flows` | List flows |
+| POST | `/flows` | Create flow (`flows:edit`) |
+| POST | `/flows/validate` | Validate flow JSON without saving |
+| GET | `/flows/{fid}` | Get flow |
+| PUT | `/flows/{fid}` | Update flow (`flows:edit`) |
+| DELETE | `/flows/{fid}` | Delete flow (`admin:tenant`) |
+| GET | `/flows/{fid}/mermaid` | Mermaid diagram of flow |
+| GET | `/flows/{fid}/versions` | Version history |
+| GET | `/flows/{fid}/versions/{vid}` | One flow version |
+
+## 6. Encounters, coding and validation
+
+| Method | Path | Contract |
+|---|---|---|
+| GET | `/encounters` | List encounters |
+| POST | `/encounters` | Run a flow on a note and create an encounter |
+| GET | `/encounters/{eid}` | Encounter view (result, claim, status) |
+| POST | `/encounters/{eid}/review` | Resume paused review with coder approve/edit/reject/escalate (`review:write`) |
+| POST | `/encounters/{eid}/query` | Draft a clinician query (CDI) for unsafe coding |
+| GET | `/encounters/{eid}/query-thread` | Provider query thread |
+| POST | `/encounters/{eid}/query/answer` | Attach provider reply as addendum and recode as linked encounter (`review:write`) |
+| GET | `/encounters/{eid}/audit` | Full event history with model/rule/code-set versions |
+| GET | `/encounters/{eid}/evidence-check` | Does every billed code cite an affirmed span about this patient |
+| GET | `/encounters/{eid}/edits/replay` | Re-run today's edit packs on a past claim and report added/removed findings |
+| GET | `/encounters/{eid}/claim/fhir` | FHIR claim export |
+| GET | `/encounters/{eid}/claim/x12` | X12 claim export |
+| GET | `/encounters/{eid}/graph` | Encounter graph view |
+| POST | `/encounters/{eid}/advise` | Where the encounter is on the path to a claim and what to check next |
+| POST | `/encounters/{eid}/send` | Queue finalized claim for billing via outbox (requires configured billing endpoint and approval) |
+
+## 7. Codes, edits, rules and retrieval
+
+| Method | Path | Contract |
+|---|---|---|
+| GET | `/codeset/check?code=&date_of_service=` | Is code valid in the ICD-10-CM edition in force on that date |
+| GET | `/codeset/editions` | Loaded ICD-10-CM editions |
+| GET | `/edits/packs` | List pre-bill edit packs |
+| POST | `/edits/check` | Pre-check any claim against edit rules for payer/date of service |
+| GET | `/reference/status` | Reference data status |
+| GET | `/reference/icd10cm?q=&limit=` | Search ICD-10-CM reference |
+| GET | `/graph/code/{code}` | ICD-10-CM tree position, children, Excludes/Code-first notes |
+| GET | `/graph/reconcile` | Graph reconciliation report |
+| GET | `/retrieve` | Candidate ICD-10-CM codes for free text with parent/sibling graph hits |
+
+Rule registry (`ml/codingict/policies/registry.py`) is a library/CLI-level contract in this handoff:
+`RuleRegistry` methods `create_draft`, `update_draft`, `submit_review`, `approve`, `publish`, `revise`,
+`retire`, `effective`, `resolve`, `published`, `all`, `get`, `status`. There is no HTTP router for the
+registry yet.
+
+## 8. End-to-end runs
+
+| Method | Path | Contract |
+|---|---|---|
+| POST | `/e2e/run` | Note (+ optional payer/date/bill/policy/room_days) → claim and estimate in one call |
+| GET | `/e2e/{eid}` | E2E run status/result |
+| POST | `/encounters/{eid}/send` | Queue finalized claim into outbox |
+
+## 9. TPA desk
+
+All routes are prefixed `/tpa` and store claims in `artifacts/tpa.sqlite`. Approve, deny, settle, pay,
+assign and reconcile require `review:write` (or admin check); other non-GET routes need
+`encounters:write`. The hospital actor is currently derived as `hospital:<name>` from the request's
+`hospital` field; moving it to verified organisation identity (`orgs.py`) is an open owner-A wiring item.
+
+| Method | Path | Contract |
+|---|---|---|
+| GET | `/tpa/claims?state=` | List claims (optionally by state) |
+| POST | `/tpa/claims` | Create pre-auth claim (patient, hospital, policy, diagnosis, estimate, etc.) |
+| GET | `/tpa/claims/{cid}` | One claim with history/documents |
+| POST | `/tpa/claims/{cid}/documents` | Add document `{doc, name}` |
+| POST | `/tpa/claims/{cid}/request-documents` | Request missing documents |
+| GET | `/tpa/reminders` | Document reminder preview |
+| GET | `/tpa/document-types` | Configured document types |
+| POST | `/tpa/reimbursements` | Record patient-filed reimbursement after self-payment |
+| GET | `/tpa/timeliness` | Cashless time-limit timeliness view |
+| GET | `/tpa/alerts` | Alert preview (due-soon/missed limits, document reminders) |
+| POST | `/tpa/alerts/send` | Send alerts via configured SMTP (once-only records) |
+| GET | `/tpa/settings` | Desk limits/settings |
+| POST | `/tpa/claims/{cid}/approve` | Approve claim (`review:write`) |
+| POST | `/tpa/claims/{cid}/enhance` | Record enhancement request with delta |
+| POST | `/tpa/claims/{cid}/query` | Raise query on claim |
+| POST | `/tpa/claims/{cid}/deny` | Deny claim with clause/reason (`review:write`) |
+| POST | `/tpa/claims/{cid}/discharge` | Submit discharge bill text, room days |
+| POST | `/tpa/claims/{cid}/settle` | Settle claim amount (`review:write`) |
+| POST | `/tpa/claims/{cid}/assign` | Assign claim to desk user (`review:write`) |
+| POST | `/tpa/claims/{cid}/pay` | Record payment with UTR/TDS/advice (`review:write`) |
+| POST | `/tpa/reconcile` | Reconcile bank CSV (date, amount, UTR reference) (`review:write`) |
+
+## 10. Outbox
+
+| Method | Path | Contract |
+|---|---|---|
+| POST | `/encounters/{eid}/send` | Enqueue finalized encounter claim; idempotency key prevents duplicates |
+| GET | `/outbox?state=&limit=` | `{counts, messages, signing_configured}` |
+| POST | `/outbox/run` | Send due messages now (`admin:tenant`) |
+| POST | `/outbox/{mid}/requeue` | Requeue a dead message (`admin:tenant`) |
+
+Signing uses `OUTBOX_SIGNING_SECRET` (HMAC) and target `BILLING_WEBHOOK_URL`; without the secret
+nothing is sent. A background worker runs every `OUTBOX_WORKER_SECONDS` when configured.
+
+## 11. Contract gaps and change rules
+
+- No URL version prefix is present (`/encounters`, not `/v1/encounters`). Additive JSON fields are
+  preferred; breaking changes should introduce a versioned path or negotiate through OpenAPI.
+- Endpoint models are Pydantic v2 and reject invalid payloads with 422; request field limits are
+  defined in each router (for example `E2ERun.text` 10-200000 chars, TPA `patient` 1-120 chars).
+- The canonical case model (`ml/codingict/case_schema.py`) is not yet accepted/returned by routes;
+  owner A wires case IDs through intake, TPA, outbox and export stores.
+- The rule registry (`policies/registry.py`) and organisation identity (`orgs.py`) are not yet exposed
+  over HTTP or wired into TPA claim actors.
+- Save flow responses and uploads are validated at the API boundary; never bypass FastAPI and write
+  store files directly.
