@@ -223,6 +223,14 @@ def reevaluate(model_dir: Path, target_precision: float | None = None) -> dict:
 
 
 # --------------------------------------------------------------------------- atomic output
+def extend_labels(concept_labels: list[str], code_labels: list[str],
+                  feedback: list[Encounter]) -> tuple[list[str], list[str]]:
+    """Add feedback labels that fall outside the base label spaces, so both model heads learn them."""
+    fb_concepts = {c for e in feedback for c in e.concepts}
+    fb_codes = {c for e in feedback for c in e.codes}
+    return sorted(set(concept_labels) | fb_concepts), sorted(set(code_labels) | fb_codes)
+
+
 @contextmanager
 def staged_output(out: Path):
     """Build a model version in a hidden sibling dir and swap it into place only when complete.
@@ -278,8 +286,7 @@ def _train(args, out: Path) -> None:
         fb = load_feedback(args.feedback)
         train = train + fb
         n_feedback = len(fb)
-        # concepts outside the model's label space are ignored by the transformer/TF-IDF heads
-        code_labels = sorted(set(code_labels) | {c for e in fb for c in e.codes})
+        concept_labels, code_labels = extend_labels(concept_labels, code_labels, fb)
         print(f"added {n_feedback} coder-corrected encounters from {args.feedback}")
     save_jsonl(test, out / "data" / "test.jsonl")
     save_jsonl(dev, out / "data" / "dev.jsonl")  # needed to recalibrate after RL fine-tuning

@@ -1,5 +1,6 @@
 """Regression tests for ML-core code-review findings (live-model safety, validation, gates, labels)."""
 
+import json
 import subprocess
 import sys
 from pathlib import Path
@@ -222,3 +223,74 @@ def test_promotion_gate_tolerance_is_explicit_and_applies_to_precision():
     assert promotion_decision(_cmp(test=(199 / 200, 198 / 200)), routing, 0.98, tolerance=0.006) == "promoted"
     assert promotion_decision(_cmp(test=(199 / 200, 193 / 200)), routing, 0.98, tolerance=0.006) == \
         "rejected: test accuracy dropped"
+
+
+# ---------------------------------------------------------------- finding: feedback loses labels
+def test_feedback_codes_extend_both_label_spaces():
+    from codingict.models.baseline import TfidfCoder
+    from codingict.models.transformer import TransformerCoder, TransformerConfig
+    from codingict.synth import Encounter
+    from codingict.train import extend_labels
+
+    fb = [Encounter(id="fb-1", specialty="Unknown", patient_type="", preventive=False, text="note",
+                    concepts=["E11.22"], codes=["E11.22"], em="99213")]
+    concepts, codes = extend_labels(["I10"], ["I10"], fb)
+    assert concepts == ["E11.22", "I10"] and codes == ["E11.22", "I10"]
+    texts = ["history of hypertension", "diabetic kidney disease documented",
+             "hypertension follow up", "diabetes with kidney involvement"]
+    gold = [["I10"], ["E11.22"], ["I10"], ["E11.22"]]
+    cfg = TransformerConfig(epochs=1, d_model=16, att_dim=16, d_ff=32, max_len=64)
+    tf = TransformerCoder.fit(texts, gold, concepts, cfg, log=lambda *_: None)
+    assert tf.labels == concepts and tf.predict_proba(texts).shape == (4, 2)
+    base = TfidfCoder.fit(texts, gold, concepts)
+    assert base.predict_proba(texts).shape == (4, 2)
+
+
+def test_edit_without_em_keeps_proposed_em(pipe, tmp_path):  # noqa: F811
+    p, encs = pipe
+    ws = _workspace(p, tmp_path)
+    flow = ws.get_flow("autonomous-coding")
+    next(n for n in flow["nodes"] if n["type"] == "route.automl")["config"]["threshold"] = 1.01
+    ws.save_flow(flow)
+    with_em = [e for e in encs if not e.preventive and e.em][:2]
+
+    out = ws.submit(with_em[0].text, "autonomous-coding", "enc-em1")
+    proposed_em = (out["result"]["em"] or {}).get("code")
+    assert proposed_em in {"99202", "99203", "99204", "99205", "99212", "99213", "99214", "99215"}
+    done = ws.review("enc-em1", "edit", codes=["I10"], reason="model_error")
+    assert done["claim"]["em"]["code"] == proposed_em
+    assert done["claim"]["em_changed"] is False
+    fb = [json.loads(l) for l in ws.feedback_path.read_text().splitlines()]
+    rec = next(r for r in fb if r["encounter_id"] == "enc-em1")
+    assert rec["proposed_em"] == proposed_em and rec["final_em"] == proposed_em and rec["em_changed"] is False
+    assert rec["trainable"] is True and rec["final_codes"] == ["I10"]
+
+    # an explicit null still clears the E/M level (e.g. the visit was preventive after all)
+    ws.submit(with_em[1].text, "autonomous-coding", "enc-em2")
+    done2 = ws.review("enc-em2", "edit", codes=["I10"], em=None, reason="model_error")
+    assert done2["claim"]["em"] is None and done2["claim"]["em_changed"] is True
+    fb = [json.loads(l) for l in ws.feedback_path.read_text().splitlines()]
+    rec2 = next(r for r in fb if r["encounter_id"] == "enc-em2")
+    assert rec2["final_em"] is None and rec2["em_changed"] is True
+
+
+def test_api_review_distinguishes_omitted_em_from_explicit_null(monkeypatch):
+    from codingict.api import UNSET, ReviewRequest, review as review_endpoint
+
+    captured = []
+
+    class FakeWS:
+        def review(self, *args, **kwargs):
+            captured.append(args)
+            return {"status": "finalized"}
+
+    monkeypatch.setattr(api, "ws", lambda: FakeWS())
+    monkeypatch.setattr(api, "maybe_autolearn", lambda: None)
+    review_endpoint("e1", ReviewRequest(action="edit", codes=["I10"], reason="model_error"))
+    assert captured[-1][3] is UNSET
+    review_endpoint("e1", ReviewRequest(action="edit", codes=["I10"], em=None, reason="model_error"))
+    assert captured[-1][3] is None
+    review_endpoint("e1", ReviewRequest(action="edit", codes=["I10"], em="99213", reason="model_error"))
+    assert captured[-1][3] == "99213"
+    review_endpoint("e1", ReviewRequest(action="approve"))
+    assert captured[-1][3] is UNSET

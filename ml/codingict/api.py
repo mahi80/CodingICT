@@ -30,7 +30,7 @@ from .codes import EM_LEVELS, ICD10
 from .data import parse_records, to_encounters
 from .edits import catalog as edits_catalog, evaluate as evaluate_edits
 from .flow import REVIEW_REASONS, FlowError, palette, validate_flow
-from .graph import Workspace, slug
+from .graph import UNSET, Workspace, slug
 from .assistant_api import router as assistant_router
 from . import flow_versions
 from .flow_versions_api import router as flow_versions_router
@@ -228,7 +228,8 @@ class ReviewRequest(BaseModel):
             if not self.reason:
                 raise ValueError("action=edit requires a reason")
         else:
-            if self.codes is not None or self.em is not None:
+            if (self.codes is not None or self.em is not None
+                    or "codes" in self.model_fields_set or "em" in self.model_fields_set):
                 raise ValueError("codes and em can only be sent with action=edit")
         if self.to_queue is not None and self.action != "escalate":
             raise ValueError("to_queue only applies to action=escalate")
@@ -298,7 +299,9 @@ def advise_encounter(eid: str, req: AdviseRequest) -> dict:
 
 @app.post("/encounters/{eid}/review")
 def review(eid: str, req: ReviewRequest, x_user_email: str | None = Header(default=None)) -> dict:
-    out = _guard(ws().review, eid, req.action, req.codes, req.em, req.note, req.reason, x_user_email, req.to_queue)
+    # omitted em keeps the proposed E/M level; an explicit null clears it (preventive visit)
+    em = req.em if "em" in req.model_fields_set else UNSET
+    out = _guard(ws().review, eid, req.action, req.codes, em, req.note, req.reason, x_user_email, req.to_queue)
     out["autolearn"] = maybe_autolearn()
     return out
 

@@ -28,6 +28,7 @@ _SLUG = re.compile(r"[^a-z0-9-]+")
 _ICD_FORMAT = re.compile(r"^[A-Z][0-9][0-9A-Z](\.[0-9A-Z]{1,4})?$")
 _QUEUE_FORMAT = re.compile(r"^[a-z0-9][a-z0-9_-]{0,39}$")
 _REVIEW_ACTIONS = {"approve", "edit", "reject", "escalate"}
+UNSET = object()  # "field not sent" sentinel, distinct from an explicit null (which clears the E/M)
 
 
 def slug(s: str) -> str:
@@ -280,7 +281,7 @@ class Workspace:
         with self._review_locks[hash(eid) % len(self._review_locks)]:
             return self._review(eid, *args, **kwargs)
 
-    def _review(self, eid: str, action: str, codes: list[str] | None = None, em: str | None = None,
+    def _review(self, eid: str, action: str, codes: list[str] | None = None, em: str | None = UNSET,
                 note: str | None = None, reason: str | None = None, reviewer: str | None = None,
                 to_queue: str | None = None) -> dict:
         fid = self._flow_of(eid)
@@ -299,7 +300,7 @@ class Workspace:
                 raise ValueError(f"Not valid ICD-10-CM code format: {bad}")
             if len(set(codes)) != len(codes):
                 raise ValueError("codes must not contain duplicates")
-        if em is not None and em not in EM_LEVELS:
+        if em is not UNSET and em is not None and em not in EM_LEVELS:
             raise ValueError(f"Unknown E/M level: {em}")
         if note is not None and (not isinstance(note, str) or len(note) > 2000):
             raise ValueError("note must be at most 2000 characters")
@@ -314,7 +315,7 @@ class Workspace:
             if not reason:
                 raise ValueError("A correction needs a reason (it decides whether the edit may train the model)")
         else:
-            if codes is not None or em is not None:
+            if codes is not None or em is not UNSET:
                 raise ValueError("codes and em can only be sent with action=edit")
         if action != "escalate" and to_queue is not None:
             raise ValueError("to_queue only applies to escalation")
@@ -322,10 +323,14 @@ class Workspace:
             raise ValueError("Rejecting sends a provider query: add a note saying what needs clarifying")
         payload: dict[str, Any] = {"action": action, "note": note, "reason": reason, "reviewer": reviewer}
         if action == "edit":
-            payload.update(codes=codes or [], em=em)
+            payload["codes"] = codes
+            if em is not UNSET:  # omitted E/M keeps the proposed level; explicit null clears it
+                payload["em"] = em
         if action == "escalate":
             payload["to_queue"] = to_queue or "supervisor"
         before = (view.get("result") or {})
+        proposed_em = (before.get("em") or {}).get("code")
+        final_em = payload.get("em", proposed_em) if action == "edit" else None
         self.graph(fid).invoke(Command(resume=payload), self._cfg(eid))
         created = self.conn.execute("SELECT created FROM encounters WHERE id=?", (eid,)).fetchone()[0]
         out = self._index(eid, fid, created)
@@ -333,7 +338,7 @@ class Workspace:
                     {"action": action, "reason": reason, "note": note, "to_queue": payload.get("to_queue"),
                      "proposed_codes": [c["code"] for c in before.get("codes", [])],
                      "final_codes": codes if action == "edit" else None,
-                     "proposed_em": (before.get("em") or {}).get("code"), "final_em": em if action == "edit" else None},
+                     "proposed_em": proposed_em, "final_em": final_em},
                     reviewer, before.get("provenance"))
         if action != "escalate":
             self._log_outcome(eid, out, reviewer)
