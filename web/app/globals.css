@@ -392,3 +392,7 @@ html[data-side="rail"] .side-toggle { align-self: center; }
 .main:has(.studio:not(.full)) { padding: 12px 14px 14px; }
 .main:has(.studio:not(.full)) .studio { height: calc(100vh - 28px); }
 html[data-side="rail"] .side-toggle { margin-top: auto; }
+
+.histpop { position: absolute; top: calc(100% + 6px); right: 0; z-index: 30; width: 280px; max-height: 360px; overflow: auto; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); padding: 8px; display: flex; flex-direction: column; gap: 4px; }
+.histpop button { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; text-align: left; padding: 7px 9px; font-size: 13px; }
+.histpop button b { font-weight: 600; }

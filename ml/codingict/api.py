@@ -31,6 +31,8 @@ from .edits import catalog as edits_catalog, evaluate as evaluate_edits
 from .flow import FlowError, palette, validate_flow
 from .graph import Workspace, slug
 from .assistant_api import router as assistant_router
+from . import flow_versions
+from .flow_versions_api import router as flow_versions_router
 from .intake_api import router as intake_router
 from .refdata_api import router as refdata_router
 from .llm import LLMSettings, draft_query
@@ -53,6 +55,7 @@ if not BACKEND_TOKEN:
 app.include_router(intake_router)
 app.include_router(assistant_router)
 app.include_router(refdata_router)
+app.include_router(flow_versions_router)
 
 
 @app.middleware("http")
@@ -151,6 +154,8 @@ def get_flow(fid: str) -> dict:
 def put_flow(fid: str, body: FlowBody) -> dict:
     data = body.model_dump()
     data["id"] = fid
+    prev = ws().flows_dir / f"{slug(fid)}.json"
+    flow_versions.snapshot(ws().flows_dir, slug(fid), prev.read_text() if prev.exists() else None)
     return ws().save_flow(data)
 
 

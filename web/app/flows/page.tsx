@@ -14,11 +14,18 @@ export default function Flows() {
 
   const [naming, setNaming] = useState(false);
   const [newName, setNewName] = useState("My coding flow");
+  const [from, setFrom] = useState("");
   const [confirmId, setConfirmId] = useState<string | null>(null);
 
   async function create() {
     const name = newName.trim();
     if (!name) return;
+    if (from) {
+      const { flow } = await api.flow(from);
+      const c = await api.createFlow({ ...flow, id: undefined, name, description: flow.description ?? "" });
+      router.push(`/flows/${c.flow.id}`);
+      return;
+    }
     const r = await api.createFlow({
       name, description: "", settings: {},
       nodes: [
@@ -52,6 +59,10 @@ export default function Flows() {
         {naming ? (
           <form className="row" onSubmit={(e) => { e.preventDefault(); void create(); }}>
             <input autoFocus aria-label="Flow name" value={newName} onChange={(e) => setNewName(e.target.value)} style={{ width: 240 }} />
+            <select aria-label="Start from" value={from} onChange={(e) => setFrom(e.target.value)} style={{ width: 230 }}>
+              <option value="">Start blank</option>
+              {flows.filter((f) => f.valid).map((f) => <option key={f.id} value={f.id}>Start from: {f.name}</option>)}
+            </select>
             <button className="primary" type="submit" disabled={!newName.trim()}>Create flow</button>
             <button type="button" className="ghost" onClick={() => setNaming(false)}>Cancel</button>
           </form>

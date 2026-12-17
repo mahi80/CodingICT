@@ -237,6 +237,7 @@ const Ic = {
   redo: ico(<><path d="M15 14l5-5-5-5" /><path d="M20 9H10a6 6 0 0 0 0 12h3" /></>, 16),
   arrange: ico(<><rect x="3" y="4" width="6" height="5" rx="1" /><rect x="15" y="4" width="6" height="5" rx="1" /><rect x="9" y="15" width="6" height="5" rx="1" /><path d="M6 9v3h12V9M12 12v3" /></>, 16),
   full: ico(<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />, 16),
+  hist: ico(<path d="M3 12a9 9 0 1 0 3-6.7M3 4v5h5M12 8v5l3 2" />, 16),
   exit: ico(<path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5" />, 16),
   pan: ico(<path d="M8 11V5a1.5 1.5 0 0 1 3 0v5m0-1V4a1.5 1.5 0 0 1 3 0v6m0-3a1.5 1.5 0 0 1 3 0v8a6 6 0 0 1-6 6h-1a6 6 0 0 1-5-3l-2-4a1.5 1.5 0 0 1 2.5-1.5L8 15" />, 16),
   select: ico(<path d="M5 3l14 7-6 2-2 6z" />, 16),
@@ -428,12 +429,21 @@ function Editor({ flowId }: { flowId: string }) {
     const base = type.split(".").pop() ?? "node";
     while (nodesRef.current.some((n) => n.id === `${base}${i}`)) i++;
     const id = `${base}${i}`;
+    // Auto-connect: if exactly one step is selected and its only output is free, link it to the new step.
+    const sel = nodesRef.current.filter((n) => n.selected);
+    const from = sel.length === 1 ? sel[0] : null;
+    const fp = from ? PALETTE[from.data.ptype] : null;
+    if (from && fp && p.inputs > 0 && fp.outputs.length === 1 && !edgesRef.current.some((e) => e.source === from.id)) {
+      const h = fp.outputs[0];
+      setEdges((es) => [...es, { id: `${from.id}-${h}-${id}`, source: from.id, sourceHandle: h, target: id }]);
+      setMsg({ ok: true, text: `Connected ${fp.label} to ${p.label}.` });
+    }
     setNodes((ns) => [...ns.map((n) => ({ ...n, selected: false })), { id, type: "fnode", position, selected: true, data: { ptype: type, config: defaults(p), problems: [], ran: false, port: null } }]);
     setSelected(id);
     setTab("step");
     setShowIns(true);
     setDirty(true);
-  }, [setNodes, snapshot]);
+  }, [setNodes, setEdges, snapshot]);
 
   const onDragOver = useCallback((e: React.DragEvent) => { e.preventDefault(); e.dataTransfer.dropEffect = "move"; }, []);
   const onDrop = useCallback((e: React.DragEvent) => {
@@ -446,9 +456,67 @@ function Editor({ flowId }: { flowId: string }) {
   const addAtCenter = (type: string) => {
     const el = document.querySelector(".studio .canvas") as HTMLElement | null;
     const r = el?.getBoundingClientRect();
+    const sel = nodesRef.current.filter((n) => n.selected);
+    if (sel.length === 1) {
+      addNode(type, { x: sel[0].position.x + 214, y: sel[0].position.y + (edgesRef.current.some((e) => e.source === sel[0].id) ? 80 : 0) });
+      return;
+    }
     const jitter = (nodesRef.current.length % 5) * 24;
     addNode(type, screenToFlowPosition({ x: (r ? r.left + r.width / 2 : 600) - 108 + jitter, y: (r ? r.top + r.height / 2 : 300) - 40 + jitter }));
   };
+
+  const clip = useRef<{ nodes: FNode[]; edges: Edge[] } | null>(null);
+  const copySel = useCallback(() => {
+    const ns = nodesRef.current.filter((n) => n.selected && n.data.ptype !== "input.note");
+    if (!ns.length) return false;
+    const ids = new Set(ns.map((n) => n.id));
+    clip.current = { nodes: ns, edges: edgesRef.current.filter((e) => ids.has(e.source) && ids.has(e.target)) };
+    return true;
+  }, []);
+  const paste = useCallback(() => {
+    const c = clip.current;
+    if (!c) return;
+    snapshot();
+    const taken = new Set(nodesRef.current.map((n) => n.id));
+    const map = new Map<string, string>();
+    for (const n of c.nodes) {
+      const base = n.data.ptype.split(".").pop() ?? "node";
+      let i = 1;
+      while (taken.has(`${base}${i}`)) i++;
+      taken.add(`${base}${i}`);
+      map.set(n.id, `${base}${i}`);
+    }
+    const fresh: FNode[] = c.nodes.map((n) => ({ ...n, id: map.get(n.id)!, selected: true, position: { x: n.position.x + 40, y: n.position.y + 60 }, data: { ...n.data, config: { ...n.data.config }, problems: [], rag: undefined, ragNote: undefined, ran: false, port: null } }));
+    setNodes((ns) => [...ns.map((n) => ({ ...n, selected: false })), ...fresh]);
+    setEdges((es) => [...es, ...c.edges.map((e) => ({ ...e, id: `${map.get(e.source)}-${e.sourceHandle ?? "out"}-${map.get(e.target)}`, source: map.get(e.source)!, target: map.get(e.target)!, selected: false }))]);
+    clip.current = { nodes: fresh.map((n, i) => ({ ...n, position: { x: c.nodes[i].position.x + 40, y: c.nodes[i].position.y + 60 } })), edges: c.edges };
+    setDirty(true);
+    setMsg({ ok: true, text: `Pasted ${fresh.length} step${fresh.length === 1 ? "" : "s"}.` });
+  }, [setNodes, setEdges, snapshot]);
+
+  // History
+  const [hist, setHist] = useState<{ id: string; saved: number; nodes: number; edges: number }[] | null>(null);
+  async function openHistory() {
+    if (hist) { setHist(null); return; }
+    try {
+      const r = await fetch(`/api/flows/${flowId}/versions`, { cache: "no-store" });
+      setHist(r.ok ? (await r.json()).items : []);
+    } catch { setHist([]); }
+  }
+  async function restoreVersion(vid: string) {
+    const r = await fetch(`/api/flows/${flowId}/versions/${vid}`, { cache: "no-store" });
+    if (!r.ok) { setMsg({ ok: false, text: "That version could not be loaded." }); return; }
+    const f = (await r.json()).flow as Flow;
+    snapshot();
+    setNodes(f.nodes.map((n) => ({
+      id: n.id, type: "fnode" as const, position: n.position ?? { x: 0, y: 0 },
+      data: { ptype: n.type, config: { ...defaults(PALETTE[n.type] ?? ({ fields: [] } as unknown as PaletteNode)), ...n.config }, problems: [], ran: false, port: null },
+    })));
+    setEdges(f.edges.map((e) => ({ id: e.id ?? `${e.source}-${e.sourceHandle ?? "out"}-${e.target}`, source: e.source, target: e.target, sourceHandle: e.sourceHandle ?? PALETTE[f.nodes.find((n) => n.id === e.source)?.type ?? ""]?.outputs[0] })));
+    setHist(null); setDirty(true);
+    setMsg({ ok: true, text: "Loaded the earlier version. Press Save to keep it; Undo brings the current one back." });
+    setTimeout(() => fitView({ padding: 0.12, maxZoom: 1, duration: 300 }), 40);
+  }
 
   const updateConfig = (id: string, name: string, v: unknown) => {
     snapshot(true);
@@ -515,11 +583,14 @@ function Editor({ flowId }: { flowId: string }) {
       else if (mod && e.key.toLowerCase() === "s") { e.preventDefault(); void save(); }
       else if (!typing && mod && e.key.toLowerCase() === "z") { e.preventDefault(); e.shiftKey ? redo() : undo(); }
       else if (!typing && mod && e.key.toLowerCase() === "y") { e.preventDefault(); redo(); }
+      else if (!typing && mod && e.key.toLowerCase() === "c") { copySel(); }
+      else if (!typing && mod && e.key.toLowerCase() === "v") { e.preventDefault(); paste(); }
+      else if (!typing && mod && e.key.toLowerCase() === "d") { e.preventDefault(); if (copySel()) paste(); }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [full, undo, redo, dirty, flow, nodes, edges]);
+  }, [full, undo, redo, dirty, flow, nodes, edges, copySel, paste]);
   useEffect(() => {
     if (!full) return;
     const prev = document.body.style.overflow;
@@ -566,6 +637,21 @@ function Editor({ flowId }: { flowId: string }) {
         <button className="tool ghost" onClick={tidy} title="Line the steps up left to right">{Ic.arrange}<span className="only-wide">Tidy up</span></button>
         <button className="tool ghost" onClick={() => setFull(!full)} title={full ? "Exit full screen (Esc)" : "Use the whole screen"}>{full ? Ic.exit : Ic.full}<span className="only-wide">{full ? "Exit" : "Full screen"}</span></button>
         <span className="sep" />
+        <div style={{ position: "relative" }}>
+          <button className="tool ghost" onClick={openHistory} title="Earlier saved versions">{Ic.hist}<span className="only-wide">History</span></button>
+          {hist && (
+            <div className="histpop">
+              <div className="small muted" style={{ padding: "2px 4px 6px" }}>Each save keeps the version before it.</div>
+              {hist.length === 0 && <div className="small" style={{ padding: 6 }}>No earlier versions yet.</div>}
+              {hist.map((v) => (
+                <button key={v.id} onClick={() => restoreVersion(v.id)}>
+                  <b>{new Date(v.saved * 1000).toLocaleString()}</b>
+                  <span className="small muted">{v.nodes} step{v.nodes === 1 ? "" : "s"}, {v.edges} link{v.edges === 1 ? "" : "s"}</span>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
         <button onClick={save} disabled={busy || !dirty} className="primary" title="Save (Ctrl+S)">Save</button>
       </div>
 
