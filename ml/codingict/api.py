@@ -19,16 +19,17 @@ import time
 import uuid
 from functools import lru_cache
 from pathlib import Path
+from typing import Annotated
 
 from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints, field_validator, model_validator
 
 from .codes import EM_LEVELS, ICD10
 from .data import parse_records, to_encounters
 from .edits import catalog as edits_catalog, evaluate as evaluate_edits
-from .flow import FlowError, palette, validate_flow
+from .flow import REVIEW_REASONS, FlowError, palette, validate_flow
 from .graph import Workspace, slug
 from .assistant_api import router as assistant_router
 from . import flow_versions
@@ -193,13 +194,47 @@ class RunRequest(BaseModel):
     date_of_service: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
 
 
+CodeStr = Annotated[str, StringConstraints(pattern=r"^[A-Z][0-9][0-9A-Z](\.[0-9A-Z]{1,4})?$")]
+QUEUE_PATTERN = r"^[a-z0-9][a-z0-9_-]{0,39}$"
+
+
 class ReviewRequest(BaseModel):
     action: str = Field(pattern="^(approve|edit|reject|escalate)$")
     reason: str | None = Field(default=None, max_length=40)
-    to_queue: str | None = Field(default=None, max_length=60)
-    codes: list[str] | None = None
-    em: str | None = None
+    to_queue: str | None = Field(default=None, pattern=QUEUE_PATTERN)
+    codes: list[CodeStr] | None = Field(default=None, max_length=40)
+    em: str | None = Field(default=None, pattern=r"^992(0[2-5]|1[2-5])$")
     note: str | None = Field(default=None, max_length=2000)
+
+    @field_validator("reason")
+    @classmethod
+    def _known_reason(cls, v: str | None) -> str | None:
+        if v is not None and v not in REVIEW_REASONS:
+            raise ValueError(f"reason must be one of {sorted(REVIEW_REASONS)}")
+        return v
+
+    @field_validator("codes")
+    @classmethod
+    def _unique_codes(cls, v: list[str] | None) -> list[str] | None:
+        if v is not None and len(set(v)) != len(v):
+            raise ValueError("codes must not contain duplicates")
+        return v
+
+    @model_validator(mode="after")
+    def _per_action(self) -> "ReviewRequest":
+        if self.action == "edit":
+            if not self.codes:
+                raise ValueError("action=edit requires at least one code")
+            if not self.reason:
+                raise ValueError("action=edit requires a reason")
+        else:
+            if self.codes is not None or self.em is not None:
+                raise ValueError("codes and em can only be sent with action=edit")
+        if self.to_queue is not None and self.action != "escalate":
+            raise ValueError("to_queue only applies to action=escalate")
+        if self.action == "reject" and not (self.note or "").strip():
+            raise ValueError("action=reject requires a note saying what needs clarifying")
+        return self
 
 
 @app.post("/encounters")

@@ -26,6 +26,8 @@ from .pipeline import CodingPipeline, specialty_of
 
 _SLUG = re.compile(r"[^a-z0-9-]+")
 _ICD_FORMAT = re.compile(r"^[A-Z][0-9][0-9A-Z](\.[0-9A-Z]{1,4})?$")
+_QUEUE_FORMAT = re.compile(r"^[a-z0-9][a-z0-9_-]{0,39}$")
+_REVIEW_ACTIONS = {"approve", "edit", "reject", "escalate"}
 
 
 def slug(s: str) -> str:
@@ -287,17 +289,36 @@ class Workspace:
         view = self.view(eid)
         if view["status"] != "pending_review":
             raise ValueError(f"{eid} is not waiting for review (status: {view['status']})")
-        bad = [c for c in (codes or []) if not _ICD_FORMAT.match(c)]
-        if bad:
-            raise ValueError(f"Not valid ICD-10-CM code format: {bad}")
+        if action not in _REVIEW_ACTIONS:
+            raise ValueError(f"Unknown review action: {action}")
+        if codes is not None:
+            if not isinstance(codes, list) or len(codes) > 40:
+                raise ValueError("codes must be a list of at most 40 ICD-10-CM codes")
+            bad = [c for c in codes if not isinstance(c, str) or not _ICD_FORMAT.match(c)]
+            if bad:
+                raise ValueError(f"Not valid ICD-10-CM code format: {bad}")
+            if len(set(codes)) != len(codes):
+                raise ValueError("codes must not contain duplicates")
         if em is not None and em not in EM_LEVELS:
             raise ValueError(f"Unknown E/M level: {em}")
+        if note is not None and (not isinstance(note, str) or len(note) > 2000):
+            raise ValueError("note must be at most 2000 characters")
         from .flow import REVIEW_REASONS
         if reason is not None and reason not in REVIEW_REASONS:
             raise ValueError(f"Unknown reason '{reason}'; use one of {sorted(REVIEW_REASONS)}")
-        if action == "edit" and not reason:
-            raise ValueError("A correction needs a reason (it decides whether the edit may train the model)")
-        if action == "reject" and not note:
+        if to_queue is not None and (not isinstance(to_queue, str) or not _QUEUE_FORMAT.match(to_queue)):
+            raise ValueError("to_queue must be a short lower-case queue name (letters, digits, '-' or '_')")
+        if action == "edit":
+            if not codes:
+                raise ValueError("An edit needs at least one ICD-10-CM code")
+            if not reason:
+                raise ValueError("A correction needs a reason (it decides whether the edit may train the model)")
+        else:
+            if codes is not None or em is not None:
+                raise ValueError("codes and em can only be sent with action=edit")
+        if action != "escalate" and to_queue is not None:
+            raise ValueError("to_queue only applies to escalation")
+        if action == "reject" and not (note or "").strip():
             raise ValueError("Rejecting sends a provider query: add a note saying what needs clarifying")
         payload: dict[str, Any] = {"action": action, "note": note, "reason": reason, "reviewer": reviewer}
         if action == "edit":
