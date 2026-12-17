@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { auth, AUTH_DISABLED, PROVIDERS, signIn } from "@/auth";
 import IntroVideo from "@/components/IntroVideo";
+import EvidenceNote from "@/components/EvidenceNote";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = {
@@ -10,21 +11,24 @@ export const metadata: Metadata = {
 };
 
 const STEPS = [
-  ["Read", "A transformer trained on your own labeled notes finds the clinical concepts and marks the words that support each one."],
-  ["Apply the guidelines", "ICD-10-CM guideline rules turn concepts into final codes; medical decision-making rules set the E/M level."],
-  ["Decide", "An AutoML router auto-codes only when it can meet your precision target. Any disagreement goes to a coder."],
-  ["Learn", "Every approval or correction is a reward. Reinforcement learning (GRPO) improves the model, and a new version goes live only if it does better on held-out data."],
+  ["Read", "A transformer trained on your own labeled notes finds the clinical concepts and marks the words behind each one."],
+  ["Apply the guidelines", "ICD-10-CM guideline rules turn concepts into final codes. Medical decision-making rules set the E/M level."],
+  ["Decide", "It auto-codes only where it can meet your precision target. Anything it is unsure about goes to a coder."],
+  ["Learn", "Each approval or correction is a reward. A new model goes live only if it beats the current one on held-out data."],
 ];
 
-const WHY = [
+const TRUST = [
   ["Evidence for every code", "Each code links to the sentence that supports it, so coders and auditors see why it was chosen."],
   ["Fails safe", "Unsure, conflicting or flagged claims go to a person, never straight to the payer."],
-  ["Clean claims, not just codes", "Versioned pre-bill edits check each claim against the rules in force for the payer on the date of service, and any past decision can be replayed."],
+  ["Clean claims, not just codes", "Versioned pre-bill edits check each claim against the payer's rules on the date of service. Any past decision can be replayed."],
+  ["Private by design", "Run the LLM locally with Ollama. Sign in with Google or Microsoft; only approved people get in."],
+];
+
+const CONTROL = [
   ["Autonomy you earn", "Start in shadow mode: coders confirm every claim while the system's would-be decisions are measured. Turn automation on only where agreement is proven."],
   ["Learns from your coders", "Reviews feed reinforcement learning, behind a promotion gate that blocks regressions."],
   ["Your data, no code", "Upload labeled notes as CSV or JSON and train. AutoML picks the models and thresholds."],
-  ["Your workflow", "Drag and drop flows: specialty queues, rule checks, LLM second opinion, webhooks, on LangGraph."],
-  ["Private by design", "Run the LLM locally with Ollama. Sign in with Google or Microsoft, and only approved people get in."],
+  ["Your workflow", "Drag and drop flows: specialty queues, rule checks, an LLM second opinion, webhooks, all on LangGraph."],
 ];
 
 export default async function Welcome({ searchParams }: { searchParams: Promise<{ callbackUrl?: string; error?: string }> }) {
@@ -55,46 +59,79 @@ export default async function Welcome({ searchParams }: { searchParams: Promise<
     </div>
   );
 
+  const list = (items: string[][]) => (
+    <dl className="rules">
+      {items.map(([t, d]) => (
+        <div key={t}><dt>{t}</dt><dd>{d}</dd></div>
+      ))}
+    </dl>
+  );
+
   return (
     <div className="landing">
-      <header className="hero">
-        <div className="brand">CodingICT</div>
-        <h1>Autonomous medical coding you can see inside.</h1>
-        <p className="lede">
-          CodingICT reads the clinical note and produces the claim: ICD-10-CM diagnoses and the E/M visit level.
-          Every code shows its evidence, and a person decides whenever the system is unsure.
-        </p>
-        {sp.error && <p className="err">Sign-in failed ({sp.error}). Try again or contact the administrator.</p>}
-        {buttons}
-        <p className="muted small">Access is by approval. Your first sign-in sends a request to the administrator.</p>
+      <nav className="land-bar">
+        <span className="land-brand">
+          <span className="brand-mark" aria-hidden>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12.5l4.5 4.5L19 7" /></svg>
+          </span>
+          CodingICT
+        </span>
+        <a href="#how">How it works</a>
+      </nav>
+
+      <header className="land-hero">
+        <div className="land-copy">
+          <h1>Medical coding you can see inside.</h1>
+          <p className="lede">
+            CodingICT reads the clinical note and produces the claim: ICD-10-CM diagnoses and the E/M visit level.
+            Every code shows its evidence, and a person decides whenever the system is unsure.
+          </p>
+          {sp.error && <p className="err">Sign-in failed ({sp.error}). Try again or contact the administrator.</p>}
+          {buttons}
+          <p className="muted small">Access is by approval. Your first sign-in sends a request to the administrator.</p>
+        </div>
+        <EvidenceNote />
       </header>
 
-      <section className="video-wrap">
-        <IntroVideo />
+      <section className="land-film" aria-label="Walkthrough video">
+        <div className="wrap">
+          <div className="film-head">
+            <h2>From any document to a reviewed claim</h2>
+            <p>A 56-second walkthrough: upload, read, code, flow health, human review, claim.</p>
+          </div>
+          <IntroVideo />
+        </div>
       </section>
 
-      <section>
-        <h2>What it does</h2>
-        <ol className="steps">
+      <section id="how" className="wrap land-how">
+        <h2>How a note becomes a claim</h2>
+        <ol className="path">
           {STEPS.map(([t, d], i) => (
             <li key={t}>
               <span className="num">{i + 1}</span>
-              <div><b>{t}</b><p>{d}</p></div>
+              <b>{t}</b>
+              <p>{d}</p>
             </li>
           ))}
         </ol>
       </section>
 
-      <section>
-        <h2>What sets it apart</h2>
-        <div className="why">
-          {WHY.map(([t, d]) => (
-            <div className="card" key={t}><b>{t}</b><p>{d}</p></div>
-          ))}
+      <section className="wrap land-why">
+        <h2>Why teams trust it</h2>
+        <div className="two">
+          <div><h3>Trust</h3>{list(TRUST)}</div>
+          <div><h3>Control</h3>{list(CONTROL)}</div>
         </div>
       </section>
 
-      <footer className="muted small">
+      <section className="land-end">
+        <div className="wrap">
+          <h2>See a note turn into a claim.</h2>
+          {buttons}
+        </div>
+      </section>
+
+      <footer className="wrap muted small">
         Demo models are trained on synthetic notes; reported accuracy on real data depends on your data. Do not paste
         real patient information into a deployment that is not covered by your compliance program.
       </footer>
