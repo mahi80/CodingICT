@@ -9,6 +9,7 @@ from __future__ import annotations
 import contextvars
 import os
 import re
+import subprocess
 from pathlib import Path
 
 current: contextvars.ContextVar[str | None] = contextvars.ContextVar("tenant", default=None)
@@ -32,8 +33,11 @@ def root_for(base: Path, tenant: str) -> Path:
     root.mkdir(parents=True, exist_ok=True)
     link = root / "models"
     if not link.exists() and not link.is_symlink():
+        target = (base / "models").resolve()
         try:
-            link.symlink_to((base / "models").resolve(), target_is_directory=True)
-        except OSError:  # filesystems without symlinks: the workspace creates an empty models folder instead
-            pass
+            link.symlink_to(target, target_is_directory=True)
+        except OSError:  # Windows without symlink privilege: a junction needs no elevation
+            if os.name == "nt":
+                subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(target)],
+                               capture_output=True, check=False)
     return root
