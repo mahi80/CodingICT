@@ -34,4 +34,6 @@ data/reference/rxnorm/
 data/reference/snomed/
 data/reference/ncci/
 data/reference/cpt/
+data/reference/who_icd10/
+data/reference/india/
 backups/

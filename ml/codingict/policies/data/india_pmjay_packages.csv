@@ -1,0 +1,6 @@
+package_code,package_name,category,rate_inr,version,source,official
+PMJAY-DEMO-001,"General medicine inpatient package (illustrative)",medical,12000,demo-2026.1,"illustrative starter - replace with official NHA PM-JAY HBP table",false
+PMJAY-DEMO-002,"Dialysis session (illustrative)",medical,2500,demo-2026.1,"illustrative starter - replace with official NHA PM-JAY HBP table",false
+PMJAY-DEMO-003,"Cataract surgery (illustrative)",surgical,15000,demo-2026.1,"illustrative starter - replace with official NHA PM-JAY HBP table",false
+PMJAY-DEMO-004,"Normal delivery (illustrative)",maternity,18000,demo-2026.1,"illustrative starter - replace with official NHA PM-JAY HBP table",false
+PMJAY-DEMO-005,"Consultation - follow-up (illustrative)",opd,500,demo-2026.1,"illustrative starter - replace with official NHA PM-JAY HBP table",false

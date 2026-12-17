@@ -1,0 +1,30 @@
+code,title,chapter,billable
+A09.9,"Gastroenteritis and colitis of unspecified origin",I,true
+E03.9,"Hypothyroidism, unspecified",IV,true
+E10.9,"Type 1 diabetes mellitus without complications",IV,true
+E11.2,"Type 2 diabetes mellitus with renal complications",IV,true
+E11.9,"Type 2 diabetes mellitus without complications",IV,true
+E66.9,"Obesity, unspecified",IV,true
+E78.5,"Hyperlipidaemia, unspecified",IV,true
+F32.9,"Depressive episode, unspecified",V,true
+F41.1,"Generalized anxiety disorder",V,true
+I10,"Essential (primary) hypertension",IX,true
+I11.9,"Hypertensive heart disease without (congestive) heart failure",IX,true
+I12.9,"Hypertensive renal disease without renal failure",IX,true
+I20.9,"Angina pectoris, unspecified",IX,true
+I25.9,"Chronic ischaemic heart disease, unspecified",IX,true
+I50.9,"Heart failure, unspecified",IX,true
+J00,"Acute nasopharyngitis [common cold]",X,true
+J06.9,"Acute upper respiratory infection, unspecified",X,true
+J18.9,"Pneumonia, unspecified",X,true
+J44.9,"Chronic obstructive pulmonary disease, unspecified",X,true
+J45.9,"Asthma, unspecified",X,true
+K21.9,"Gastro-oesophageal reflux disease without oesophagitis",XI,true
+K29.7,"Gastritis, unspecified",XI,true
+M17.9,"Gonarthrosis, unspecified",XIII,true
+M54.5,"Low back pain",XIII,true
+N18.5,"Chronic kidney disease, stage 5",XIV,true
+N39.0,"Urinary tract infection, site not specified",XIV,true
+R05,"Cough",XVIII,true
+R50.9,"Fever, unspecified",XVIII,true
+Z00.0,"General medical examination",XXI,true

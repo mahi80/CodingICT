@@ -1,0 +1,6 @@
+package_code,package_name,category,rate_inr,version,source,official
+CGHS-DEMO-001,"OPD consultation (illustrative)",opd,350,demo-2026.1,"illustrative starter - replace with official CGHS rate list",false
+CGHS-DEMO-002,"Dialysis session (illustrative)",medical,1800,demo-2026.1,"illustrative starter - replace with official CGHS rate list",false
+CGHS-DEMO-003,"Cataract surgery (illustrative)",surgical,14000,demo-2026.1,"illustrative starter - replace with official CGHS rate list",false
+CGHS-DEMO-004,"Normal delivery (illustrative)",maternity,16000,demo-2026.1,"illustrative starter - replace with official CGHS rate list",false
+CGHS-DEMO-005,"General medicine package (illustrative)",medical,10000,demo-2026.1,"illustrative starter - replace with official CGHS rate list",false
