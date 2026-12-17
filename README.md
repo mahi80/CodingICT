@@ -10,12 +10,12 @@ regressions.
 
 ### ▶ Watch the 2-minute intro
 
-<!-- To get a full video player with sound here: edit this file on github.com, drag web/public/intro.mp4
+<!-- To get a full video player with sound here: edit this file on github.com, drag web/public/walkthrough.mp4
      onto the line below this comment, and commit. GitHub uploads it and shows a player. -->
 
-[![CodingICT intro: click to open the narrated video](docs/img/intro-preview.gif)](web/public/intro.mp4)
+[![CodingICT showcase walkthrough: click to open the narrated video](docs/img/intro-preview.gif)](web/public/walkthrough.mp4)
 
-*Preview above (silent). The narrated version with captions is [`web/public/intro.mp4`](web/public/intro.mp4) and plays on the app's landing page.*
+*Preview above (silent, sampled). The narrated version with captions is [`web/public/walkthrough.mp4`](web/public/walkthrough.mp4) and plays on the app's landing page.*
 
 * **Neuro-symbolic pipeline**: a label-wise-attention transformer (PyTorch, optional JEPA pretraining) and a TF-IDF model extract clinical concepts; ICD-10-CM guideline rules and MDM rules turn them into billable codes and the E/M level.
 * **AutoML everywhere**: the extractor blend, decision threshold, router model family (logistic regression, random forest, extra trees, HistGradientBoosting, LightGBM, MLP) and router threshold are all chosen on held-out data.
@@ -156,6 +156,6 @@ docs/             ARCHITECTURE.md, BLUEPRINT.md, COMPETITIVE.md, SCALING.md
 render.yaml       Render Blueprint
 ```
 
-The landing-page video is generated: `node video/frames.js video/build/frames` renders slides and app screenshots, `python video/tts.py --out video/build/vo` narrates `video/script.json` with OpenRouter text-to-speech (`openai/gpt-audio`), and `python video/build.py --frames video/build/frames --vo video/build/vo --out web/public` assembles `intro.mp4` with captions.
+The landing-page video is generated: `scripts/walkthrough/record3.py` records `web/public/walkthrough.mp4` from a production build of the real app with voice-over and captions. The older slideshow pipeline remains in `video/` (`node video/frames.js video/build/frames`, `python video/tts.py --out video/build/vo`, `python video/build.py --frames video/build/frames --vo video/build/vo --out web/public`).
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how it works, [docs/BLUEPRINT.md](docs/BLUEPRINT.md) for what is built against the platform blueprint, [docs/COMPETITIVE.md](docs/COMPETITIVE.md) for positioning against Optum's public products and the claims this project does not make, and [docs/SCALING.md](docs/SCALING.md) for the path to production.
