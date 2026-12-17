@@ -540,3 +540,38 @@ html[data-side="rail"] .side-toggle { margin-top: auto; }
 @keyframes tick { to { transform: translateX(-50%); } }
 
 @media (max-width: 900px) { .land-top .evnote { transform: none; } }
+
+/* landing: compact vertical rhythm, whole page in about two screens */
+.land-bar { padding-top: 12px; padding-bottom: 8px; }
+.land-top .land-hero { padding-top: 16px; padding-bottom: 36px; gap: clamp(24px, 4vw, 56px); }
+.land-top .land-hero h1 { font-size: clamp(38px, 4.8vw, 62px); margin-bottom: 14px; }
+.land-top .lede { font-size: 17px; line-height: 1.5; margin-bottom: 18px; }
+.land-top a.cta, .land-top button.primary.cta { padding: 12px 22px; font-size: 15px; }
+.evnote { gap: 8px; }
+.evnote-paper { padding: 14px 20px 16px; }
+.evnote-head { margin: -14px -20px 10px; padding: 10px 20px; }
+.evnote-paper p { font-size: 16px; line-height: 28px; }
+.evcode { padding: 8px 10px; }
+.evstate { padding: 9px 12px; }
+.ticker-set span { padding: 8px 20px; font-size: 14px; }
+.land-film { padding: 36px 0 36px; }
+.film-head h2 { font-size: 26px; }
+.film-head p { font-size: 14.5px; }
+.intro-video { max-width: 600px; }
+.intro-video .voice { margin-top: 10px; padding: 6px 12px; font-size: 13px; }
+.land-how { padding: 36px 0 28px; min-height: 0; }
+.landing h2 { margin-bottom: 14px; font-size: 26px; }
+.seg { margin-bottom: 0; }
+.pipe-scene { height: 430px; }
+.pipe-stage { transform: rotateX(60deg) rotateZ(-36deg) scale(.8); margin-top: 230px; }
+.seg { position: relative; z-index: 3; }
+.pipe-list li button { padding: 11px 14px; font-size: 16px; }
+.pipe-list p { padding-bottom: 12px; font-size: 14.5px; }
+.ring-panel { padding: 16px 20px 20px; margin-top: 12px; }
+.ring-scene { height: 270px; }
+.ring-stage { width: 190px; height: 215px; }
+.rcard svg { width: 64px; height: 64px; }
+.ring-info { min-height: 0; }
+.ring-info p { margin-bottom: 10px; font-size: 15px; }
+.landing footer { padding-top: 14px; padding-bottom: 20px; }
+@media (max-width: 900px) { .pipe-scene { height: 340px; } .pipe-stage { transform: rotateX(60deg) rotateZ(-36deg) scale(.66); margin-top: 90px; } }

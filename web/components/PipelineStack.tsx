@@ -46,7 +46,7 @@ export default function PipelineStack() {
             <div
               key={l.k}
               className={`slab${on === i ? " on" : ""}`}
-              style={{ ["--z" as string]: `${(LAYERS.length - 1 - i) * 100}px`, ["--i" as string]: i }}
+              style={{ ["--z" as string]: `${(LAYERS.length - 1 - i) * 86}px`, ["--i" as string]: i }}
               onMouseEnter={() => setOn(i)}
               onClick={() => setOn(i)}
             >
