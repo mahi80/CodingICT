@@ -16,10 +16,11 @@ def _choose(engine) -> tuple:
     from .llm_ocr import LlmVisionEngine
     if engine is None or engine == "auto":
         import os
-        if os.environ.get("CODINGICT_OCR_DEFAULT", "").lower() in ("ocria", "ocria_check"):
+        want = os.environ.get("CODINGICT_OCR_DEFAULT", "ocria_check").lower()
+        if want in ("ocria", "ocria_check"):
             from .ocria import OcriaEngine, status
-            if status()["available"]:
-                return OcriaEngine(), (TesseractEngine() if os.environ["CODINGICT_OCR_DEFAULT"].lower() == "ocria_check" else None)
+            if status()["available"]:                   # weights pulled: OCRia-nano reads, Tesseract cross-checks
+                return OcriaEngine(), (TesseractEngine() if want == "ocria_check" else None)
         return default_engine(), None
     if engine == "tesseract":
         return TesseractEngine(), None
