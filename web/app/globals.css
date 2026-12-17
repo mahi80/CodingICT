@@ -90,7 +90,11 @@ p { margin: 0 0 8px; }
 .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 17px; letter-spacing: -0.02em; padding: 0 8px; }
 .brand-mark { width: 26px; height: 26px; border-radius: 7px; background: var(--accent); color: var(--accent-ink); display: grid; place-items: center; }
 .brand-sub { color: var(--ink-2); font-size: 12.5px; margin: 6px 8px 22px; }
-.nav { display: flex; flex-direction: column; gap: 2px; }
+.nav { display: flex; flex-direction: column; gap: 2px; flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; margin: 0 -6px; padding: 0 6px 8px; scrollbar-width: thin; }
+.nav-items { display: flex; flex-direction: column; gap: 2px; }
+.nav-items[hidden] { display: none; }
+.nav-sec + .nav-sec { margin-top: 6px; }
+.nav-market { font-size: 11.5px; font-weight: 600; color: var(--accent); margin: 0 0 6px 12px; }
 .nav a { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: var(--radius); color: var(--ink); font-weight: 500; }
 .nav a svg { flex: none; opacity: 0.7; }
 .nav a:hover { background: var(--surface-2); text-decoration: none; }
@@ -625,8 +629,12 @@ html[data-side="rail"] .side-toggle { margin-top: auto; }
 .flow-step.on { background: rgba(31, 111, 106, .10); font-weight: 600; }
 .flow-step.off { opacity: .45; }
 .flow-step.stop { background: rgba(232, 176, 75, .22); border-color: #c98a12 !important; }
-.nav-group { font-size: 11.5px; color: #6b7c78; margin: 12px 0 2px 12px; font-weight: 600; }
-.nav-group:first-child { margin-top: 0; }
+.nav-group { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 6px; font-family: inherit; font-size: 11.5px; font-weight: 600; line-height: 1.4; color: #6b7c78; background: transparent; border: 0; padding: 6px 10px 4px 12px; border-radius: var(--radius); cursor: pointer; text-align: left; }
+.nav-group:hover { background: var(--surface-2); color: var(--ink); }
+.nav-group svg { flex: none; transition: transform .15s ease; }
+html[data-side="rail"] .nav-group, html[data-side="rail"] .nav-market { display: none; }
+html[data-side="rail"] .nav-items[hidden] { display: flex !important; }
+@media (prefers-reduced-motion: reduce) { .nav-group svg { transition: none; } }
 
 /* the five steps of using CodingICT */
 .journey { position: relative; background: #fff; border: 1px solid #d9e2df; border-radius: 12px; padding: 10px 40px 8px 14px; margin-bottom: 16px; }

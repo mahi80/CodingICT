@@ -27,6 +27,13 @@ const LINKS: L[] = [
 export default function Nav({ admin = false }: { admin?: boolean }) {
   const path = usePathname();
   const [pending, setPending] = useState(0);
+  const [closed, setClosed] = useState<string[]>([]);
+  useEffect(() => { try { setClosed(JSON.parse(localStorage.getItem("codingict:nav-closed") || "[]")); } catch { /* storage off */ } }, []);
+  const toggle = (name: string) => setClosed((c) => {
+    const next = c.includes(name) ? c.filter((x) => x !== name) : [...c, name];
+    try { localStorage.setItem("codingict:nav-closed", JSON.stringify(next)); } catch { /* storage off */ }
+    return next;
+  });
   const [market, setMarket] = useState<{ market: string; screens: string[] | null } | null>(null);
   useEffect(() => {
     const load = () => fetch("/api/market", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).then(setMarket).catch(() => null);
@@ -57,20 +64,40 @@ export default function Nav({ admin = false }: { admin?: boolean }) {
   const links = admin
     ? [...visible, { href: "/admin", label: "Access approvals", group: "Admin", icon: I(<><circle cx="9" cy="8" r="3.5" /><path d="M2.5 20c.6-3.5 3.2-5.5 6.5-5.5s5.9 2 6.5 5.5M17 11l2 2 3-4" /></>) }]
     : visible;
+  // sections: a group label and the links under it, each section can be collapsed (remembered in this browser)
+  const sections: { name: string; items: typeof links }[] = [];
+  for (const l of links) {
+    if (l.group || !sections.length) sections.push({ name: l.group ?? "", items: [] });
+    sections[sections.length - 1].items.push(l);
+  }
+  const isActive = (href: string) => (href === "/" ? path === "/" : path.startsWith(href));
   return (
     <nav className="nav" aria-label="Main">
-      {market && market.market !== "ALL" && <div className="nav-group" title="Chosen by an admin under Access approvals">Market: {market.market === "IN" ? "India" : "United States"}</div>}
-      {links.map((l) => {
-        const active = l.href === "/" ? path === "/" : path.startsWith(l.href);
+      {market && market.market !== "ALL" && <div className="nav-market" title="Chosen by an admin under Access approvals">Market: {market.market === "IN" ? "India" : "United States"}</div>}
+      {sections.map((sec) => {
+        const open = !closed.includes(sec.name) || sec.items.some((l) => isActive(l.href));
+        const id = `nav-sec-${sec.name.replace(/\W+/g, "-").toLowerCase() || "top"}`;
         return (
-          <span key={l.href} style={{ display: "contents" }}>
-          {l.group && <div className="nav-group">{l.group}</div>}
-          <Link href={l.href} className={active ? "active" : ""} aria-current={active ? "page" : undefined}>
-            {l.icon}
-            <span className="lbl">{l.label}</span>
-            {l.href === "/admin" && pending > 0 && <span className="count" title={`${pending} waiting for approval`}>{pending}</span>}
-          </Link>
-          </span>
+          <div key={sec.name || "top"} className="nav-sec">
+            {sec.name && (
+              <button type="button" className="nav-group" aria-expanded={open} aria-controls={id} onClick={() => toggle(sec.name)}>
+                <span>{sec.name}</span>
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden style={{ transform: open ? "rotate(90deg)" : "none" }}><path d="M9 6l6 6-6 6" /></svg>
+              </button>
+            )}
+            <div id={id} hidden={!open} className="nav-items">
+              {sec.items.map((l) => {
+                const active = isActive(l.href);
+                return (
+                  <Link key={l.href} href={l.href} className={active ? "active" : ""} aria-current={active ? "page" : undefined}>
+                    {l.icon}
+                    <span className="lbl">{l.label}</span>
+                    {l.href === "/admin" && pending > 0 && <span className="count" title={`${pending} waiting for approval`}>{pending}</span>}
+                  </Link>
+                );
+              })}
+            </div>
+          </div>
         );
       })}
     </nav>
