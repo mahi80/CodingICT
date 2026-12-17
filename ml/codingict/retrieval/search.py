@@ -5,7 +5,6 @@ instruction, so chunks that contain prompt-injection text are returned flagged a
 """
 from __future__ import annotations
 
-import datetime as dt
 import re
 
 from ..codeset import edition_for
@@ -81,7 +80,7 @@ def _freshness(ch: dict, service_date=None) -> float:
     return max(0.0, min(1.0, score))
 
 
-class Retriever:
+class CubeRetriever:
     def __init__(self, index: RetrievalIndex):
         self.index = index
 
