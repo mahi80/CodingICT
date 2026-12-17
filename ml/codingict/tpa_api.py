@@ -37,6 +37,12 @@ def _who(x: str | None) -> str:
     return (x or "local-user").lower()
 
 
+def _hospital(hospital: str) -> str:
+    """Pre-auth, enhancement and the final bill come FROM the hospital, so they are recorded as the hospital's acts.
+    The TPA user who keys them in is never the hospital, which keeps approval and settlement with a different party."""
+    return f"hospital:{hospital.strip().lower()}"
+
+
 class Preauth(BaseModel):
     patient: str = Field(min_length=1, max_length=120)
     hospital: str = Field(min_length=1, max_length=160)
@@ -81,7 +87,7 @@ def one(cid: str) -> dict:
 def preauth(body: Preauth, x_user_email: str | None = Header(default=None)) -> dict:
     from .e2e import load_policy
     policy = _call(load_policy, body.policy_id)
-    return _call(claims().request, _who(x_user_email), body.patient, body.hospital, policy, body.policy_id, body.diagnosis,
+    return _call(claims().request, _hospital(body.hospital), body.patient, body.hospital, policy, body.policy_id, body.diagnosis,
                  body.estimate, body.planned_days, body.encounter_id)
 
 
@@ -92,7 +98,8 @@ def approve(cid: str, body: Amount, x_user_email: str | None = Header(default=No
 
 @router.post("/claims/{cid}/enhance")
 def enhance(cid: str, body: Enhance, x_user_email: str | None = Header(default=None)) -> dict:
-    return _call(claims().enhance, cid, _who(x_user_email), body.estimate, body.reason)
+    c = _call(claims().get, cid)
+    return _call(claims().enhance, cid, _hospital(c["hospital"]), body.estimate, body.reason)
 
 
 @router.post("/claims/{cid}/query")
@@ -107,7 +114,8 @@ def deny(cid: str, body: Text, x_user_email: str | None = Header(default=None)) 
 
 @router.post("/claims/{cid}/discharge")
 def discharge(cid: str, body: Discharge, x_user_email: str | None = Header(default=None)) -> dict:
-    return _call(claims().discharge, cid, _who(x_user_email), body.bill_text, body.room_days)
+    c = _call(claims().get, cid)
+    return _call(claims().discharge, cid, _hospital(c["hospital"]), body.bill_text, body.room_days)
 
 
 @router.post("/claims/{cid}/settle")

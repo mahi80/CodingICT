@@ -80,7 +80,7 @@ def test_api_round_trip(tmp_path, monkeypatch):
                                      "estimate": 20000}, headers={"x-user-email": DOCTOR})
     assert r.status_code == 200
     cid = r.json()["id"]
-    assert cl.post(f"/tpa/claims/{cid}/approve", json={"amount": 20000}, headers={"x-user-email": DOCTOR}).status_code == 409
+    assert cl.post(f"/tpa/claims/{cid}/approve", json={"amount": 20000}, headers={"x-user-email": "hospital:h"}).status_code == 409
     assert cl.post(f"/tpa/claims/{cid}/approve", json={"amount": 20000}, headers={"x-user-email": DESK}).json()["state"] == "approved"
     assert cl.get("/tpa/claims").json()[0]["id"] == cid
     assert cl.post("/tpa/claims", json={"patient": "P", "hospital": "H", "policy_id": "nope", "diagnosis": "dx",
