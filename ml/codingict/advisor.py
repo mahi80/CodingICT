@@ -6,7 +6,7 @@ release. They never change codes by themselves.
 """
 from __future__ import annotations
 
-from . import refdata
+from . import kgraph, refdata
 
 STAGES = [("input", "Note in"), ("read", "Read the note"), ("rules", "Apply the guidelines"),
           ("decide", "Decide"), ("output", "Claim out")]
@@ -81,6 +81,16 @@ def recommend(view: dict, codes: list[str], em: str | None) -> list[dict]:
         if "." in code and code.endswith("9") and ok is not False:
             add("info", f"{code} is unspecified", "If the note says more (type, site, stage), a specific code pays better "
                 "and avoids denials.", code)
+    # 3b. Graph: less specific than the code tree allows, and Excludes1 clashes
+    if refdata.icd10cm()[1]:
+        g = kgraph.icd_graph()
+        for code in sel:
+            kids = kgraph.specific_children(g, code)
+            if kids and not g.nodes[code].get("billable"):
+                add("check", f"{code} has more specific codes", "Options: " + ", ".join(k["code"] for k in kids[:4])
+                    + ". Use one if the note gives the detail.", code)
+        for cf in kgraph.conflicts(g, sel):
+            add("act", f"{cf['a']} and {cf['b']} cannot be reported together", "ICD-10-CM Excludes1 note: " + cf["note"], cf["a"])
     # 4. Negated, historical or family-history mentions
     for a in r.get("assertions") or []:
         if a["code"] in sel and a.get("status") not in (None, "affirmed"):

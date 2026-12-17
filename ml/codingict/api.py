@@ -258,6 +258,28 @@ def get_encounter(eid: str) -> dict:
     return v
 
 
+@app.get("/graph/code/{code}")
+def graph_code(code: str) -> dict:
+    """Where a code sits in the ICD-10-CM tree: ancestors, children and any Excludes/Code-first notes."""
+    from . import kgraph
+    return kgraph.neighbourhood(kgraph.icd_graph(), code.upper())
+
+
+@app.get("/graph/reconcile")
+def graph_reconcile() -> dict:
+    from . import kgraph
+    return kgraph.reconcile(kgraph.icd_graph(), refdata.icd10cm()[1])
+
+
+@app.get("/encounters/{eid}/graph")
+def encounter_graph(eid: str) -> dict:
+    from . import kgraph
+    v = _guard(ws().view, eid)
+    if v is None:
+        raise HTTPException(404, "unknown encounter")
+    return kgraph.evidence_graph(v)
+
+
 class AdviseRequest(BaseModel):
     codes: list[str] | None = None
     em: str | None = None
