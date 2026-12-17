@@ -1,0 +1,14 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: codingict-config
+  namespace: codingict
+data:
+  CODINGICT_ARTIFACTS: /app/artifacts
+  CODINGICT_DB_SCHEMA: codingict
+  CODINGICT_LLM_PROVIDER: "none"          # openrouter | ollama | none
+  OPENROUTER_MODEL: meta-llama/llama-3.3-70b-instruct
+  CODINGICT_AUTOLEARN_EVERY: "50"
+  APPROVED_DOMAINS: ""
+  MULTI_TENANT: ""
+  AUTH_TRUST_HOST: "true"

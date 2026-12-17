@@ -1,0 +1,16 @@
+# Only the web pods may talk to the API. (Needs a CNI that enforces NetworkPolicy: Azure CNI + Cilium/Calico, EKS VPC CNI with policy enabled.)
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: api-from-web-only
+  namespace: codingict
+spec:
+  podSelector:
+    matchLabels: { app: codingict-api }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: { app: codingict-web }
+      ports:
+        - { port: 8000 }

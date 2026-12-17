@@ -1,0 +1,13 @@
+# Copy to terraform.tfvars (gitignored). Never commit real secrets.
+subscription_id = "00000000-0000-0000-0000-000000000000"
+name            = "codingict"
+location        = "centralindia"
+
+admin_emails = "you@example.com"
+
+# llm_provider = "openrouter"
+# openrouter_api_key = "..."          # or: export TF_VAR_openrouter_api_key=...
+# auth_google_id = "..."
+# auth_google_secret = "..."
+# auth_microsoft_id = "..."
+# auth_microsoft_secret = "..."

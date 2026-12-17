@@ -1,0 +1,12 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources: [../../base]
+# Needs the EBS CSI driver (gp3) and the AWS Load Balancer Controller on the cluster.
+patches:
+  - target: { kind: PersistentVolumeClaim, name: codingict-artifacts }
+    patch: |-
+      - { op: add, path: /spec/storageClassName, value: gp3 }
+  - target: { kind: Ingress, name: codingict }
+    patch: |-
+      - { op: add, path: /spec/ingressClassName, value: alb }
+      - { op: add, path: /metadata/annotations, value: { alb.ingress.kubernetes.io/scheme: internet-facing, alb.ingress.kubernetes.io/target-type: ip, alb.ingress.kubernetes.io/listen-ports: '[{"HTTPS":443}]' } }
