@@ -9,7 +9,7 @@ from __future__ import annotations
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 
-from . import intake
+from . import intake, sas_connector
 
 router = APIRouter(prefix="/intake", tags=["intake"])
 
@@ -30,7 +30,7 @@ async def _body(request: Request) -> bytes:
 @router.get("/limits")
 def limits() -> dict:
     return {"max_mb": intake.MAX_BYTES // (1024 * 1024), "max_pages": intake.MAX_PAGES, "max_csv_rows": intake.MAX_CSV_ROWS,
-            "ocr": intake.ocr_available(), "types": ["pdf", "docx", "png", "jpeg", "tiff", "txt", "csv"]}
+            "ocr": intake.ocr_available(), "types": ["pdf", "docx", "png", "jpeg", "tiff", "txt", "csv", "sas7bdat", "xpt", "sas"]}
 
 
 @router.post("/document")
@@ -47,5 +47,25 @@ async def csv_batch(request: Request, note_column: str | None = None) -> dict:
     data = await _body(request)
     try:
         return await run_in_threadpool(intake.parse_csv, data, note_column)
+    except intake.IntakeError as e:
+        raise HTTPException(422, str(e)) from e
+
+
+@router.post("/sas")
+async def sas_dataset(request: Request, filename: str = "", note_column: str | None = None) -> dict:
+    """A SAS dataset (.sas7bdat or .xpt) read as a batch of encounters, like a CSV."""
+    data = await _body(request)
+    try:
+        return await run_in_threadpool(sas_connector.parse_dataset, data, filename, note_column)
+    except intake.IntakeError as e:
+        raise HTTPException(422, str(e)) from e
+
+
+@router.post("/sas-program")
+async def sas_program(request: Request) -> dict:
+    """A SAS program or log: formats, code lists and what could not be converted."""
+    data = await _body(request)
+    try:
+        return await run_in_threadpool(sas_connector.parse_program, intake._decode(data)[0])
     except intake.IntakeError as e:
         raise HTTPException(422, str(e)) from e

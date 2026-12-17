@@ -20,6 +20,7 @@ dependencies = [
   "python-docx>=1.1",
   "pillow>=10",
   "networkx>=3.2",
+  "pyreadstat>=1.2",
 ]
 
 [project.optional-dependencies]
