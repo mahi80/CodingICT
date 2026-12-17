@@ -43,7 +43,7 @@ export default function Nav({ admin = false }: { admin?: boolean }) {
         return (
           <Link key={l.href} href={l.href} className={active ? "active" : ""} aria-current={active ? "page" : undefined}>
             {l.icon}
-            {l.label}
+            <span className="lbl">{l.label}</span>
             {l.href === "/admin" && pending > 0 && <span className="count" title={`${pending} waiting for approval`}>{pending}</span>}
           </Link>
         );

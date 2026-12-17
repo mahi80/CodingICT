@@ -361,3 +361,34 @@ button.wide { width: 100%; padding: 10px 14px; }
 .asst-chips button { font-size: 12px; padding: 4px 10px; border-radius: 999px; }
 .asst form { display: flex; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--border); align-items: flex-end; }
 .asst form textarea { flex: 1; resize: none; }
+
+/* ---- compact flow nodes and palette ---- */
+.fnode.compact { width: 176px; }
+.fnode.compact .h { padding: 0 10px 0 14px; height: 34px; font-size: 13px; color: var(--ink); }
+.fnode.compact .h .k { min-width: 0; }
+.fnode.compact .h .k b { font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; letter-spacing: -0.01em; }
+.fnode.compact .h .k svg { color: var(--c); flex: none; }
+.fnode.compact .cat { padding: 0 12px 2px 14px; font-size: 11.5px; color: var(--c); font-weight: 650; }
+.fnode.compact .cfg { padding: 0 12px 10px 14px; -webkit-line-clamp: 6; }
+.fnode.compact .ports { padding: 2px 0 4px; }
+.fnode.compact .port { padding: 1px 14px 1px 10px; font-size: 11px; }
+.fnode.compact.open { z-index: 5; width: 216px; }
+.pal-item { padding: 6px 9px; margin-bottom: 4px; }
+.pal-item .n { font-size: 13px; display: flex; justify-content: space-between; align-items: center; }
+.pal-item .n span { color: var(--ink-2); font-weight: 400; }
+.pal-item .d { margin-top: 4px; }
+.palette .group { margin: 12px 0 5px; }
+
+/* ---- collapsible left menu ---- */
+html[data-side="rail"] .shell { grid-template-columns: 60px 1fr; }
+html[data-side="rail"] .side { padding: 16px 8px 12px; align-items: center; }
+html[data-side="rail"] .side .brand { padding: 0; font-size: 0; gap: 0; }
+html[data-side="rail"] .side .brand-sub, html[data-side="rail"] .side .who, html[data-side="rail"] .nav a .lbl { display: none; }
+html[data-side="rail"] .nav a { justify-content: center; padding: 10px; position: relative; }
+html[data-side="rail"] .nav .count { position: absolute; top: 2px; right: 2px; margin: 0; padding: 0 5px; font-size: 10.5px; }
+.side-toggle { margin-top: 10px; align-self: flex-end; border: 0; background: transparent; padding: 6px 8px; color: var(--ink-2); border-radius: var(--radius); }
+.side-toggle:hover { background: var(--surface-2); color: var(--ink); }
+html[data-side="rail"] .side-toggle { align-self: center; }
+.main:has(.studio:not(.full)) { padding: 12px 14px 14px; }
+.main:has(.studio:not(.full)) .studio { height: calc(100vh - 28px); }
+html[data-side="rail"] .side-toggle { margin-top: auto; }

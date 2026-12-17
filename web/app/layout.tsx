@@ -3,6 +3,7 @@ import "@xyflow/react/dist/style.css";
 import "./globals.css";
 import Nav from "@/components/Nav";
 import Assistant from "@/components/Assistant";
+import SideToggle from "@/components/SideToggle";
 import { auth, AUTH_DISABLED, signOut } from "@/auth";
 
 export const metadata: Metadata = {
@@ -14,7 +15,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   const session = AUTH_DISABLED ? null : await auth();
   const inside = AUTH_DISABLED || session?.access === "approved";
   return (
-    <html lang="en">
+    <html lang="en" suppressHydrationWarning>
       <body>
         {inside ? (
           <div className="shell">
@@ -27,6 +28,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
               </div>
               <div className="brand-sub">Autonomous medical coding</div>
               <Nav admin={!!session?.admin} />
+              <SideToggle />
               {session?.user && (
                 <div className="who">
                   {session.user.email}

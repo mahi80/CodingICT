@@ -1,40 +1,22 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 
-// Starts playing on its own (browsers only allow that muted, so captions are on),
-// with one click to restart it from the beginning with the narration.
+// End-to-end walkthrough: upload, read, code, flow health, human review, claim, assistant.
+// It has no narration, so it autoplays muted with captions on and standard controls.
 export default function IntroVideo() {
   const ref = useRef<HTMLVideoElement>(null);
-  const [muted, setMuted] = useState(true);
 
   useEffect(() => {
-    const v = ref.current;
-    if (!v) return;
-    const sync = () => setMuted(v.muted || v.volume === 0);
-    v.addEventListener("volumechange", sync);
-    v.play().catch(() => {}); // autoplay can still be blocked (e.g. data saver); controls remain
-    return () => v.removeEventListener("volumechange", sync);
+    ref.current?.play().catch(() => {}); // autoplay can be blocked (e.g. data saver); controls remain
   }, []);
-
-  function withSound() {
-    const v = ref.current;
-    if (!v) return;
-    v.muted = false;
-    v.volume = 1;
-    v.currentTime = 0;
-    v.play().catch(() => {});
-  }
 
   return (
     <div className="intro-video">
-      <video ref={ref} controls autoPlay muted playsInline preload="auto" poster="/intro-poster.jpg">
-        <source src="/intro.mp4" type="video/mp4" />
-        <track kind="captions" src="/intro.vtt" srcLang="en" label="English" default />
+      <video ref={ref} controls autoPlay muted loop playsInline preload="auto" poster="/walkthrough-poster.jpg">
+        <source src="/walkthrough.mp4" type="video/mp4" />
+        <track kind="captions" src="/walkthrough.vtt" srcLang="en" label="English" default />
       </video>
-      {muted && (
-        <button className="primary sound" onClick={withSound}>▶ Play with sound</button>
-      )}
     </div>
   );
 }

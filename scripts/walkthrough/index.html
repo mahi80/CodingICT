@@ -1,0 +1,103 @@
+<!doctype html><meta charset=utf-8>
+<style>
+@font-face{font-family:SG;src:url(sg.woff2);font-weight:400 800}
+@font-face{font-family:JB;src:url(jb.woff2);font-weight:100 800}
+*{box-sizing:border-box;margin:0}
+:root{--bg:#f3f5f2;--ink:#14201e;--ink2:#52625f;--sp:#0e5a54;--sp2:#dcece9;--mk:#f6d34a;--g:#2f8f4e;--a:#e0a21a;--r:#cf4335;--bd:#d9dfdb}
+body{width:1280px;height:720px;overflow:hidden;background:var(--bg);font:500 22px SG,sans-serif;color:var(--ink);position:relative}
+.a{position:absolute}
+.card{background:#fff;border:1px solid var(--bd);border-radius:14px}
+.mono{font-family:JB,monospace}
+.title{left:64px;top:44px;font-size:44px;font-weight:700;letter-spacing:-.02em}
+.sub{left:66px;top:104px;font-size:22px;color:var(--ink2);width:760px}
+.step{left:64px;top:24px;font-size:15px;color:var(--sp);font-weight:700}
+.lamp{display:inline-flex;gap:5px;padding:6px 8px;border-radius:99px;background:#1b2a28}
+.lamp i{width:14px;height:14px;border-radius:50%;background:#ffffff2a}
+.lamp i.r.on{background:#ff5b4d;box-shadow:0 0 10px #ff5b4d}.lamp i.y.on{background:#ffc233;box-shadow:0 0 10px #ffc233}.lamp i.g.on{background:#3ddc6f;box-shadow:0 0 10px #3ddc6f}
+mark{background:var(--mk);padding:0 3px;border-radius:3px}
+.tag{right:28px;bottom:20px;font-size:14px;color:var(--ink2)}
+.node{width:150px;height:64px;border-radius:12px;border:2px solid var(--bd);background:#fff;display:flex;align-items:center;justify-content:center;font-size:17px;font-weight:650;text-align:center;line-height:1.15}
+</style>
+<body>
+<div id=stage></div>
+<script>
+const S=document.getElementById('stage');
+const $=(h,css,cls='a')=>{const d=document.createElement('div');d.className=cls;d.style.cssText=css;d.innerHTML=h;S.appendChild(d);return d};
+const cl=(x,a=0,b=1)=>Math.max(a,Math.min(b,x)), pr=(t,s,d)=>cl((t-s)/d), ez=x=>1-Math.pow(1-x,3);
+const show=(e,p,dx=0,dy=0)=>{e.style.opacity=p;e.style.transform=`translate(${(1-ez(p))*dx}px,${(1-ez(p))*dy}px)`};
+const SC=[[0,7],[7,14],[14,22],[22,32],[32,40],[40,47],[47,56]];
+const scn=SC.map(()=>$('', 'inset:0','a'));
+const mk=(i,h,css,cls='a')=>{const d=document.createElement('div');d.className=cls;d.style.cssText=css;d.innerHTML=h;scn[i].appendChild(d);return d};
+const head=(i,n,t,s)=>{mk(i,`${n} of 7`,'', 'a step');mk(i,t,'', 'a title');mk(i,s,'', 'a sub')};
+const lampH=c=>`<span class=lamp><i class="r ${c=='r'?'on':''}"></i><i class="y ${c=='y'?'on':''}"></i><i class="g ${c=='g'?'on':''}"></i></span>`;
+// 1 upload
+head(0,1,'Bring in any document','PDF, scan, Word, text, or a CSV of notes. A traffic light says how far to trust the reading.');
+const dz=mk(0,'<b>Upload a document</b><div style="font-size:16px;color:#52625f;margin-top:4px">PDF, scan, Word, text or CSV. Up to 12 MB and 30 pages.</div>','left:64px;top:190px;width:1152px;height:96px;padding:22px 28px;border:2px dashed #0e5a54;border-radius:14px;background:#0e5a540a');
+const files=[['visit-note.pdf','Typed PDF, 2 pages','g','Good to code'],['clinic-scan.png','Scanned, read at 92%','y','Check the source'],['batch.csv','180 of 200 rows usable','y','Rows with no note are skipped']].map((f,k)=>{
+ const e=mk(0,`<div style="display:flex;justify-content:space-between;align-items:center"><b>${f[0]}</b>${lampH(f[2])}</div><div style="font-size:17px;color:#52625f;margin-top:6px">${f[1]}</div><div style="margin-top:14px;font-size:20px;font-weight:700;color:${f[2]=='g'?'#2f8f4e':'#a87408'}">${f[3]}</div>`,`left:${64+k*390}px;top:330px;width:372px;height:160px;padding:20px 22px;border-left:6px solid ${f[2]=='g'?'#2f8f4e':'#e0a21a'}`,'a card');return e});
+const rd=mk(0,'Red means nothing is loaded and you ask for a clearer copy.','left:66px;top:540px;font-size:22px;color:#52625f');
+// 2 read
+head(1,2,'It reads the note and marks the evidence','Each finding points back to the exact words that support it.');
+const note=mk(1,`<div class=mono style="font-size:19px;line-height:1.75">CC: follow-up of <mark id=m1>type 2 diabetes</mark> with <mark id=m2>stage 3 chronic kidney disease</mark>.<br>Labs: <mark id=m3>A1c 9.1%</mark>, eGFR 41. Fatigue, no chest pain.<br>Plan: continue metformin, adjust dose for kidney function,<br>recheck in 3 months. Discussed diet and kidney protection.</div>`,'left:64px;top:190px;width:760px;height:300px;padding:28px 32px','a card');
+const chips=[['Type 2 diabetes','m1'],['CKD stage 3','m2'],['A1c 9.1%','m3']].map((c,k)=>mk(1,`<span style="background:#f6d34a;border-radius:4px;padding:0 6px">${c[0]}</span>`,`left:870px;top:${200+k*74}px;width:340px;height:56px;padding:13px 18px`,'a card'));
+mk(1,'Concepts found','left:870px;top:166px;font-size:16px;color:#52625f;font-weight:700');
+// 3 code
+head(2,3,'Guidelines turn findings into codes','Combination rules and visit-level rules decide the final claim.');
+const codes=[['E11.22','Type 2 diabetes with diabetic chronic kidney disease','Combination code: diabetes plus CKD'],['N18.30','Chronic kidney disease, stage 3 unspecified','Stage from the note'],['99214','Established patient visit, moderate complexity','Level set by medical decision making']].map((c,k)=>mk(2,`<div style="display:flex;gap:24px;align-items:center"><span class=mono style="font-size:34px;font-weight:700;color:#0e5a54;width:140px">${c[0]}</span><div><div style="font-size:21px;font-weight:650">${c[1]}</div><div style="font-size:16px;color:#52625f;margin-top:4px">${c[2]}</div></div></div>`,`left:64px;top:${200+k*118}px;width:1152px;height:96px;padding:20px 28px`,'a card'));
+mk(2,'Every code keeps a link to its evidence in the note.','left:66px;top:572px;color:#52625f');
+// 4 flow
+head(3,4,'Every step is visible, and so is its health','Green passed, amber needs a look, red stopped. Arrows take the colour of what flowed through.');
+const NP=[['Note',64,230],['Read\n(model)',284,230],['Guideline\nrules',504,230],['Confidence\nrouter',724,230],['LLM second\nopinion',944,230],['Pre-bill\nedits',724,420],['Human\nreview',944,420],['Claim',504,420]];
+const nd=NP.map((n,k)=>mk(3,n[0].replace('\n','<br>'),`left:${n[1]}px;top:${n[2]}px`,'a node'));
+const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('class','a');svg.setAttribute('style','left:0;top:0');svg.setAttribute('width',1280);svg.setAttribute('height',720);scn[3].insertBefore(svg,scn[3].firstChild);
+const ED=[[0,1,'g'],[1,2,'g'],[2,3,'g'],[3,4,'g'],[4,6,'y'],[6,5,'g'],[5,7,'g']];
+const eg=ED.map(e=>{const a=NP[e[0]],b=NP[e[1]];let d;
+ if(a[2]==b[2]){const r=b[1]>a[1];const x1=r?a[1]+150:a[1],x2=r?b[1]-10:b[1]+160;d=`M${x1} ${a[2]+32}L${x2} ${b[2]+32}`}
+ else d=`M${a[1]+75} ${a[2]+64}L${b[1]+75} ${b[2]-10}`;
+ const p=document.createElementNS('http://www.w3.org/2000/svg','path');
+ p.setAttribute('d',d);p.setAttribute('fill','none');p.setAttribute('stroke-width',5);p.setAttribute('stroke-linecap','round');svg.appendChild(p);p._len=p.getTotalLength();p._c=e[2]=='g'?'#2f8f4e':'#e0a21a';return p});
+const fl=mk(3,'','left:64px;top:560px;width:1152px;font-size:20px;color:#52625f');
+// 5 review
+head(4,5,'When it is unsure, a person decides','The LLM disagreed on the visit level, so the claim waits in the coder queue. Nothing goes to the payer unreviewed.');
+const q=mk(4,`<div style="display:flex;justify-content:space-between"><b>Waiting for a coder</b><span class=lamp><i class="r"></i><i class="y on"></i><i class="g"></i></span></div><div style="font-size:18px;color:#52625f;margin:10px 0 18px">Reason: second opinion suggests 99215. Proposed: E11.22, N18.30, 99214.</div><div style="display:flex;gap:14px"><span id=btn style="background:#0e5a54;color:#fff;border-radius:10px;padding:12px 26px;font-weight:650">Approve</span><span style="border:1px solid #d9dfdb;border-radius:10px;padding:12px 26px">Change codes</span><span style="border:1px solid #d9dfdb;border-radius:10px;padding:12px 26px">Send to provider</span></div>`,'left:64px;top:210px;width:760px;height:190px;padding:24px 28px','a card');
+const aud=mk(4,`<b>Audit trail</b><div class=mono style="font-size:16px;line-height:1.9;margin-top:10px;color:#14201e">10:42 routed to coder: LLM disagrees<br><span id=ap>10:44 approved by coder</span><br><span id=ap2>10:44 added to training feedback</span></div>`,'left:860px;top:210px;width:356px;height:190px;padding:22px 24px','a card');
+mk(4,'The decision is recorded with the coder\u2019s name. It also feeds learning, behind a promotion gate for new models.','left:66px;top:470px;width:900px;color:#52625f');
+// 6 claim
+head(5,6,'A clean claim, with the checks to prove it','Payer and date-of-service rules run before billing, and any past decision can be replayed.');
+const ck=['Codes valid on the date of service','No conflicting code pairs','Payer rule pack applied','Evidence present for every code'].map((t,k)=>mk(5,`<span style="color:#2f8f4e;font-weight:800">\u2713</span>&nbsp; ${t}`,`left:64px;top:${200+k*76}px;width:560px;height:60px;padding:16px 22px`,'a card'));
+const cm=mk(5,`<div style="font-size:16px;color:#52625f;font-weight:700">CLAIM</div><div style="font-size:30px;font-weight:750;margin:8px 0 14px;color:#2f8f4e">Ready to bill</div><div class=mono style="font-size:20px;line-height:1.8">E11.22<br>N18.30<br>99214</div>`,'left:680px;top:200px;width:536px;height:304px;padding:26px 32px;border-top:6px solid #2f8f4e','a card');
+// 7 nuclei
+head(6,7,'Ask Nuclei instead of hunting through screens','It answers from live data and asks before it changes anything.');
+const ch=mk(6,'','left:330px;top:190px;width:620px;height:400px;padding:24px','a card');
+const q1=mk(6,'What is waiting for review?','left:600px;top:226px;width:310px;background:#0e5a54;color:#fff;border-radius:14px;padding:12px 18px;font-size:19px');
+const a1=mk(6,'2 encounters are waiting for a coder: 1 in cardiology, 1 in general.','left:366px;top:308px;width:420px;background:#eef1ee;border-radius:14px;padding:12px 18px;font-size:19px;line-height:1.4');
+const a2=mk(6,'<span style="border:1px solid #d9dfdb;background:#fff;border-radius:8px;padding:6px 14px;font-size:16px">Open the review queue</span>','left:366px;top:420px');
+const logo=mk(6,'<img src=nuclei.png width=56 height=56>','left:366px;top:222px;display:none');
+const end=mk(6,'','inset:0;background:#0e5a54;opacity:0');
+end.innerHTML='<div class=a style="left:0;width:1280px;top:236px;text-align:center;color:#fff"><img src=nuclei.png width=110 height=110 style="filter:drop-shadow(0 0 20px #0004)"><div style="font-size:60px;font-weight:750;letter-spacing:-.02em;margin-top:8px">CodingICT</div><div style="font-size:24px;opacity:.85;margin-top:8px">From any document to a reviewed, clean claim</div><div style="font-size:16px;opacity:.7;margin-top:30px">Demo data is synthetic. Illustrative screens.</div></div>';
+$('Illustrative screens. Demo data is synthetic.','','a tag');
+window.draw=function(t){
+ scn.forEach((s,i)=>{const [a,b]=SC[i];const on=t>=a&&t<b+0.35;s.style.display=on?'block':'none';s.style.opacity=cl(Math.min((t-a)/.4,(b+.35-t)/.35),0,1)});
+ let T=t-SC[0][0];
+ show(dz,pr(T,.3,.6),0,20);
+ files.forEach((f,k)=>show(f,pr(T,1.2+k*.9,.7),0,40));show(rd,pr(T,4.6,.6));
+ T=t-SC[1][0];show(note,pr(T,.2,.6),0,20);
+ ['m1','m2','m3'].forEach((id,k)=>{const m=document.getElementById(id);const p=ez(pr(T,1.2+k*1.4,.7));m.style.background=`linear-gradient(90deg,#f6d34a ${p*100}%,transparent ${p*100}%)`});
+ chips.forEach((c,k)=>show(c,pr(T,2.2+k*1.4,.6),30,0));
+ T=t-SC[2][0];codes.forEach((c,k)=>show(c,pr(T,.5+k*1.6,.7),0,24));
+ T=t-SC[3][0];
+ nd.forEach((n,k)=>{const p=pr(T,.3+k*.35,.4);show(n,p,0,16);});
+ // edges draw in sequence, then gate goes amber
+ eg.forEach((p,k)=>{const q=pr(T,1.6+k*1.05,.8);p.setAttribute('stroke',q>0?p._c:'#d9dfdb');p.style.strokeDasharray=p._len;p.style.strokeDashoffset=p._len*(1-ez(q));p.style.opacity=q>0?1:0});
+ const order=[0,1,2,3,4,6,5,7];nd.forEach((n,k)=>{const idx=order.indexOf(k);const lit=idx==0||pr(T,1.6+(idx-1)*1.05+.8,.2)>0;n.style.borderColor=lit?((k==4||k==6)?'#e0a21a':'#2f8f4e'):'#d9dfdb'});
+ fl.innerHTML=T<5?'Green: passed.':T<7.5?'Amber: the LLM disagrees on the visit level, so the claim is held for a coder.':'Approved, edits pass, claim ready. A red step would stop here and show why.';
+ show(fl,pr(T,1,.5));
+ T=t-SC[4][0];show(q,pr(T,.3,.6),0,20);show(aud,pr(T,.6,.6),0,20);
+ const bt=document.getElementById('btn');bt.style.transform=T>3?`scale(${T<3.3?.93:1})`:'';bt.style.background=T>3.2?'#2f8f4e':'#0e5a54';bt.textContent=T>3.2?'Approved':'Approve';
+ document.getElementById('ap').style.opacity=T>3.3?1:0;document.getElementById('ap2').style.opacity=T>4.2?1:0;
+ T=t-SC[5][0];ck.forEach((c,k)=>show(c,pr(T,.4+k*.8,.5),-24,0));show(cm,pr(T,3.8,.7),30,0);
+ T=t-SC[6][0];show(ch,pr(T,.2,.5));show(q1,pr(T,.9,.5),0,10);show(a1,pr(T,2.2,.6),0,10);show(a2,pr(T,3.4,.5),0,10);
+ end.style.opacity=pr(T,6.4,.8);
+};
+draw(0);
+</script>

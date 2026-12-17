@@ -93,17 +93,21 @@ function FlowNodeView({ data, selected }: NodeProps<FNode>) {
   const hasErr = data.problems.some((x) => x.level === "error");
   const cfg = summarize(p, data.config);
   return (
-    <div className={`fnode ${selected ? "selected" : ""} ${hasErr ? "err" : ""} ${data.ran ? "ran" : ""}`}
+    <div className={`fnode compact ${selected ? "selected open" : ""} ${hasErr ? "err" : ""} ${data.ran ? "ran" : ""}`}
          style={{ ["--c" as string]: CAT_VAR[p.category] }}>
-      {p.inputs > 0 && <Handle type="target" position={Position.Left} style={{ top: 26 }} />}
-      <div className="h">
-        <span className="k">{CAT_ICON[p.category]}{CAT_LABEL[p.category]}</span>
+      {p.inputs > 0 && <Handle type="target" position={Position.Left} style={{ top: 17 }} />}
+      <div className="h" title="Click to see details">
+        <span className="k">{CAT_ICON[p.category]}<b>{p.label}</b></span>
         {hasErr && <span className="badge crit" title={data.problems.map((x) => x.message).join("\n")}>fix</span>}
         {data.rag && <Lamp rag={data.rag} note={data.ragNote} />}
       </div>
-      <div className="t">{p.label}</div>
-      {data.rag ? <div className={`cfg rag-${data.rag}`}>{RAG_WORD[data.rag]}: {data.ragNote}</div> : cfg && <div className="cfg">{cfg}</div>}
-      {p.outputs.length === 1 && <Handle type="source" position={Position.Right} id={p.outputs[0]} style={{ top: 26 }} />}
+      {selected && (
+        <>
+          <div className="cat">{CAT_LABEL[p.category]}</div>
+          {data.rag ? <div className={`cfg rag-${data.rag}`}>{RAG_WORD[data.rag]}: {data.ragNote}</div> : cfg && <div className="cfg">{cfg}</div>}
+        </>
+      )}
+      {p.outputs.length === 1 && <Handle type="source" position={Position.Right} id={p.outputs[0]} style={{ top: 17 }} />}
       {p.outputs.length > 1 && (
         <div className="ports">
           {p.outputs.map((o) => (
@@ -143,20 +147,20 @@ function arrange(nodes: FNode[], edges: Edge[]): FNode[] {
     byLayer.set(l, [...(byLayer.get(l) ?? []), n]);
   }
   // Long pipelines wrap after six columns so the whole flow stays readable at a normal zoom.
-  const perRow = 6;
+  const perRow = 5;
   const layers = [...byLayer.keys()].sort((x, y) => x - y);
   const rows = Math.ceil(layers.length / perRow);
   const rowH: number[] = [];
   for (let r = 0; r < rows; r++) {
-    rowH[r] = Math.max(...layers.slice(r * perRow, (r + 1) * perRow).map((l) => (byLayer.get(l)?.length ?? 1) * 170));
+    rowH[r] = Math.max(...layers.slice(r * perRow, (r + 1) * perRow).map((l) => (byLayer.get(l)?.length ?? 1) * 92));
   }
   const pos = new Map<string, { x: number; y: number }>();
   layers.forEach((l, idx) => {
     const r = Math.floor(idx / perRow), col = idx % perRow;
     const ns = byLayer.get(l) ?? [];
     ns.sort((a, b) => a.position.y - b.position.y);
-    const top = rowH.slice(0, r).reduce((t, h) => t + h + 90, 0);
-    ns.forEach((n, i) => pos.set(n.id, { x: col * 262, y: top + (rowH[r] - ns.length * 170) / 2 + i * 170 }));
+    const top = rowH.slice(0, r).reduce((t, h) => t + h + 70, 0);
+    ns.forEach((n, i) => pos.set(n.id, { x: col * 214, y: top + (rowH[r] - ns.length * 92) / 2 + i * 92 }));
   });
   return nodes.map((n) => ({ ...n, position: pos.get(n.id) ?? n.position }));
 }
@@ -271,6 +275,7 @@ function Dock({ tool, setTool, snap, setSnap, map, setMap }: {
 
 function Editor({ flowId }: { flowId: string }) {
   const [palette, setPalette] = useState<PaletteNode[]>([]);
+  const [openPal, setOpenPal] = useState<string | null>(null);
   const [flow, setFlow] = useState<Flow | null>(null);
   const [nodes, setNodes, onNodesChange] = useNodesState<FNode>([]);
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([]);
@@ -290,8 +295,8 @@ function Editor({ flowId }: { flowId: string }) {
   const [map, setMap] = useState(false);
   const [full, setFull] = useState(false);
   const [showPal, setShowPal] = useState(true);
-  const [showIns, setShowIns] = useState(true);
-  const [pw, startPal] = usePanel("codingict.palette", 250, 180, 460);
+  const [showIns, setShowIns] = useState(false); // opens when a step is clicked, so the canvas gets the room
+  const [pw, startPal] = usePanel("codingict.palette", 210, 170, 460);
   const [iw, startIns] = usePanel("codingict.inspector", 330, 260, 640);
   const { screenToFlowPosition, fitView } = useReactFlow();
 
@@ -351,8 +356,10 @@ function Editor({ flowId }: { flowId: string }) {
         sourceHandle: e.sourceHandle ?? PALETTE[f.flow.nodes.find((n) => n.id === e.source)?.type ?? ""]?.outputs[0],
         label: (PALETTE[f.flow.nodes.find((n) => n.id === e.source)?.type ?? ""]?.outputs.length ?? 0) > 1 ? e.sourceHandle ?? undefined : undefined,
       }));
-      // Flows saved with the old, narrower cards can overlap the wider ones: space them out once on open.
-      const crowded = loaded.some((a, i) => loaded.slice(i + 1).some((b) => Math.abs(a.position.x - b.position.x) < 230 && Math.abs(a.position.y - b.position.y) < 120));
+      // Flows saved with the old big cards are spread far apart (or overlap): lay them out once, at the compact size, on open.
+      const xs = loaded.map((n) => n.position.x);
+      const sparse = loaded.length >= 5 && (Math.max(...xs) - Math.min(...xs)) / (loaded.length - 1) > 240;
+      const crowded = sparse || loaded.some((a, i) => loaded.slice(i + 1).some((b) => Math.abs(a.position.x - b.position.x) < 170 && Math.abs(a.position.y - b.position.y) < 50));
       setNodes(crowded ? arrange(loaded, loadedEdges) : loaded);
       setEdges(loadedEdges);
       if (crowded) setDirty(true);
@@ -565,7 +572,7 @@ function Editor({ flowId }: { flowId: string }) {
       <div className={bodyClass}>
         <div className="palette">
           <input className="search" placeholder="Find a step" aria-label="Find a step" value={find} onChange={(e) => setFind(e.target.value)} />
-          <div className="small muted" style={{ margin: "6px 2px 0" }}>Drag a step onto the canvas, or double-click it.</div>
+          <div className="small muted" style={{ margin: "6px 2px 0" }}>Drag a step onto the canvas, or double-click it. Click a name to read what it does.</div>
           {groups.map((g) => {
             const items = palette.filter((p) => p.category === g && (!q || `${p.label} ${p.description}`.toLowerCase().includes(q)));
             if (!items.length) return null;
@@ -573,12 +580,12 @@ function Editor({ flowId }: { flowId: string }) {
               <div key={g} style={{ ["--c" as string]: CAT_VAR[g] }}>
                 <div className="group">{CAT_LABEL[g]}</div>
                 {items.map((p) => (
-                  <div key={p.type} className="pal-item" draggable style={{ ["--c" as string]: CAT_VAR[p.category] }}
+                  <div key={p.type} className={`pal-item${openPal === p.type ? " open" : ""}`} draggable style={{ ["--c" as string]: CAT_VAR[p.category] }}
                        onDragStart={(e) => { e.dataTransfer.setData("application/codingict-node", p.type); e.dataTransfer.effectAllowed = "move"; }}
                        onDoubleClick={() => addAtCenter(p.type)}
-                       title={p.description}>
-                    <div className="n">{p.label}</div>
-                    <div className="d">{p.description}</div>
+                       onClick={() => setOpenPal(openPal === p.type ? null : p.type)}>
+                    <div className="n">{p.label}<span aria-hidden>{openPal === p.type ? "\u2212" : "+"}</span></div>
+                    {openPal === p.type && <div className="d">{p.description}</div>}
                   </div>
                 ))}
               </div>
@@ -597,7 +604,7 @@ function Editor({ flowId }: { flowId: string }) {
             onBeforeDelete={async () => { snapshot(); return true; }}
             onEdgesDelete={() => setDirty(true)}
             onConnect={onConnect}
-            onNodeClick={(_, n) => { setSelected(n.id); setTab("step"); }}
+            onNodeClick={(_, n) => { setSelected(n.id); setTab("step"); setShowIns(true); }}
             onPaneClick={() => setSelected(null)}
             onNodesDelete={() => { setSelected(null); setDirty(true); }}
             deleteKeyCode={["Backspace", "Delete"]}
