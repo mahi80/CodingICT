@@ -348,7 +348,7 @@ button.wide { width: 100%; padding: 10px 14px; }
 .film-head { margin: 0; }
 .film-head h2 { font-size: 30px; line-height: 1.1; margin-bottom: 12px; }
 .film-head p { margin: 0; color: #9db1b3; font-size: 15px; }
-.intro-video { position: relative; }
+.intro-video { position: relative; width: 100%; max-width: 640px; justify-self: end; }
 .intro-video video { width: 100%; aspect-ratio: 16 / 9; border-radius: 12px; background: #000; display: block; box-shadow: 0 18px 50px rgba(0,0,0,.45); }
 .intro-video .voice { margin-top: 14px; background: transparent; color: #e8efec; border-color: rgba(255,255,255,.3); }
 .intro-video .voice:hover:not(:disabled) { background: rgba(255,255,255,.08); }
@@ -356,7 +356,7 @@ button.wide { width: 100%; padding: 10px 14px; }
 
 /* sequence: a 3D stack the note falls through */
 .landing h2 { font-size: 28px; letter-spacing: -0.025em; margin: 0 0 26px; }
-.land-how { padding: 84px 0 72px; }
+.land-how { padding: 84px 0 72px; min-height: 780px; }
 .pipe { display: grid; grid-template-columns: 1.1fr 1fr; gap: clamp(20px, 4vw, 56px); align-items: center; }
 .pipe-scene { perspective: 1600px; height: 600px; display: grid; place-items: center; }
 .pipe-stage { position: relative; width: 330px; height: 200px; transform-style: preserve-3d; transform: rotateX(60deg) rotateZ(-36deg); margin-top: 190px; }
@@ -389,8 +389,11 @@ button.wide { width: 100%; padding: 10px 14px; }
 .pipe-list li.on p { display: block; }
 
 /* trust: a ring you can spin */
-.land-why { background: #0f2327; color: #e8efec; padding: 84px 0 76px; margin-top: 0; }
-.land-why h2 { color: #fff; }
+.ring-panel { background: #0f2327; color: #e8efec; border-radius: 24px; padding: 40px 24px 36px; }
+.seg { display: inline-flex; gap: 4px; padding: 4px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--border); margin: 0 0 28px; }
+.seg button { border: 0; background: transparent; border-radius: 999px; padding: 8px 18px; font-weight: 600; font-size: 14.5px; color: var(--ink-2); }
+.seg button.on { background: var(--accent); color: var(--accent-ink); }
+.seg button:hover:not(.on):not(:disabled) { background: transparent; color: var(--ink); }
 .ring { display: grid; gap: 6px; }
 .ring-scene { perspective: 1300px; height: 330px; display: grid; place-items: center; overflow: hidden; }
 .ring-stage { position: relative; width: 220px; height: 250px; transform-style: preserve-3d; transition: transform 1s cubic-bezier(.3,.7,.2,1); }
@@ -412,6 +415,7 @@ button.wide { width: 100%; padding: 10px 14px; }
 
 @media (max-width: 900px) {
   .film-grid { grid-template-columns: 1fr; }
+  .intro-video { justify-self: start; }
   .pipe { grid-template-columns: 1fr; }
   .pipe-scene { height: 380px; }
   .pipe-stage { transform: rotateX(60deg) rotateZ(-36deg) scale(.78); }
@@ -419,10 +423,6 @@ button.wide { width: 100%; padding: 10px 14px; }
 }
 @media (prefers-reduced-motion: reduce) { .packet { transform: translateZ(120px); opacity: 1; } .ring-stage { transition: none; } }
 
-/* closing */
-.land-end { margin-top: 72px; background: var(--accent-soft); padding: 56px 0; }
-.land-end h2 { margin-bottom: 18px; }
-.land-end .cta-row, .land-end a.cta { margin-bottom: 0; }
 .landing footer { padding-top: 28px; padding-bottom: 36px; }
 
 @media (max-width: 900px) {

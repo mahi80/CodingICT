@@ -3,8 +3,8 @@ import { redirect } from "next/navigation";
 import { auth, AUTH_DISABLED, PROVIDERS, signIn } from "@/auth";
 import IntroVideo from "@/components/IntroVideo";
 import EvidenceNote from "@/components/EvidenceNote";
-import PipelineStack from "@/components/PipelineStack";
-import TrustRing from "@/components/TrustRing";
+import HowTrust from "@/components/HowTrust";
+import LandingAssistant from "@/components/LandingAssistant";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = {
@@ -84,7 +84,7 @@ export default async function Welcome({ searchParams }: { searchParams: Promise<
         <div className="wrap film-grid">
           <div className="film-head">
             <h2>From any document to a reviewed claim</h2>
-            <p>A 72-second screen recording of the live app: upload, read, code, flow health, human review, assistant.</p>
+            <p>A short screen recording of the live app: upload, read, code, flow health, human review, assistant.</p>
           </div>
           <IntroVideo />
         </div>
@@ -93,23 +93,11 @@ export default async function Welcome({ searchParams }: { searchParams: Promise<
       <section id="how" className="land-how">
         <div className="wrap">
           <h2>How a note becomes a claim</h2>
-          <PipelineStack />
+          <HowTrust />
         </div>
       </section>
 
-      <section className="land-why">
-        <div className="wrap">
-          <h2>Why teams trust it</h2>
-          <TrustRing />
-        </div>
-      </section>
-
-      <section className="land-end">
-        <div className="wrap">
-          <h2>See a note turn into a claim.</h2>
-          {buttons}
-        </div>
-      </section>
+      {!signedIn && <LandingAssistant />}
 
       <footer className="wrap muted small">
         Demo models are trained on synthetic notes; reported accuracy on real data depends on your data. Do not paste
