@@ -1,0 +1,354 @@
+encounter_id,specialty,note
+demo-001,General,"SYNTHETIC DEMO DATA - not a real patient. VISIT TYPE: Established patient office visit
+SPECIALTY: Endocrinology
+CHIEF COMPLAINT: follow-up of HTN, CKD 3b
+HPI: 78-year-old female presents for evaluation. She reports ongoing essential hypertension. She reports continued CKD stage 3b. Negative for shortness of breath, cough, dysuria.
+PAST MEDICAL HISTORY: high blood pressure; CKD 3b
+MEDICATIONS: none
+FAMILY HISTORY: Sibling with essential hypertension.
+VITALS: BP 109/68, HR 94, BMI 23.9
+DATA: History obtained from daughter as independent historian.
+ASSESSMENT AND PLAN:
+1. Hypertension - doing well on current regimen. Continue lisinopril.
+2. CKD stage 3b - uncontrolled. No changes today."
+demo-002,General,"SYNTHETIC DEMO DATA - not a real patient. VISIT TYPE: Established patient office visit
+SPECIALTY: Pulmonology
+CHIEF COMPLAINT: follow-up of obstructive sleep apnea, acid reflux
+HPI: 81-year-old female presents for evaluation. She reports ongoing obstructive sleep apnea. She reports continued gastroesophageal reflux disease. No headache, chest pain, palpitations.
+PAST MEDICAL HISTORY: obstructive sleep apnea; gastroesophageal reflux disease
+MEDICATIONS: omeprazole as directed
+FAMILY HISTORY: Mother with type I diabetes.
+VITALS: BP 142/87, HR 60, BMI 21.7
+DATA: Ordered sleep study.
+ASSESSMENT AND PLAN:
+1. Obstructive sleep apnea - at goal. Monitor.
+2. Gastroesophageal reflux disease - worsening. Refill omeprazole.
+3. Influenza vaccine admniistered today."
+demo-003,General,"SYNTHETIC DEMO DATA - not a real patient. VISIT TYPE: Established patient office visit
+SPECIALTY: Primary care
+CHIEF COMPLAINT: follow-up of urinary tract infection, DM2
+HPI: 37-year-old male presents for evaluation. He reports follow-up of urinary tract infection. He reports ongoing type II diabetes. He reports continued obesity, unspecified. He reports continued high blood pressure. Denies cough.
+PAST MEDICAL HISTORY: type II diabetes; low back pain - resolved; HTN; obesity
+MEDICATIONS: metformin 1000 mg twice daily; nitrofurantoin as directed; empagliflozin as directed; losartan as directed
+VITALS: BP 139/69, HR 72, BMI 34.5
+DATA: Ordered urinalysis. Ordered A1c.
+ASSESSMENT AND PLAN:
+1. UTI - new problem, uncomplicated. Increase nitrofurantoin.
+2. Diabetes mellitus type 2 - progressing despite treatment. Continue glipizide.
+3. Obesity - not worsening. Recheck at next visit.
+4. Essential hypertension - at goal. No changes today."
+demo-004,General,"SYNTHETIC DEMO DATA - not a real patient. VISIT TYPE: New patient office visit
+SPECIALTY: Pulmonology
+CHIEF COMPLAINT: obesity, COPD
+HPI: 31-year-old female presents for evaluation. She reports continued obesity. She reports continued chronic obstructive pulmonary disease. Denies fever, cough.
+PAST MEDICAL HISTORY: remote history of gastroesophageal reflux disease; COPD; obesity
+MEDICATIONS: albuterol inhaler as directed
+VITALS: BP 165/67, HR 72, BMI 33.7
+DATA: Reviewed outside cardiology notes.
+ASSESSMENT AND PLAN:
+1. Obesity, unspecified - unchanged and stable. Continue phentermine.
+2. Chronic obstructive pulmonary disease - uncontrolled. Start albuterol inhaler.
+3. Cannot exclude left knee pain; workup as above."
+demo-005,General,"SYNTHETIC DEMO DATA - not a real patient. VISIT TYPE: New patient office visit
+SPECIALTY: Endocrinology
+CHIEF COMPLAINT: type 2 diabetes mellitus, essential hypertension
+HPI: 25-year-old female presents for evaluation. She reports continued type II diabetes. She reports ongoing hypertension. No cough.
+PAST MEDICAL HISTORY: hypertension; DM2
+MEDICATIONS: metformin 1000 mg twice daily; insulin glargine 20 units nightly; glipizide as directed; amlodipine as directed
+VITALS: BP 148/87, HR 88, BMI 22.9
+DATA: Reviewed A1c.
+ASSESSMENT AND PLAN:
+1. Type II diabetes - progressing despite treatment. Increase metformin.
+2. HTN - uncontrolled. Monitor."
+demo-006,General,"SYNTHETIC DEMO DATA - not a real patient. VISIT TYPE: Established patient office visit
+SPECIALTY: Urgent care
+CHIEF COMPLAINT: follow-up of LBP, UTI
+HPI: 21-year-old male presents for evaluation. He reports follow-up of lumbago. He reports ongoing urinary tract infection. Denies dysuria, palpitations.
+PAST MEDICAL HISTORY: history of GAD, resolved; history of obesity, resolved
+MEDICATIONS: nitrofurantoin as directed
+VITALS: BP 134/90, HR 67, BMI 31.9
+DATA: Ordered lumbar x-ray. Reviewed urine culture.
+ASSESSMENT AND PLAN:
+1. Low back pain - new problem, uncomplicated. Supportive care with fluids and rest, OTC analgesics as needed.
+2. Urinary tract infection - new problem, uncomplicated. Start nitrofurantoin."
+demo-007,General,"SYNTHETIC DEMO DATA - not a real patient. VISIT TYPE: Established patient office visit
+SPECIALTY: Urgent care
+CHIEF COMPLAINT: follow-up of left knee pain
+HPI: 83-year-old female presents for evaluation. She reports ongoing pain in left knee. No abdominal pain, dysuria, chest pain.
+PAST MEDICAL HISTORY: history of osteoarthritis of both knees, resolved; remote history of type II diabetes
+MEDICATIONS: meloxicam as directed
+VITALS: BP 108/77, HR 97, BMI 22.4
+DATA: Reviewed knee x-ray.
+ASSESSMENT AND PLAN:
+1. Left knee pain - acute, uncomplicated. Start meloxicam."
+demo-008,General,"SYNTHETIC DEMO DATA - not a real patient. VISIT TYPE: Established patient office visit
+SPECIALTY: Endocrinology
+CHIEF COMPLAINT: follow-up of essential hypertension, hyperlipidemia
+HPI: 44-year-old male presents for evaluation. He reports follow-up of essential hypertension. He reports ongoing hyperlipidemia. Negative for shortness of breath, cough, chest pain.
+PAST MEDICAL HISTORY: HTN; dyslipidemia
+MEDICATIONS: lisinopril as directed; atorvastatin as directed
+VITALS: BP 162/88, HR 97, BMI 25.0
+DATA: Reviewed BMP.
+ASSESSMENT AND PLAN:
+1. Hypertension - not at goal. Recheck at next visit.
+2. Hyperlipidemia - doing well on current regimen. Refill atorvastatin."
+demo-009,General,"SYNTHETIC DEMO DATA - not a real patient. VISIT TYPE: Established patient office visit
+SPECIALTY: Endocrinology
+CHIEF COMPLAINT: follow-up of CKD stage 3a
+HPI: 19-year-old female presents for evaluation. She reports continued chronic kidney disease stage 3a. No chest pain, shortness of breath.
+PAST MEDICAL HISTORY: CKD 3a
+MEDICATIONS: none
+VITALS: BP 123/76, HR 61, BMI 22.4
+DATA: Ordered BMP. Reviewed renal panel.
+ASSESSMENT AND PLAN:
+1. CKD 3a - stable. Recheck at next visit."
+demo-010,General,"SYNTHETIC DEMO DATA - not a real patient. VISIT TYPE: New patient office visit
+SPECIALTY: Urgent care
+CHIEF COMPLAINT: chest pain, reactive airway disease
+HPI: 27-year-old female presents for evaluation. She reports continued chest pain. She reports follow-up of reactive aiwray disease. Denies shortness of breath.
+PAST MEDICAL HISTORY: asthma
+MEDICATIONS: fluticasone inhaler as directed
+VITALS: BP 111/83, HR 85, BMI 26.8
+DATA: Ordered troponin.
+ASSESSMENT AND PLAN:
+1. Chest pain - new problem, uncomplicated. Monitor.
+2. Reactive airway disease - not worsening. Refill albuterol inhaler."
+demo-011,General,"SYNTHETIC DEMO DATA - not a real patient. VISIT TYPE: New patient office visit
+SPECIALTY: Primary care
+CHIEF COMPLAINT: CKD stage 3b
+HPI: 45-year-old female presents for evaluation. She reports follow-up of CKD stage 3b. Negative for dysuria.
+PAST MEDICAL HISTORY: chronic kidney disease stage 3b
+MEDICATIONS: none
+VITALS: BP 132/84, HR 74, BMI 31.1
+DATA: Reviewed BMP. Ordered renal panel. Reviewed outside cardiology notes.
+ASSESSMENT AND PLAN:
+1. CKD 3b - unchanged and stable. No changes today.
+2. Cannot exclude depression; workup as above."
+demo-012,General,"SYNTHETIC DEMO DATA - not a real patient. VISIT TYPE: Established patient office visit
+SPECIALTY: Orthopedics
+CHIEF COMPLAINT: follow-up of pain in right knee
+HPI: 21-year-old female presents for evaluation. She reports continued right knee pain. No cough, palpitations, chest pain.
+PAST MEDICAL HISTORY: none
+MEDICATIONS: meloxicam as directed
+VITALS: BP 134/90, HR 62, BMI 30.2
+DATA: Ordered knee x-ray.
+ASSESSMENT AND PLAN:
+1. Pain in right knee - new onset, uncomplicated. Refill meloxicam."
+demo-013,General,"SYNTHETIC DEMO DATA - not a real patient. VISIT TYPE: New patient office visit
+SPECIALTY: Primary care
+CHIEF COMPLAINT: acid reflux
+HPI: 76-year-old female presents for evaluation. She reports follow-up of gastroesophageal reflux disease. Denies fever.
+PAST MEDICAL HISTORY: gastroesophageal reflux disease
+MEDICATIONS: none
+FAMILY HISTORY: Fatehr with CHF.
+VITALS: BP 148/89, HR 82, BMI 26.7
+ASSESSMENT AND PLAN:
+1. Acid reflux - not at goal. Monitor.
+2. Rule out HTN; workup as above."
+demo-014,General,"SYNTHETIC DEMO DATA - not a real patient. VISIT TYPE: Established patient office visit
+SPECIALTY: Primary care
+CHIEF COMPLAINT: follow-up of tobacco use disorder, cigarettes, chronic kidney disease stage 3b
+HPI: 26-year-old male presents for evaluation. He reports follow-up of nicotine dependence, cigarettes. He reports ongoing CKD 3b. Negative for cough.
+PAST MEDICAL HISTORY: tobacco use disorder, cigarettes; CKD 3b; history of gastroesophageal reflux disease, resolved
+MEDICATIONS: varenicline as directed
+FAMILY HISTORY: Mother with congestive heart failure.
+VITALS: BP 128/70, HR 74, BMI 29.5
+DATA: Reviewed BMP.
+ASSESSMENT AND PLAN:
+1. Tobacco use disorder, cigarettes - well controlled. Refill nicotine patch.
+2. CKD 3b - well controlled. No changes today.
+3. Cannot excldue CHF; workup as above.
+4. Pneumococcal vaccine administered."
+demo-015,General,"SYNTHETIC DEMO DATA - not a real patient. VISIT TYPE: Established patient office visit
+SPECIALTY: Primary care
+CHIEF COMPLAINT: follow-up of acid reflux, URI
+HPI: 27-year-old male presents for evaluation. He reports ongoing GERD. He reports continued upper respiratory infection. He reports continued UTI. Denies dysuria, fever, shortness of breath.
+PAST MEDICAL HISTORY: GERD
+MEDICATIONS: nitrofurantoin as directed
+VITALS: BP 131/83, HR 84, BMI 21.1
+DATA: Rveiewed urine culture.
+ASSESSMENT AND PLAN:
+1. GERD - well controlled. No changes today.
+2. Upper respiratory infection - new problem, uncomplicated. Monitor.
+3. UTI - acute, uncomplicated. Increase nitrofurantoin."
+demo-016,General,"SYNTHETIC DEMO DATA - not a real patient. VISIT TYPE: New patient office visit
+SPECIALTY: Urgent care
+CHIEF COMPLAINT: right knee pain, lumbago
+HPI: 66-year-old male presents for evaluation. He reports ongoing pain in right knee. He reports continued LBP. No cough.
+PAST MEDICAL HISTORY: remote history of pre-diabetes; history of generalized anxiety disorder, resolved
+MEDICATIONS: cyclobenzaprine as directed
+VITALS: BP 162/70, HR 90, BMI 23.0
+DATA: Reviewed records from prior PCP.
+ASSESSMENT AND PLAN:
+1. Right knee pain - new onset, uncomplicated. Continue meloxicam.
+2. Lumbago - new problem, uncomplicated. Continue cyclobenzaprine.
+3. Probable hypertension; workup as above."
+demo-017,General,"SYNTHETIC DEMO DATA - not a real patient. VISIT TYPE: Established patient office visit
+SPECIALTY: Behavioral health
+CHIEF COMPLAINT: follow-up of nicotine dependence, cigarettes, generalized anxiety disorder
+HPI: 30-year-old female presents for evaluation. She reports follow-up of tobacco use disorder, cigarettes. She reports continued GAD. Negative for shortness of breath, abdominal pain, chest pain.
+PAST MEDICAL HISTORY: low back pain - resolved; generalized anxiety disorder; history of pain in left knee, resolved; cigarette smoker with nicotine dependence
+MEDICATIONS: varenicline as directed
+VITALS: BP 143/71, HR 102, BMI 19.5
+ASSESSMENT AND PLAN:
+1. Nicotine dependence, cigarettes - doing well on current regimen. Recheck at next visit.
+2. GAD - unchanged and stable. Recheck at next visit.
+3. Pneumococcal vaccine administered."
+demo-018,General,"SYNTHETIC DEMO DATA - not a real patient. VISIT TYPE: Annual preventive exam
+SPECIALTY: Primary care
+CHIEF COMPLAINT: hypertension
+HPI: 54-year-old male presents for an annual physical. He reports ongoing hypertension. Negative for dysuria.
+PAST MEDICAL HISTORY: essential hypertension
+MEDICATIONS: none
+FAMILY HISTORY: Sibling with bilateral knee osteoarthritis.
+VITALS: BP 117/65, HR 84, BMI 26.0
+DATA: History obtained from daughter as independent historian.
+ASSESSMENT AND PLAN:
+1. HTN - unchanged and stable. Continue losartan.
+2. Annual preventive examination completed. Age-appropriate screening reviewed.
+Abnormal findings identified on today's exam and screening; addressed above.
+3. Pneumococcal vaccine administered."
+demo-019,General,"SYNTHETIC DEMO DATA - not a real patient. VISIT TYPE: New patient office visit
+SPECIALTY: Primary care
+CHIEF COMPLAINT: UTI, prediabetes
+HPI: 52-year-old female presents for evaluation. She reports continued urinary tract infection. She reports ongoing prediabetes. Negative for fever.
+PAST MEDICAL HISTORY: remote history of right knee pain; prediabetes
+MEDICATIONS: nitrofurantoin as directed
+VITALS: BP 128/66, HR 70, BMI 35.0
+DATA: Reviewed urine culture.
+ASSESSMENT AND PLAN:
+1. Urinary tract inefction - new onset, uncomplicated. Continue nitrofurantoin.
+2. Prediabetes - unchanged and stable. Continue metformin.
+3. Pneumococcal vaccine administered."
+demo-020,General,"SYNTHETIC DEMO DATA - not a real patient. VISIT TYPE: Established patient office visit
+SPECIALTY: Behavioral health
+CHIEF COMPLAINT: follow-up of depressive disorder, generalized anxiety disorder
+HPI: 73-year-old female presents for evaluation. She reports ongoing depressive disorder. She reports continued GAD. Denies fever.
+PAST MEDICAL HISTORY: GAD; depressive disorder
+MEDICATIONS: escitalopram as directed; escitalopram as directed
+FAMILY HISTORY: Mother with type 2 diabetes mellitus with hyperglycemia.
+VITALS: BP 159/66, HR 74, BMI 34.1
+ASSESSMENT AND PLAN:
+1. Depression - exacerbation noted. Continue escitalopram.
+2. Generalized anxiety disorder - progressing despite treatment. Start escitalopram."
+demo-021,General,"SYNTHETIC DEMO DATA - not a real patient. VISIT TYPE: New patient office visit
+SPECIALTY: Primary care
+CHIEF COMPLAINT: prediabetes, viral upper respiratory infection
+HPI: 61-year-old male presents for evaluation. He reports ongoing prediabetes. He reports ongoing upper respiratory infection. He reports follow-up of low back pain. He reports ongoing CKD 3b. No dysuria, fever.
+PAST MEDICAL HISTORY: prediabetes; CKD 3b
+MEDICATIONS: cyclobenzaprine as directed
+FAMILY HISTORY: Father with prediabetes.
+VITALS: BP 124/67, HR 93, BMI 22.2
+DATA: Reviewed renal panel.
+ASSESSMENT AND PLAN:
+1. Prediabetes - stable. Refill metformin.
+2. URI - acute, uncomplicated. Supportive care with fluids and rest, OTC analgesics as needed.
+3. Lumbago - new problem, uncomplicated. Supportive care with fluids and rest, OTC analgesics as needed.
+4. Chronic kidney disease stage 3b - not at goal. Recheck at next visit."
+demo-022,General,"SYNTHETIC DEMO DATA - not a real patient. VISIT TYPE: New patient office visit
+SPECIALTY: Behavioral health
+CHIEF COMPLAINT: cigarette smoker with nicotine dependence, generalized anxiety disorder
+HPI: 25-year-old female presents for evaluation. She reports ongoing nicotine dependence, cigarettes. She reports ongoing generalized anxiety disorder. No chest pain.
+PAST MEDICAL HISTORY: nicotine dependence, cigarettes; GAD
+MEDICATIONS: nicotine patch as directed
+FAMILY HISTORY: Mother with acid reflux.
+VITALS: BP 160/82, HR 79, BMI 22.0
+ASSESSMENT AND PLAN:
+1. Nicotine dependence, cigarettes - not worsening. Refill varenicline.
+2. GAD - unchanged and stable. Refill buspirone."
+demo-023,General,"SYNTHETIC DEMO DATA - not a real patient. VISIT TYPE: Established patient office visit
+SPECIALTY: Primary care
+CHIEF COMPLAINT: follow-up of CKD stage 3b, underactive thyroid
+HPI: 75-year-old male presents for evaluation. He reports continued CKD 3b. He reports continued underactive thyroid. No headache, chest pain, fever.
+PAST MEDICAL HISTORY: hypothyroidism; chronic kidney disease stage 3b
+MEDICATIONS: levothyroxine as directed
+VITALS: BP 159/88, HR 103, BMI 25.1
+DATA: Rveiewed renal panel.
+ASSESSMENT AND PLAN:
+1. CKD 3b - worsening. Recheck at next visit.
+2. Hypothyroid - not worsening. Monitor."
+demo-024,General,"SYNTHETIC DEMO DATA - not a real patient. VISIT TYPE: Established patient office visit
+SPECIALTY: Primary care
+CHIEF COMPLAINT: follow-up of nicotine dependence, cigarettes, CKD stage 3a
+HPI: 68-year-old female presents for evaluation. She reports ongoing tobacco use disorder, cigarettes. She reports continued CKD stage 3a. Denies palpitations, dysuria.
+PAST MEDICAL HISTORY: tobacco use disorder, cigarettes; CKD 3a
+MEDICATIONS: none
+VITALS: BP 117/81, HR 68, BMI 19.1
+ASSESSMENT AND PLAN:
+1. Cigarette smoker with nicotine dependence - stable. Continue nicotine patch.
+2. CKD stage 3a - severe exacerbation. Discussed hospital admission; patient prefers close outpatient follow-up."
+demo-025,General,"SYNTHETIC DEMO DATA - not a real patient. VISIT TYPE: Established patient office visit
+SPECIALTY: Primary care
+CHIEF COMPLAINT: follow-up of high blood pressure, obstructive sleep apnea
+HPI: 43-year-old female presents for evaluation. She reports continued high blood pressure. She reports follow-up of obstructive sleep apnea. No cough, shortness of breath, headache.
+PAST MEDICAL HISTORY: obstructive sleep apnea; HTN; history of CKD stage 3a, resolved; history of lumbago, resolved
+MEDICATIONS: none
+FAMILY HISTORY: Mother with type 2 diabetes mellitus with hyperglycemia.
+VITALS: BP 151/80, HR 101, BMI 24.5
+DATA: Reviewed BMP. Ordered sleep study.
+ASSESSMENT AND PLAN:
+1. Essential hypertension - not worsening. Refill losartan.
+2. OSA - uncontrolled. No changes today."
+demo-026,General,"SYNTHETIC DEMO DATA - not a real patient. VISIT TYPE: New patient office visit
+SPECIALTY: Urgent care
+CHIEF COMPLAINT: cough, UTI
+HPI: 82-year-old female presents for evaluation. She reports ongoing cough. She reports follow-up of urinary tract infection. Denies fever.
+PAST MEDICAL HISTORY: remote history of knee osteoarthritis; ADHD - resolved
+MEDICATIONS: nitrofurantoin as diretced
+VITALS: BP 146/79, HR 66, BMI 19.4
+DATA: Ordered urinalysis.
+ASSESSMENT AND PLAN:
+1. Cough - new problem, uncomplicated. Start benzonatate.
+2. UTI - acute, uncomplicated. Supportive care with fluids and rest, OTC analgesics as needed.
+3. Probable osteoarthritis of the knee; workup as above."
+demo-027,General,"SYNTHETIC DEMO DATA - not a real patient. VISIT TYPE: Established patient office visit
+SPECIALTY: Endocrinology
+CHIEF COMPLAINT: follow-up of HTN, CKD 3b
+HPI: 75-year-old male presents for evaluation. He reports follow-up of high blood pressure. He reports ongoing CKD stage 3b. He reports follow-up of obesity, unspecified. Negative for fever, cough, dysuria.
+PAST MEDICAL HISTORY: CKD 3b; HTN; obesity, unspecified
+MEDICATIONS: amlodipine as directed; phentermine as directed
+FAMILY HISTORY: Mother with CKD stage 3b.
+VITALS: BP 166/64, HR 88, BMI 32.1
+DATA: Reviewed BMP.
+ASSESSMENT AND PLAN:
+1. HTN - uncontrolled. Continue amlodipine.
+2. CKD stage 3b - well controlled. No changes today.
+3. Obesity, unspecified - unchanged and stable. Continue phentermine."
+demo-028,General,"SYNTHETIC DEMO DATA - not a real patient. VISIT TYPE: New patient office visit
+SPECIALTY: Primary care
+CHIEF COMPLAINT: obesity
+HPI: 57-year-old male presents for evaluation. He reports follow-up of obesity. Denies abdominal pain, shortness of breath, cough.
+PAST MEDICAL HISTORY: obesity; remtoe history of CAD
+MEDICATIONS: phentermine as directed
+VITALS: BP 135/64, HR 79, BMI 37.8
+ASSESSMENT AND PLAN:
+1. Oebsity - unchanged and stable. Recheck at next visit."
+demo-029,General,"SYNTHETIC DEMO DATA - not a real patient. VISIT TYPE: Established patient office visit
+SPECIALTY: Orthopedics
+CHIEF COMPLAINT: follow-up of primary osteoarthritis of the right knee, LBP
+HPI: 75-year-old female presents for evaluation. She reports follow-up of OA right knee. She reports continued LBP. She reports ongoing right knee pain. She reports continued pain in left knee. Negative for shortness of breath, abdominal pain, chest pain.
+PAST MEDICAL HISTORY: primary osteoarthritis of the right knee
+MEDICATIONS: meloxicam as directed; meloxicam as directed
+FAMILY HISTORY: Sibling with CKD 3b.
+VITALS: BP 166/72, HR 101, BMI 34.2
+DATA: Reviewed knee x-ray. Reviewed outside cardiology notes.
+ASSESSMENT AND PLAN:
+1. Primary osteoarthritis of the right knee - exacerbation noted. Monitor.
+2. Low back pain - new problem, uncomplicated. No changes today.
+3. Pain in right knee - new problem, uncomplicated. Supportive care with fluids and rest, OTC analgesics as needed.
+4. Left knee pain - acute, uncomplicated. Continue meloxicam.
+5. Rule out cough; workup as above."
+demo-030,General,"SYNTHETIC DEMO DATA - not a real patient. VISIT TYPE: New patient office visit
+SPECIALTY: Primary care
+CHIEF COMPLAINT: OSA, headache
+HPI: 61-year-old female presents for evaluation. She reports onoging OSA. She reports ongoing cephalgia. She reprots ongoing HTN. She reports continued CKD stage 3b. No cough, chest pain, fever.
+PAST MEDICAL HISTORY: CKD stage 3b; OSA; hypertension; pre-diabetes - resolved; remote history of generalized anxiety disorder
+MEDICATIONS: amlodipine as directed
+VITALS: BP 132/98, HR 73, BMI 19.5
+DATA: Reviewed BMP.
+ASSESSMENT AND PLAN:
+1. OSA - well controlled. No changes today.
+2. Cephalgia - new onset, uncomplicated. Monitor.
+3. HTN - stable. Refill lisinopril.
+4. Chronic kidney disease stage 3b - at goal. Monitor.
+5. Cannot exclude DM1; workup as above."

@@ -55,7 +55,7 @@ def parse_bill(text: str) -> dict:
         elif m and re.search(r"\b(advance|deposit|paid|discount|co-?pay|deduct)", line, re.I):
             continue
         elif m and label and re.search(r"[A-Za-z]{3}", label) and not re.search(r"\b(sub\s*total|subtotal)\b", label, re.I) \
-                and not re.search(r"\b(date|age|phone|mobile|policy|uhid|ip no|bill no|room no)\b", label, re.I):
+                and not re.search(r"\b(date|age|phone|mobile|policy|uhid|ip no|bill no|room no|patient|name|diagnos\w*|address|hospital|tpa|insurer|sex|gender)\b", label, re.I):
             cat = next(c for c, rx in CATS if re.search(rx, label, re.I))
             items.append({"description": label, "amount": _num(m.group(1)), "category": cat})
         elif not m:

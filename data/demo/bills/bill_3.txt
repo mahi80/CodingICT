@@ -1,0 +1,15 @@
+SYNTHETIC DEMO DATA - not a real patient
+Demo Hospital (fictional)
+Patient Name: Demo Patient 3
+UHID: DEMO00003
+Policy No: DEMO-33865   TPA: Vidal
+Date of Admission: 13/11/2026
+Date of Discharge: 16/11/2026
+Diagnosis: type 2 diabetes mellitus E11.9, essential hypertension I10
+Room Rent (3 days) 9,000.00
+Consultation fees 1,500.00
+Pharmacy 4,750.00
+Pathology and X-ray 4,100.00
+Surgeon Fees 18,000.00
+CGST/SGST 5% 1,867.50
+Grand Total 39,217.50

@@ -40,6 +40,8 @@ def test_bill_extraction_and_reconciliation():
     assert b["admission_date"] == "12/11/2026" and b["discharge_date"] == "15-11-2026"
     assert b["line_total"] == 40500.5 and b["bill_total"] == 40950.5 and b["tax"] == 450.0 and b["checks"]["ok"]
     assert {"E11.9", "I10"} <= set(b["icd10_codes"]) and b["category_totals"]["pharmacy"] == 5500.5
+    numbered = bill.parse_bill(BILL.replace("Test Patient", "Test Patient 7"))   # a trailing id digit is not a charge
+    assert numbered["line_total"] == 40500.5 and numbered["checks"]["ok"]
     bad = bill.parse_bill(BILL.replace("40,950.50", "50,000.00"))
     assert not bad["checks"]["ok"]
     assert bill.check_eligibility("P1", "x")["status"] == "not_configured"

@@ -1,0 +1,14 @@
+SYNTHETIC DEMO DATA - not a real patient
+Demo Hospital (fictional)
+Patient Name: Demo Patient 5
+UHID: DEMO00005
+Policy No: DEMO-31739   TPA: Paramount
+Date of Admission: 15/11/2026
+Date of Discharge: 18/11/2026
+Diagnosis: type 2 diabetes mellitus E11.9, essential hypertension I10
+Room Rent (3 days) 9,000.00
+Consultation fees 1,500.00
+Pharmacy 2,050.00
+Pathology and X-ray 2,800.00
+CGST/SGST 5% 767.50
+Grand Total 16,817.50

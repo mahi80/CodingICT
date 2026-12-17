@@ -1,0 +1,15 @@
+SYNTHETIC DEMO DATA - not a real patient
+Demo Hospital (fictional)
+Patient Name: Demo Patient 1
+UHID: DEMO00001
+Policy No: DEMO-42643   TPA: Medi Assist
+Date of Admission: 11/11/2026
+Date of Discharge: 14/11/2026
+Diagnosis: type 2 diabetes mellitus E11.9, essential hypertension I10
+Room Rent (3 days) 13,500.00
+Consultation fees 2,500.00
+Pharmacy 8,750.00
+Pathology and X-ray 1,650.00
+Surgeon Fees 18,000.00
+CGST/SGST 5% 2,220.00
+Grand Total 46,620.00
