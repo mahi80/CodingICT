@@ -33,3 +33,4 @@ web/.env*
 data/reference/rxnorm/
 data/reference/snomed/
 data/reference/ncci/
+data/reference/cpt/

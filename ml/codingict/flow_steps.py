@@ -86,3 +86,21 @@ def _lookup_icd10cm(s, cfg, ctx: Ctx):
     else:
         out["_port"] = "pass"
     return out
+
+
+@node("lookup.cpt", "Service code check (CPT/E/M)", "logic",
+      "Checks the E/M service code. Office-visit E/M codes are built in. For any other CPT code the step needs your "
+      "own licensed CPT file (data/reference/cpt/cpt.tsv); without it, unknown codes pass with a note.",
+      outputs=["pass", "exception"], requires=["codes"])
+def _lookup_cpt(s, cfg, ctx: Ctx):
+    from . import cptdata
+    em = s.get("em")
+    ok = cptdata.is_valid(em) if em else True
+    out = {"outputs": {"service_code": {"code": em, "valid": ok, "licensed_file": cptdata.status()["licensed_file_loaded"]}}}
+    if ok is False:
+        result = dict(s.get("result") or _present(s, ctx))
+        result.update(decision="review", reasons=list(result.get("reasons") or []) + [f"Service code {em} is not in the loaded CPT file."])
+        out.update(result=result, _port="exception")
+    else:
+        out["_port"] = "pass"
+    return out

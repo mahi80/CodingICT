@@ -32,7 +32,8 @@ from .edits import catalog as edits_catalog, evaluate as evaluate_edits
 from .flow import REVIEW_REASONS, FlowError, palette, validate_flow
 from .graph import UNSET, Workspace, slug
 from .assistant_api import router as assistant_router
-from . import flow_versions
+from . import flow_versions, refdata
+from . import tenant as tenancy
 from .flow_versions_api import router as flow_versions_router
 from .intake_api import router as intake_router
 from .refdata_api import router as refdata_router
@@ -68,12 +69,30 @@ async def require_backend_token(request: Request, call_next):
     if BACKEND_TOKEN and request.url.path != "/health":
         if request.headers.get("x-backend-token") != BACKEND_TOKEN:
             return JSONResponse({"detail": "missing or invalid backend token"}, status_code=401)
+    if tenancy.enabled():
+        t = tenancy.from_email(request.headers.get("x-user-email"))
+        if t is None and not request.url.path.startswith(("/health", "/auth/")):
+            return JSONResponse({"detail": "multi-tenant mode needs a signed-in user"}, status_code=401)
+        tenancy.current.set(t)
     return await call_next(request)
 
 
 @lru_cache(maxsize=1)
-def ws() -> Workspace:
+def _shared_ws() -> Workspace:
     return Workspace(ARTIFACTS, DEFAULT_MODEL)
+
+
+@lru_cache(maxsize=64)
+def _tenant_ws(tenant: str) -> Workspace:
+    return Workspace(tenancy.root_for(ARTIFACTS, tenant), DEFAULT_MODEL)
+
+
+def ws() -> Workspace:
+    t = tenancy.current.get()
+    return _tenant_ws(t) if t and tenancy.enabled() else _shared_ws()
+
+
+ws.cache_clear = lambda: (_shared_ws.cache_clear(), _tenant_ws.cache_clear())  # type: ignore[attr-defined]
 
 
 def _guard(fn, *a, **kw):
@@ -279,6 +298,45 @@ def encounter_graph(eid: str) -> dict:
     if v is None:
         raise HTTPException(404, "unknown encounter")
     return kgraph.evidence_graph(v)
+
+
+@app.get("/retrieve")
+def retrieve_codes(q: str, k: int = 8, billable_only: bool = True) -> dict:
+    """Find candidate ICD-10-CM codes for free text, with each hit's parent and sibling codes from the graph."""
+    from . import retrieval
+    return {"query": q, "items": retrieval.retrieve(q, max(1, min(k, 25)), billable_only)}
+
+
+def _final_claim(eid: str) -> dict:
+    v = _guard(ws().view, eid)
+    if v is None:
+        raise HTTPException(404, "unknown encounter")
+    if not v.get("claim"):
+        raise HTTPException(409, "This encounter has no finalized claim yet. Approve it in the review queue first.")
+    return v["claim"]
+
+
+@app.get("/encounters/{eid}/claim/fhir")
+def claim_fhir(eid: str) -> dict:
+    from . import claimout
+    return claimout.to_fhir(_final_claim(eid))
+
+
+@app.get("/encounters/{eid}/claim/x12")
+def claim_x12(eid: str) -> dict:
+    from . import claimout
+    return claimout.to_x12_837p(_final_claim(eid))
+
+
+@app.get("/eligibility")
+def eligibility(policy_no: str, payer: str) -> dict:
+    from .bill import check_eligibility
+    return check_eligibility(policy_no, payer)
+
+
+@app.get("/tenant")
+def tenant_info() -> dict:
+    return {"multi_tenant": tenancy.enabled(), "tenant": tenancy.current.get()}
 
 
 class AdviseRequest(BaseModel):

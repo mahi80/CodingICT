@@ -69,3 +69,14 @@ async def sas_program(request: Request) -> dict:
         return await run_in_threadpool(sas_connector.parse_program, intake._decode(data)[0])
     except intake.IntakeError as e:
         raise HTTPException(422, str(e)) from e
+
+
+@router.post("/bill")
+async def hospital_bill(request: Request) -> dict:
+    """Text of an Indian hospital bill or TPA sheet -> fields, itemised charges, totals check."""
+    from .bill import parse_bill
+    data = await _body(request)
+    try:
+        return await run_in_threadpool(parse_bill, intake._decode(data)[0])
+    except intake.IntakeError as e:
+        raise HTTPException(422, str(e)) from e
