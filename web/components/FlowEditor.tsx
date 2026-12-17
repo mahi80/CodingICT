@@ -625,6 +625,8 @@ function Editor({ flowId }: { flowId: string }) {
       <div className="studio-top">
         <Link href="/flows" className="small" title="Back to all flows">All flows</Link>
         <span className="sep" />
+        <Link href={`/?flow=${encodeURIComponent(flow.id)}`} className="small" title="Run a note through this flow in the workbench">Run in workbench</Link>
+        <span className="sep" />
         <input className="name" aria-label="Flow name" value={flow.name} onChange={(e) => { setFlow({ ...flow, name: e.target.value }); setDirty(true); }} />
         <span className="small muted status">{dirty ? "Unsaved changes" : "Saved"}</span>
         {errors.length ? <span className="badge crit">{errors.length} problem{errors.length === 1 ? "" : "s"}</span> : <span className="badge good">Valid</span>}

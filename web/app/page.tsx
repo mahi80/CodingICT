@@ -1,14 +1,17 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import FlowStrip from "@/components/FlowStrip";
 import ResultView from "@/components/ResultView";
 import Intake from "@/components/Intake";
 import { api, type EncounterView, type FlowSummary, type Sample } from "@/lib/api";
 
-export default function Workbench() {
+function Workbench() {
+  const params = useSearchParams();
   const [flows, setFlows] = useState<FlowSummary[]>([]);
-  const [flowId, setFlowId] = useState("autonomous-coding");
+  const [flowId, setFlowId] = useState(params.get("flow") ?? "autonomous-coding");
   const [payer, setPayer] = useState("none");
   const [dos, setDos] = useState("");
   const [samples, setSamples] = useState<Sample[]>([]);
@@ -42,7 +45,7 @@ export default function Workbench() {
       <div className="header">
         <div>
           <h1>Coding workbench</h1>
-          <div className="muted">Run a note through a flow. It is either coded automatically or paused for a coder in the <Link href="/queue">review queue</Link>.</div>
+          <div className="muted">Run a note through a flow you built in the <Link href="/flows">flow builder</Link>. It is either coded automatically or paused for a coder in the <Link href="/queue">review queue</Link>.</div>
         </div>
       </div>
       {err && <div className="err" style={{ marginBottom: 12 }}>{err}</div>}
@@ -61,7 +64,7 @@ export default function Workbench() {
         <div className="card settings">
           <h2>Run settings</h2>
           <label className="field"><span>Flow</span>
-            <select value={flowId} onChange={(e) => setFlowId(e.target.value)}>
+            <select value={flowId} onChange={(e) => { setFlowId(e.target.value); setView(null); }}>
               {flows.map((f) => <option key={f.id} value={f.id} disabled={!f.valid}>{f.name}{f.valid ? "" : " (invalid)"}</option>)}
             </select>
           </label>
@@ -85,7 +88,12 @@ export default function Workbench() {
           <button className="primary wide" onClick={run} disabled={busy || text.length < 20}>{busy ? "Running…" : "Run flow"}</button>
         </div>
       </div>
+      <FlowStrip flowId={flowId} trace={view?.trace} status={view?.status} waiting={view?.waiting_on} />
       {view && <ResultView view={view} />}
     </>
   );
+}
+
+export default function WorkbenchPage() {
+  return <Suspense fallback={<div className="card">Loading…</div>}><Workbench /></Suspense>;
 }

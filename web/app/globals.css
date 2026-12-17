@@ -615,3 +615,28 @@ html[data-side="rail"] .side-toggle { margin-top: auto; }
 .ira-open { pointer-events: auto; background: none; border: 0; padding: 0; cursor: pointer; display: flex; flex-direction: column; align-items: center; }
 .ira-open:focus-visible { outline: 2px solid #1f6f6a; outline-offset: 4px; border-radius: 12px; }
 .ira-ask { margin-top: -6px; background: #1f6f6a; color: #fff; font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 999px; box-shadow: 0 4px 10px rgba(15, 35, 39, .18); }
+
+/* the flow a note runs through */
+.flow-strip { margin-bottom: 16px; }
+.flow-steps { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 0; }
+.flow-step-wrap { display: inline-flex; align-items: center; }
+.flow-arrow { color: #8a9a96; margin: 0 6px; font-size: 13px; }
+.flow-step { border: 1.5px solid; border-radius: 8px; padding: 4px 9px; font-size: 12.5px; background: #fff; white-space: nowrap; }
+.flow-step.on { background: rgba(31, 111, 106, .10); font-weight: 600; }
+.flow-step.off { opacity: .45; }
+.flow-step.stop { background: rgba(232, 176, 75, .22); border-color: #c98a12 !important; }
+.nav-group { font-size: 11.5px; color: #6b7c78; margin: 12px 0 2px 12px; font-weight: 600; }
+.nav-group:first-child { margin-top: 0; }
+
+/* the five steps of using CodingICT */
+.journey { position: relative; background: #fff; border: 1px solid #d9e2df; border-radius: 12px; padding: 10px 40px 8px 14px; margin-bottom: 16px; }
+.journey ol { list-style: none; display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; }
+.journey li a { display: inline-flex; align-items: center; gap: 7px; padding: 4px 10px 4px 4px; border-radius: 999px; font-size: 13px; color: #33433f; text-decoration: none; border: 1px solid transparent; }
+.journey li .num { width: 20px; height: 20px; border-radius: 50%; display: inline-grid; place-items: center; font-size: 11.5px; font-weight: 700; background: #e7eeec; color: #33433f; }
+.journey li.done .num { background: #1f6f6a; color: #fff; }
+.journey li.now a { border-color: #1f6f6a; background: rgba(31, 111, 106, .08); font-weight: 600; }
+.journey li.now .num { background: #1f6f6a; color: #fff; }
+.journey-tip { margin: 6px 2px 0; font-size: 13px; color: #4d5e5a; }
+.journey-hide { position: absolute; right: 8px; top: 8px; border: 0; background: none; font-size: 18px; color: #6b7c78; cursor: pointer; }
+.journey-show { margin-bottom: 10px; }
+@media print { .journey, .journey-show { display: none; } }

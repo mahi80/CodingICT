@@ -5,6 +5,7 @@ import Nav from "@/components/Nav";
 import Assistant from "@/components/Assistant";
 import SideToggle from "@/components/SideToggle";
 import IraDock from "@/components/IraDock";
+import Journey from "@/components/Journey";
 import { auth, AUTH_DISABLED, signOut } from "@/auth";
 
 export const metadata: Metadata = {
@@ -44,7 +45,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
                 </div>
               )}
             </aside>
-            <main className="main">{children}</main>
+            <main className="main"><Journey />{children}</main>
             <Assistant />
             <IraDock />
           </div>
