@@ -19,6 +19,12 @@ export default function IraDock() {
   const [busy, setBusy] = useState(0);
   const [say, setSay] = useState<Say>(null);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const [panel, setPanel] = useState(false);
+  useEffect(() => {
+    const f = (e: Event) => setPanel(!!(e as CustomEvent).detail);
+    window.addEventListener("codingict:assistant-open", f);
+    return () => window.removeEventListener("codingict:assistant-open", f);
+  }, []);
 
   useEffect(() => {
     const w = window as unknown as { __iraFetch?: boolean };
@@ -48,10 +54,15 @@ export default function IraDock() {
   }, []);
 
   const mood: Mood = say?.mood ?? (busy > 0 ? "thinking" : "idle");
+  if (panel) return null;
   return (
     <div className="ira-dock" aria-live="polite">
       {say && <div className={`ira-say ira-say-${say.mood}`}>{say.text}</div>}
-      <Avatar mood={mood} size={64} />
+      <button type="button" className="ira-open" onClick={() => window.dispatchEvent(new Event("codingict:assistant"))}
+              aria-label="Ask Ira (opens the assistant, Ctrl+/)" title="Ask Ira (Ctrl+/)">
+        <Avatar mood={mood} size={64} />
+        <span className="ira-ask">Ask Ira</span>
+      </button>
     </div>
   );
 }

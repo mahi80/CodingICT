@@ -83,7 +83,15 @@ def parse_bill(text: str) -> dict:
             "discharge_date": _date(text, "date of discharge", "discharge date", "dod", "discharged"),
             "items": items, "category_totals": sums, "line_total": line_total, "tax": gst, "bill_total": total,
             "icd10_codes": sorted(set(_ICD.findall(text))), "clinical_text": "\n".join(clinical)[:6000],
-            "checks": {"ok": not findings, "findings": findings, "line_checks": line_checks}}
+            "checks": {"ok": not findings, "findings": findings, "line_checks": line_checks},
+            "risk": _risk(items, sums, line_total, total, text, partial)}
+
+
+def _risk(items, sums, line_total, total, text, partial) -> list[dict]:
+    from .bill_risk import indicators
+    clinical = "\n".join(l for l in text.splitlines() if re.search(r"diagnos|complaint|history|impression", l, re.I))
+    return indicators({"items": items, "category_totals": sums, "line_total": line_total, "bill_total": total,
+                       "clinical_text": clinical, "icd10_codes": sorted(set(_ICD.findall(text))), **partial})
 
 
 def check_eligibility(policy_no: str, payer: str) -> dict:

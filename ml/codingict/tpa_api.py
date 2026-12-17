@@ -1,0 +1,115 @@
+"""Cashless claim endpoints under /tpa. Approvals, denials and settlements need review rights (see api._permission_for)."""
+from __future__ import annotations
+
+from functools import lru_cache
+
+from fastapi import APIRouter, Header, HTTPException
+from pydantic import BaseModel, Field
+
+from .tpa import ClaimError, Claims
+
+router = APIRouter(prefix="/tpa", tags=["tpa"])
+
+
+@lru_cache(maxsize=4)
+def _claims(root: str) -> Claims:
+    from pathlib import Path
+    return Claims(Path(root) / "tpa.sqlite")
+
+
+def claims() -> Claims:
+    from .api import ws
+    return _claims(str(ws().root))
+
+
+def _call(fn, *a, **kw):
+    try:
+        return fn(*a, **kw)
+    except LookupError as e:
+        raise HTTPException(404, str(e))
+    except ClaimError as e:
+        raise HTTPException(409, str(e))
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+
+
+def _who(x: str | None) -> str:
+    return (x or "local-user").lower()
+
+
+class Preauth(BaseModel):
+    patient: str = Field(min_length=1, max_length=120)
+    hospital: str = Field(min_length=1, max_length=160)
+    policy_id: str = Field(max_length=64)
+    diagnosis: str = Field(min_length=2, max_length=400)
+    estimate: float = Field(gt=0, lt=1e9)
+    planned_days: int | None = Field(default=None, ge=0, le=365)
+    encounter_id: str | None = Field(default=None, max_length=64)
+
+
+class Amount(BaseModel):
+    amount: float = Field(ge=0, lt=1e9)
+    note: str = Field(default="", max_length=1000)
+
+
+class Enhance(BaseModel):
+    estimate: float = Field(gt=0, lt=1e9)
+    reason: str = Field(max_length=1000)
+
+
+class Text(BaseModel):
+    text: str = Field(max_length=2000)
+    clause: str = Field(default="", max_length=300)
+
+
+class Discharge(BaseModel):
+    bill_text: str = Field(min_length=10, max_length=200_000)
+    room_days: int | None = Field(default=None, ge=0, le=365)
+
+
+@router.get("/claims")
+def listing(state: str | None = None) -> list[dict]:
+    return claims().list(state)
+
+
+@router.get("/claims/{cid}")
+def one(cid: str) -> dict:
+    return _call(claims().get, cid)
+
+
+@router.post("/claims")
+def preauth(body: Preauth, x_user_email: str | None = Header(default=None)) -> dict:
+    from .e2e import load_policy
+    policy = _call(load_policy, body.policy_id)
+    return _call(claims().request, _who(x_user_email), body.patient, body.hospital, policy, body.policy_id, body.diagnosis,
+                 body.estimate, body.planned_days, body.encounter_id)
+
+
+@router.post("/claims/{cid}/approve")
+def approve(cid: str, body: Amount, x_user_email: str | None = Header(default=None)) -> dict:
+    return _call(claims().approve, cid, _who(x_user_email), body.amount, body.note)
+
+
+@router.post("/claims/{cid}/enhance")
+def enhance(cid: str, body: Enhance, x_user_email: str | None = Header(default=None)) -> dict:
+    return _call(claims().enhance, cid, _who(x_user_email), body.estimate, body.reason)
+
+
+@router.post("/claims/{cid}/query")
+def query(cid: str, body: Text, x_user_email: str | None = Header(default=None)) -> dict:
+    return _call(claims().query, cid, _who(x_user_email), body.text)
+
+
+@router.post("/claims/{cid}/deny")
+def deny(cid: str, body: Text, x_user_email: str | None = Header(default=None)) -> dict:
+    return _call(claims().deny, cid, _who(x_user_email), body.text, body.clause)
+
+
+@router.post("/claims/{cid}/discharge")
+def discharge(cid: str, body: Discharge, x_user_email: str | None = Header(default=None)) -> dict:
+    return _call(claims().discharge, cid, _who(x_user_email), body.bill_text, body.room_days)
+
+
+@router.post("/claims/{cid}/settle")
+def settle(cid: str, body: Amount, x_user_email: str | None = Header(default=None)) -> dict:
+    return _call(claims().settle, cid, _who(x_user_email), body.amount, body.note)

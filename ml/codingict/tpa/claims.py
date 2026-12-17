@@ -1,0 +1,185 @@
+"""A cashless claim from pre-authorisation to settlement, as a TPA desk runs it.
+
+  requested --approve--> approved --enhance--> enhancement_requested --approve--> approved
+      |                     |                                                         |
+      +--query/deny         +--discharge (final bill) --> discharged --settle--> settled
+                                                              |--query (back to the hospital)
+
+The system prepares every figure: at discharge it reads the final bill, runs the arithmetic checks and risk indicators,
+applies the policy, and proposes a settlement capped by the approved amount and the remaining sum insured. Money is only
+ever approved or settled by a person, and never by the person who raised the request. Every step is an event with
+actor, time, amount and note.
+"""
+from __future__ import annotations
+
+import json
+import sqlite3
+import threading
+import time
+import uuid
+from pathlib import Path
+
+OPEN = {"requested", "approved", "enhancement_requested", "discharged", "query"}
+
+
+class ClaimError(ValueError):
+    pass
+
+
+def _r(x: float) -> float:
+    return round(float(x), 2)
+
+
+class Claims:
+    def __init__(self, path: Path):
+        self.lock = threading.Lock()
+        self.db = sqlite3.connect(str(path), check_same_thread=False, timeout=30)
+        self.db.execute("""CREATE TABLE IF NOT EXISTS tpa_claims (id TEXT PRIMARY KEY, created REAL, state TEXT, body TEXT)""")
+        self.db.execute("""CREATE TABLE IF NOT EXISTS tpa_events (id TEXT PRIMARY KEY, claim TEXT, at REAL, kind TEXT,
+                           actor TEXT, body TEXT)""")
+        self.db.commit()
+
+    # ------------------------------------------------------------------ storage
+    def _save(self, c: dict) -> None:
+        self.db.execute("INSERT INTO tpa_claims VALUES (?,?,?,?) ON CONFLICT(id) DO UPDATE SET state=excluded.state, body=excluded.body",
+                        (c["id"], c["created"], c["state"], json.dumps(c)))
+
+    def _event(self, cid: str, kind: str, actor: str | None, body: dict) -> None:
+        self.db.execute("INSERT INTO tpa_events VALUES (?,?,?,?,?,?)",
+                        (f"te-{uuid.uuid4().hex[:12]}", cid, time.time(), kind, actor, json.dumps(body, default=str)))
+
+    def get(self, cid: str) -> dict:
+        r = self.db.execute("SELECT body FROM tpa_claims WHERE id=?", (cid,)).fetchone()
+        if not r:
+            raise LookupError(f"no claim {cid}")
+        c = json.loads(r[0])
+        c["events"] = [{"at": e[0], "kind": e[1], "actor": e[2], **json.loads(e[3])} for e in
+                       self.db.execute("SELECT at, kind, actor, body FROM tpa_events WHERE claim=? ORDER BY at", (cid,)).fetchall()]
+        return c
+
+    def list(self, state: str | None = None) -> list[dict]:
+        q = "SELECT body FROM tpa_claims" + (" WHERE state=?" if state else "") + " ORDER BY created DESC LIMIT 200"
+        out = []
+        for (b,) in self.db.execute(q, (state,) if state else ()).fetchall():
+            c = json.loads(b)
+            out.append({k: c.get(k) for k in ("id", "created", "state", "patient", "hospital", "policy_id", "approved_total",
+                                               "estimate", "proposed_settlement", "settled_amount")})
+        return out
+
+    # ------------------------------------------------------------------ steps
+    def request(self, actor: str, patient: str, hospital: str, policy: dict, policy_id: str, diagnosis: str,
+                estimate: float, planned_days: int | None = None, encounter_id: str | None = None) -> dict:
+        if estimate <= 0:
+            raise ClaimError("the pre-authorisation estimate must be more than zero")
+        si = float(policy.get("sum_insured") or 0) - float(policy.get("used_sum_insured") or 0)
+        c = {"id": f"tpa-{uuid.uuid4().hex[:10]}", "created": time.time(), "state": "requested", "patient": patient,
+             "hospital": hospital, "policy_id": policy_id, "policy": policy, "diagnosis": diagnosis, "encounter_id": encounter_id,
+             "estimate": _r(estimate), "planned_days": planned_days, "requested_by": actor, "approved_total": 0.0,
+             "sum_insured_left": _r(si), "notes": []}
+        if estimate > si:
+            c["notes"].append(f"Estimate {estimate:,.2f} is above the sum insured left ({si:,.2f}); at most {si:,.2f} can be approved.")
+        with self.lock:
+            self._save(c)
+            self._event(c["id"], "PreauthRequested", actor, {"estimate": c["estimate"], "diagnosis": diagnosis})
+            self.db.commit()
+        return self.get(c["id"])
+
+    def _approver(self, c: dict, actor: str | None, raised_by: str | None) -> None:
+        if not actor:
+            raise ClaimError("an approval needs a named person")
+        if raised_by and actor.lower() == raised_by.lower():
+            raise ClaimError("the person who raised a request cannot approve it")
+
+    def approve(self, cid: str, actor: str, amount: float, note: str = "") -> dict:
+        c = self.get(cid)
+        if c["state"] not in ("requested", "enhancement_requested", "query"):
+            raise ClaimError(f"nothing to approve: the claim is {c['state']}")
+        self._approver(c, actor, c.get("enhancement_by") if c["state"] == "enhancement_requested" else c["requested_by"])
+        if amount <= 0:
+            raise ClaimError("the approved amount must be more than zero")
+        if amount > c["sum_insured_left"] + 0.005:
+            raise ClaimError(f"{amount:,.2f} is above the sum insured left ({c['sum_insured_left']:,.2f})")
+        kind = "EnhancementApproved" if c["state"] == "enhancement_requested" else "PreauthApproved"
+        c.update(state="approved", approved_total=_r(amount))
+        with self.lock:
+            self._save(c); self._event(cid, kind, actor, {"approved_total": c["approved_total"], "note": note}); self.db.commit()
+        return self.get(cid)
+
+    def enhance(self, cid: str, actor: str, new_estimate: float, reason: str) -> dict:
+        c = self.get(cid)
+        if c["state"] != "approved":
+            raise ClaimError("an enhancement can only follow an approval")
+        if new_estimate <= c["approved_total"]:
+            raise ClaimError("the new estimate must be above the amount already approved")
+        if not reason.strip():
+            raise ClaimError("say why more is needed (for example, a longer stay or a change of procedure)")
+        c.update(state="enhancement_requested", estimate=_r(new_estimate), enhancement_by=actor)
+        with self.lock:
+            self._save(c); self._event(cid, "EnhancementRequested", actor, {"estimate": c["estimate"], "reason": reason}); self.db.commit()
+        return self.get(cid)
+
+    def query(self, cid: str, actor: str, question: str) -> dict:
+        c = self.get(cid)
+        if c["state"] not in ("requested", "enhancement_requested", "discharged"):
+            raise ClaimError(f"no open step to query: the claim is {c['state']}")
+        if not question.strip():
+            raise ClaimError("write the question for the hospital")
+        c.update(state="query", query_from=c["state"])
+        with self.lock:
+            self._save(c); self._event(cid, "QueryRaised", actor, {"question": question}); self.db.commit()
+        return self.get(cid)
+
+    def deny(self, cid: str, actor: str, reason: str, clause: str) -> dict:
+        c = self.get(cid)
+        if c["state"] not in OPEN:
+            raise ClaimError(f"the claim is already {c['state']}")
+        self._approver(c, actor, c["requested_by"])
+        if not reason.strip() or not clause.strip():
+            raise ClaimError("a denial needs a reason and the policy clause it rests on")
+        c.update(state="denied")
+        with self.lock:
+            self._save(c); self._event(cid, "Denied", actor, {"reason": reason, "clause": clause}); self.db.commit()
+        return self.get(cid)
+
+    def discharge(self, cid: str, actor: str, bill_text: str, room_days: int | None = None) -> dict:
+        from ..bill import parse_bill
+        from ..policy import calculate
+        c = self.get(cid)
+        if c["state"] not in ("approved", "query"):
+            raise ClaimError("the final bill comes after an approval")
+        bill = parse_bill(bill_text)
+        if not bill["items"]:
+            raise ClaimError("no charge lines could be read from the final bill")
+        est = calculate(bill, c["policy"], room_days)
+        payable = est["totals"]["payable"]
+        proposed = _r(min(payable, c["approved_total"], c["sum_insured_left"]))
+        gap = []
+        if payable > c["approved_total"] + 0.005:
+            gap.append(f"The policy would pay {payable:,.2f} but only {c['approved_total']:,.2f} was approved: "
+                       "an enhancement is needed for the rest, or the patient pays it.")
+        c.update(state="discharged", final_bill={k: bill[k] for k in ("items", "line_total", "tax", "bill_total", "checks", "risk")},
+                 policy_estimate=est["totals"], estimate_steps=est["steps"], proposed_settlement=proposed,
+                 patient_share=_r(est["totals"]["billed"] + (est["totals"].get("tax") or 0) - proposed), discharge_notes=gap)
+        with self.lock:
+            self._save(c)
+            self._event(cid, "FinalBillSubmitted", actor, {"bill_total": bill.get("bill_total"), "proposed_settlement": proposed,
+                                                           "findings": bill["checks"]["findings"], "risk": [r["code"] for r in bill["risk"]]})
+            self.db.commit()
+        return self.get(cid)
+
+    def settle(self, cid: str, actor: str, amount: float, note: str = "") -> dict:
+        c = self.get(cid)
+        if c["state"] != "discharged":
+            raise ClaimError("settlement comes after the final bill")
+        self._approver(c, actor, c["requested_by"])
+        cap = min(c["approved_total"], c["sum_insured_left"])
+        if amount < 0 or amount > cap + 0.005:
+            raise ClaimError(f"the settlement must be between 0 and {cap:,.2f} (approved amount and sum insured left)")
+        if abs(amount - c["proposed_settlement"]) > 0.005 and not note.strip():
+            raise ClaimError("the amount differs from the proposed settlement: add a note saying why")
+        c.update(state="settled", settled_amount=_r(amount), settled_by=actor)
+        with self.lock:
+            self._save(c)
+            self._event(cid, "Settled", actor, {"amount": c["settled_amount"], "proposed": c["proposed_settlement"], "note": note})
+            self.db.commit()
+        return self.get(cid)

@@ -3,6 +3,7 @@
 // Floating assistant. It answers from live data on the server and proposes actions. Navigation
 // runs at once; anything that changes data (running a note) waits for a button press here.
 import { useEffect, useRef, useState } from "react";
+import Avatar from "@/components/Avatar";
 import { useRouter } from "next/navigation";
 import { api } from "@/lib/api";
 
@@ -11,12 +12,13 @@ type Msg = { role: "user" | "bot"; text: string; actions?: Action[]; done?: bool
 type Reply = { text: string; actions: Action[]; chips: string[] };
 
 const KEY = "codingict.assistant";
-const HELLO: Msg = { role: "bot", text: "Hi, I'm Nuclei. I can check the review queue, explain how an encounter was coded, run a note you paste, or take you to a screen. What do you need?" };
+const HELLO: Msg = { role: "bot", text: "Hi, I'm Ira. I can check the review queue, explain how an encounter was coded, run a note you paste, or take you to a screen. What do you need?" };
 const START = ["What is waiting for review?", "Summarise today", "List my flows", "How do I upload a scan?"];
 
 export default function Assistant() {
   const router = useRouter();
   const [open, setOpen] = useState(false);
+  useEffect(() => { window.dispatchEvent(new CustomEvent("codingict:assistant-open", { detail: open })); }, [open]);
   const [msgs, setMsgs] = useState<Msg[]>([HELLO]);
   const [chips, setChips] = useState<string[]>(START);
   const [text, setText] = useState("");
@@ -36,7 +38,9 @@ export default function Assistant() {
       if ((e.ctrlKey || e.metaKey) && e.key === "/") { e.preventDefault(); setOpen((o) => !o); }
     };
     window.addEventListener("keydown", k);
-    return () => window.removeEventListener("keydown", k);
+    const toggle = () => setOpen((o) => !o);   // Ira (IraDock) opens the assistant
+    window.addEventListener("codingict:assistant", toggle);
+    return () => { window.removeEventListener("keydown", k); window.removeEventListener("codingict:assistant", toggle); };
   }, []);
 
   async function send(raw: string) {
@@ -88,11 +92,11 @@ export default function Assistant() {
         </button>
       )}
       {open && (
-        <section className="asst" aria-label="Nuclei assistant">
+        <section className="asst" aria-label="Ira, the assistant">
           <header>
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/nuclei.png" alt="" width={24} height={24} />
-            <strong>Nuclei</strong>
+            <Avatar mood="idle" size={26} label="Ira" />
+            <strong>Ira</strong>
             <span className="small muted">Answers from your live data</span>
             <span className="spacer" />
             <button className="icon" onClick={() => { setMsgs([HELLO]); setChips(START); }} title="Clear conversation">Clear</button>

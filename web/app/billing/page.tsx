@@ -10,6 +10,7 @@ type Bill = {
   patient: string | null; policy_no: string | null; tpa_or_insurer: string | null; admission_date: string | null; discharge_date: string | null;
   items: Item[]; line_total: number; tax: number | null; bill_total: number | null; icd10_codes: string[];
   checks: { ok: boolean; findings: string[] };
+  risk?: { code: string; level: "review" | "note"; what: string; why: string; rule_out_first: string }[];
 };
 type Line = { description: string; category: string; billed: number; allowed: number; reasons: string[] };
 type Calc = {
@@ -148,6 +149,17 @@ export default function Billing() {
               </tbody>
             </table>
             {bill.checks.findings.map((f, k) => <div key={k} className="err" role="status">{f}</div>)}
+            {!!bill.risk?.length && (
+              <div className="card" style={{ borderColor: "#c98a12" }}>
+                <strong>Worth a second look</strong>
+                <p className="muted small" style={{ margin: "4px 0 8px" }}>Prompts for a reviewer, not findings of fraud. Rule out the usual explanation first.</p>
+                <ul className="small" style={{ margin: 0 }}>
+                  {bill.risk.map((r) => (
+                    <li key={r.code}><strong>{r.what}</strong> {r.why}. <span className="muted">Rule out first: {r.rule_out_first}.</span></li>
+                  ))}
+                </ul>
+              </div>
+            )}
             {bill.checks.ok && <div className="muted">The lines add up to the bill total.</div>}
           </>
         )}
