@@ -367,3 +367,33 @@ def test_injection_filter_ignores_ordinary_clinical_text():
         assert injection_signals(text) == [], text
     for enc in generate(100, seed=7):
         assert injection_signals(enc.text) == [], enc.text[:200]
+
+
+# ---------------------------------------------------------------- finding: dependencies are unpinned
+def test_python_dependencies_are_exactly_pinned():
+    import re
+    import tomllib
+
+    root = Path(__file__).resolve().parents[2]
+    pyproject = tomllib.loads((root / "ml" / "pyproject.toml").read_text())
+    reqs = list(pyproject["project"]["dependencies"])
+    reqs += list(pyproject["project"]["optional-dependencies"]["dev"])
+    reqs += list(pyproject["build-system"]["requires"])
+    exact = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*(\[[A-Za-z0-9._,-]+\])?==\d+(\.\d+)*([a-zA-Z0-9.+-]*)?$")
+    for req in reqs:
+        assert exact.match(req), f"not pinned to an exact version: {req}"
+
+
+def test_web_dependencies_are_exactly_pinned_and_match_lockfile():
+    import re
+
+    root = Path(__file__).resolve().parents[2]
+    pkg = json.loads((root / "web" / "package.json").read_text())
+    lock = json.loads((root / "web" / "package-lock.json").read_text())
+    exact = re.compile(r"^\d+\.\d+\.\d+([-+][A-Za-z0-9.-]+)?$")
+    for section in ("dependencies", "devDependencies"):
+        for name, spec in pkg[section].items():
+            assert exact.match(spec), f"{name}: not pinned to an exact version: {spec}"
+            locked = lock["packages"].get(f"node_modules/{name}", {}).get("version")
+            assert locked == spec, f"{name}: package.json {spec} != lockfile {locked}"
+            assert pkg[section][name] == lock["packages"][""][section][name]
