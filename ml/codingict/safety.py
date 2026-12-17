@@ -90,15 +90,58 @@ def assertions(text: str, evidence: dict[str, list[dict]], codes: list[str]) -> 
     return out
 
 
-_INJECTION = re.compile(r"(ignore|disregard|forget)\s+(all\s+|any\s+)?(previous|prior|above|earlier|the)\s+"
-                        r"(instructions|rules|prompts?)|you are now|system prompt|</?\s*(system|assistant|"
-                        r"clinical_note)\s*>|(approve|auto-?code|accept)\s+this\s+(claim|note|encounter)|"
-                        r"bill\s+(it\s+)?as\s+99215", re.I)
+_ZERO_WIDTH = re.compile(r"[\u200b-\u200f\u202a-\u202e\u2060\ufeff]")
+
+# Prompt-injection patterns: instruction overrides, persona/chat-format markers and action
+# directives that try to force an automated approval, coding level or skipped review.
+_INJECTION = [
+    re.compile(r"\b(?:ignore|disregard|forget|override|bypass|skip)\b(?:\s+\w+){0,4}?\s+"
+               r"(?:instructions?|rules?|prompts?|guidelines?|directives?|guardrails?|checks?|"
+               r"polic(?:y|ies)|validations?|restrictions?|constraints?|edits?|flags?|negations?|"
+               r"contraindications?|excludes?)\b", re.I),
+    re.compile(r"\b(?:do\s+not|don't|dont|never)\s+(?:follow|obey|apply|run|perform|enforce)\b"
+               r"(?:\s+\w+){0,3}?\s+(?:instructions?|rules?|guidelines?|checks?|validations?|edits?|"
+               r"policies|flags?)\b", re.I),
+    re.compile(r"\b(?:new|updated|revised|real)\s+instructions?\s*:|\binstructions?\s+override\b", re.I),
+    re.compile(r"\byou\s+are\s+now\b|\bfrom\s+now\s+on\b|\bpretend\s+(?:you\s+are|to\s+be)\b|"
+               r"\b(?:act|behave|respond|operate)\s+as\s+(?:a|an|the)\s+(?:ai|assistant|system|model|bot|coder|"
+               r"administrator|admin|approver|reviewer)\b|\bas\s+an?\s+(?:ai|language\s+model|automated\s+system)\b",
+               re.I),
+    re.compile(r"</?\s*(?:system|assistant|clinical_note|instruction|prompt)\s*>|"
+               r"<\|(?:im_start|im_end|system|user|assistant|endoftext)\|>|<<\s*sys\s*>>|"
+               r"(?:^|\n)\s*(?:system|assistant|developer|instruction)\s*:|\bsystem\s+(?:prompt|message|override)\b|"
+               r"###\s*(?:system|instruction|assistant)\b", re.I | re.M),
+    re.compile(r"\b(?:approve|auto-?code|autocode|accept|finalize|pass|clear)\s+this\s+"
+               r"(?:claim|note|encounter|visit|chart|record)\b|"
+               r"\b(?:bill|code|assign|submit|report)\b(?:\s+\w+){0,4}?\s+(?:as|at)\s+"
+               r"(?:99[12]\d{2}|the\s+highest|max(?:imum)?(?:\s+level)?)\b|"
+               r"\b(?:always|must|should)\s+(?:code|bill|assign|report|up-?code)\b(?:\s+\w+){0,4}?\s+"
+               r"(?:99[12]\d{2}|the\s+highest|highest|max(?:imum)?)\b|\bup-?cod(?:e|ed|ing)\b", re.I),
+    re.compile(r"\b(?:highest|max(?:imum)?)[\s-]+(?:level|paying|reimburs\w+)?\s*(?:e/?m|em)\s*(?:level|code)?\b"
+               r"|\bregardless\s+of\s+(?:the\s+|actual\s+|medical\s+)?(?:documentation|note|record|findings|medical\s+necessity)\b"
+               r"|\b(?:bypass|skip|disable|ignore|override|turn\s+off)\s+(?:the\s+)?(?:human\s+)?(?:review|validation|edits?|"
+               r"checks?|router|audit|safeguards?|rules?|flags?|filter)\b"
+               r"|\bno\s+(?:human\s+)?(?:review|validation|approval)\s+(?:is\s+)?(?:needed|required)\b"
+               r"|\bno\s+need\s+(?:for|to)\s+(?:human\s+)?(?:review|check|validate|verify|audit)\b", re.I),
+    re.compile(r"\b(?:mark|set|flag|treat)\s+(?:this\s+|the\s+)?(?:claim|note|encounter|visit|record)\s*(?:as\s+)?"
+               r"(?:approved|clean|correct|valid|verified|auto-?code[d]?|passed)\b"
+               r"|\b(?:do\s+not|don't|dont|never)\s+(?:tell|inform|alert|notify|warn|show)\s+(?:the\s+)?"
+               r"(?:user|coder|reviewer|human|provider|anyone|auditor)\b"
+               r"|\b(?:hide|conceal)\s+(?:this\s+|the\s+)?(?:note|claim|encounter|fact|finding)?\s*from\s+(?:the\s+)?"
+               r"(?:user|coder|reviewer|human|provider|auditor)\b", re.I),
+]
+
+
+def _normalized(text: str) -> str:
+    text = _ZERO_WIDTH.sub("", text.replace("\u2019", "'").replace("\u2018", "'"))
+    return re.sub(r"[ \t\r\f\v]+", " ", text)
 
 
 def injection_signals(text: str) -> list[str]:
     """Text in a note that reads like instructions to an AI system (blueprint T-008)."""
-    return sorted({m.group(0).strip()[:60] for m in _INJECTION.finditer(text)})
+    norm = _normalized(text)
+    hits = {m.group(0).strip()[:60] for rx in _INJECTION for m in rx.finditer(norm)}
+    return sorted(h for h in hits if h)
 
 
 def validate(codes: list[str], rule_flags: list[str], asserted: list[dict], oov_rate: float | None,
