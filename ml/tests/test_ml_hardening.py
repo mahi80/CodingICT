@@ -192,3 +192,33 @@ def test_workspace_review_validates_direct_calls(pipe, tmp_path):  # noqa: F811
     assert ws.view("enc-val")["status"] == "pending_review"
     done = ws.review("enc-val", "approve", reviewer="coder@example.com")
     assert done["status"] == "finalized"
+
+
+# ---------------------------------------------------------------- finding: the promotion gate drops a case
+def _cmp(test=(0.995, 0.995), fb=(0.90, 0.90)):
+    return {"test_claim_accuracy": {"base": test[0], "new": test[1]},
+            "feedback_holdout_claim_accuracy": {"base": fb[0], "new": fb[1]}}
+
+
+def test_promotion_gate_blocks_single_dropped_case_by_default():
+    from codingict.rl import promotion_decision
+
+    routing = {"auto_accuracy": 0.99, "automation_rate": 0.5}
+    # 199/200 -> 198/200: one case lost on the frozen test set blocks promotion
+    assert promotion_decision(_cmp(test=(199 / 200, 198 / 200)), routing, 0.98) == "rejected: test accuracy dropped"
+    assert promotion_decision(_cmp(fb=(0.90, 0.89)), routing, 0.98) == "rejected: feedback holdout dropped"
+    assert promotion_decision(_cmp(), routing, 0.98) == "promoted"
+    assert promotion_decision(_cmp(), {"auto_accuracy": 0.975, "automation_rate": 0.5}, 0.98) == \
+        "rejected: auto-coded precision below target"
+    assert promotion_decision(_cmp(), {"auto_accuracy": None, "automation_rate": 0.0}, 0.98) == "promoted"
+
+
+def test_promotion_gate_tolerance_is_explicit_and_applies_to_precision():
+    from codingict.rl import promotion_decision
+
+    routing = {"auto_accuracy": 0.975, "automation_rate": 0.5}
+    assert promotion_decision(_cmp(test=(0.995, 0.995)), routing, 0.98, tolerance=0.0) == \
+        "rejected: auto-coded precision below target"
+    assert promotion_decision(_cmp(test=(199 / 200, 198 / 200)), routing, 0.98, tolerance=0.006) == "promoted"
+    assert promotion_decision(_cmp(test=(199 / 200, 193 / 200)), routing, 0.98, tolerance=0.006) == \
+        "rejected: test accuracy dropped"

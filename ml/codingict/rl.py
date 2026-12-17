@@ -117,11 +117,14 @@ def grpo_finetune(coder: TransformerCoder, encs: list[Encounter], group: int = 8
             "kl_coef": kl_coef, "fp_weight": fp_weight, "n_feedback": len(encs)}
 
 
-def promotion_decision(cmp: dict, routing: dict, target: float, tolerance: float = 0.005) -> str:
-    """The release gate (blueprint T-015): block promotion on any regression; the old champion stays live."""
+def promotion_decision(cmp: dict, routing: dict, target: float, tolerance: float = 0.0) -> str:
+    """The release gate (blueprint T-015): block promotion on any regression by default; the old champion stays live.
+
+    `tolerance` is the only way to allow a drop, and it applies to every check (test accuracy,
+    feedback holdout and auto-coded precision), never silently."""
     ok_test = cmp["test_claim_accuracy"]["new"] >= cmp["test_claim_accuracy"]["base"] - tolerance
     ok_fb = cmp["feedback_holdout_claim_accuracy"]["new"] >= cmp["feedback_holdout_claim_accuracy"]["base"] - tolerance
-    ok_auto = (routing["auto_accuracy"] or 0) >= target - 0.01 or routing["automation_rate"] == 0
+    ok_auto = (routing["auto_accuracy"] or 0) >= target - tolerance or routing["automation_rate"] == 0
     failed = [n for n, ok in [("test accuracy dropped", ok_test), ("feedback holdout dropped", ok_fb),
                               ("auto-coded precision below target", ok_auto)] if not ok]
     return "promoted" if not failed else "rejected: " + ", ".join(failed)
@@ -148,7 +151,8 @@ def main() -> None:
     ap.add_argument("--lr", type=float, default=3e-5)
     ap.add_argument("--kl", type=float, default=0.05)
     ap.add_argument("--holdout", type=float, default=0.2, help="share of feedback kept for evaluation")
-    ap.add_argument("--tolerance", type=float, default=0.005, help="max allowed drop in test claim accuracy")
+    ap.add_argument("--tolerance", type=float, default=0.0,
+                    help="max allowed drop in claim accuracy and auto-coded precision (default 0: any regression blocks)")
     ap.add_argument("--champion", type=Path, default=None, help="champion.json to update when promoted")
     args = ap.parse_args()
     if args.out.resolve() == args.base.resolve():
