@@ -6,6 +6,8 @@ services:
   - type: pserv
     name: codingict-api
     runtime: docker
+    region: singapore         # must be the region of your Postgres: its Internal Database URL only works there,
+                              # and a service's region cannot be changed after it is created
     dockerfilePath: ./ml/Dockerfile
     dockerContext: .
     plan: standard            # 2 GB RAM: PyTorch + models + RL fine-tuning. A private service needs a paid plan.
@@ -46,6 +48,7 @@ services:
   - type: web
     name: codingict-web
     runtime: node
+    region: singapore         # same region as the API, so the private network connects them
     rootDir: web
     plan: starter
     buildCommand: npm ci && npm run build

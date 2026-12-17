@@ -62,13 +62,21 @@ class DB:
         else:
             self.kind = "sqlite"
             self.schema = None
-            Path(sqlite_path).parent.mkdir(parents=True, exist_ok=True)
-            self.conn = sqlite3.connect(str(sqlite_path), check_same_thread=False)
+            self.path = Path(sqlite_path)
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            self.conn = self._sqlite()
+
+    def _sqlite(self) -> sqlite3.Connection:
+        conn = sqlite3.connect(str(self.path), check_same_thread=False, timeout=30)
+        conn.execute("PRAGMA journal_mode=WAL")  # this connection and the checkpointer's don't block each other's reads
+        return conn
 
     def execute(self, sql: str, params: Any = ()) -> _Rows:
         if self.kind == "sqlite":
-            with self._lock:
-                return _Rows(self.conn.execute(sql, tuple(params)).fetchall())
+            with self._lock:  # one statement at a time on this connection, committed before the lock is released
+                rows = self.conn.execute(sql, tuple(params)).fetchall()
+                self.conn.commit()
+                return _Rows(rows)
         with self.pool.connection() as conn:
             cur = conn.execute(sql.replace("?", "%s"), tuple(params))
             return _Rows(cur.fetchall() if cur.description else [])
@@ -82,7 +90,10 @@ class DB:
         """LangGraph saver on the same database: paused review threads survive restarts and redeploys."""
         if self.kind == "sqlite":
             from langgraph.checkpoint.sqlite import SqliteSaver
-            return SqliteSaver(self.conn)
+            # Its own connection: SqliteSaver locks only its own statements, so on a shared connection a flow's
+            # checkpoint writes interleave with another request thread's index writes and SQLite raises
+            # "cannot start a transaction within a transaction".
+            return SqliteSaver(self._sqlite())
         from langgraph.checkpoint.postgres import PostgresSaver
         saver = PostgresSaver(postgres_pool(self.url, self.schema, dict_rows=True))
         saver.setup()

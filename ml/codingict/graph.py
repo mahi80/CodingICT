@@ -47,6 +47,7 @@ class Workspace:
         self._graphs: dict[str, tuple[float, Any]] = {}
         # SQLite file by default; PostgreSQL when DATABASE_URL is set (see db.py).
         self.conn = DB(self.root / "workflow.sqlite", db_url, db_schema)
+        self._review_locks = [threading.Lock() for _ in range(64)]  # one reviewer at a time per encounter
         self.conn.execute("""CREATE TABLE IF NOT EXISTS encounters (
             id TEXT PRIMARY KEY, created DOUBLE PRECISION, flow_id TEXT, specialty TEXT, status TEXT,
             decision TEXT, router_score DOUBLE PRECISION, n_codes INTEGER, queue TEXT, preview TEXT)""")
@@ -269,9 +270,15 @@ class Workspace:
         self._log_outcome(eid, out, actor)
         return out
 
-    def review(self, eid: str, action: str, codes: list[str] | None = None, em: str | None = None,
-               note: str | None = None, reason: str | None = None, reviewer: str | None = None,
-               to_queue: str | None = None) -> dict:
+    def review(self, eid: str, *args, **kwargs) -> dict:
+        """Resume a paused encounter with a coder's decision. Two coders acting on the same encounter are
+        handled one after the other, so the second one is told it is no longer waiting for review."""
+        with self._review_locks[hash(eid) % len(self._review_locks)]:
+            return self._review(eid, *args, **kwargs)
+
+    def _review(self, eid: str, action: str, codes: list[str] | None = None, em: str | None = None,
+                note: str | None = None, reason: str | None = None, reviewer: str | None = None,
+                to_queue: str | None = None) -> dict:
         fid = self._flow_of(eid)
         if fid is None:
             raise KeyError(eid)

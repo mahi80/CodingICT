@@ -74,7 +74,7 @@ class UserStore:
         now = time.time()
         if self.get(email) is None:
             status = "approved" if auto_approve(email, provider, verified) else "pending"
-            self.db.execute("insert into users values (?,?,?,?,?,?,?,?)",
+            self.db.execute("insert into users values (?,?,?,?,?,?,?,?) on conflict (email) do nothing",
                             (email, name, provider, status, now, now, None, None))
         else:
             self.db.execute("update users set last_login = ?, name = coalesce(?, name), provider = coalesce(?, provider)"

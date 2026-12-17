@@ -83,7 +83,7 @@ npm install && npm run dev                            # http://localhost:3000
 
 Or `docker compose up` (set `AUTH_SECRET`, and the sign-in variables below, in your shell or a `.env` file).
 
-Tests: `cd ml && pytest` (57 tests: rules, MDM, pipeline, LangGraph pause/resume, flow validation, GRPO, LLM routing with a fake model, sign-in approval, backend token, the blueprint's Appendix B safety scenarios, claim edits with effective dates and replay, and shadow mode). `cd web && npm run typecheck && npm run build`.
+Tests: `cd ml && pytest` (60 tests: rules, MDM, pipeline, LangGraph pause/resume, flow validation, GRPO, LLM routing with a fake model, sign-in approval, backend token, the blueprint's Appendix B safety scenarios, claim edits with effective dates and replay, shadow mode, and several request threads at once). `cd web && npm run typecheck && npm run build`.
 
 ## Train on your own data
 
