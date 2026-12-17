@@ -3,6 +3,8 @@ import { redirect } from "next/navigation";
 import { auth, AUTH_DISABLED, PROVIDERS, signIn } from "@/auth";
 import IntroVideo from "@/components/IntroVideo";
 import EvidenceNote from "@/components/EvidenceNote";
+import PipelineStack from "@/components/PipelineStack";
+import TrustRing from "@/components/TrustRing";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = {
@@ -10,28 +12,7 @@ export const metadata: Metadata = {
   description: "Reads the clinical note and produces ICD-10-CM codes and the E/M level, with evidence for every code and a human whenever it is unsure.",
 };
 
-const STEPS = [
-  ["Read", "A transformer trained on your own labeled notes finds the clinical concepts and marks the words behind each one."],
-  ["Apply the guidelines", "ICD-10-CM guideline rules turn concepts into final codes. Medical decision-making rules set the E/M level."],
-  ["Decide", "It auto-codes only where it can meet your precision target. Anything it is unsure about goes to a coder."],
-  ["Learn", "Each approval or correction is a reward. A new model goes live only if it beats the current one on held-out data."],
-];
-
 const TICKER = ["E11.22", "N18.30", "I10", "E78.5", "J20.9", "M54.50", "F41.1", "Z23", "99213", "99214", "R05.9", "K21.9", "E03.9", "G47.00", "99203", "M17.11", "J45.909", "99215", "N39.0", "Z00.00"];
-
-const TRUST = [
-  ["Evidence for every code", "Each code links to the sentence that supports it, so coders and auditors see why it was chosen."],
-  ["Fails safe", "Unsure, conflicting or flagged claims go to a person, never straight to the payer."],
-  ["Clean claims, not just codes", "Versioned pre-bill edits check each claim against the payer's rules on the date of service. Any past decision can be replayed."],
-  ["Private by design", "Run the LLM locally with Ollama. Sign in with Google or Microsoft; only approved people get in."],
-];
-
-const CONTROL = [
-  ["Autonomy you earn", "Start in shadow mode: coders confirm every claim while the system's would-be decisions are measured. Turn automation on only where agreement is proven."],
-  ["Learns from your coders", "Reviews feed reinforcement learning, behind a promotion gate that blocks regressions."],
-  ["Your data, no code", "Upload labeled notes as CSV or JSON and train. AutoML picks the models and thresholds."],
-  ["Your workflow", "Drag and drop flows: specialty queues, rule checks, an LLM second opinion, webhooks, all on LangGraph."],
-];
 
 export default async function Welcome({ searchParams }: { searchParams: Promise<{ callbackUrl?: string; error?: string }> }) {
   const sp = await searchParams;
@@ -59,14 +40,6 @@ export default async function Welcome({ searchParams }: { searchParams: Promise<
       ))}
       {PROVIDERS.length === 0 && <p className="err">No sign-in provider is configured on this server.</p>}
     </div>
-  );
-
-  const list = (items: string[][]) => (
-    <dl className="rules">
-      {items.map(([t, d]) => (
-        <div key={t}><dt>{t}</dt><dd>{d}</dd></div>
-      ))}
-    </dl>
   );
 
   return (
@@ -108,7 +81,7 @@ export default async function Welcome({ searchParams }: { searchParams: Promise<
       </div>
 
       <section className="land-film" aria-label="Walkthrough video">
-        <div className="wrap">
+        <div className="wrap film-grid">
           <div className="film-head">
             <h2>From any document to a reviewed claim</h2>
             <p>A 72-second screen recording of the live app: upload, read, code, flow health, human review, assistant.</p>
@@ -117,24 +90,17 @@ export default async function Welcome({ searchParams }: { searchParams: Promise<
         </div>
       </section>
 
-      <section id="how" className="wrap land-how">
-        <h2>How a note becomes a claim</h2>
-        <ol className="path">
-          {STEPS.map(([t, d], i) => (
-            <li key={t}>
-              <span className="num">{i + 1}</span>
-              <b>{t}</b>
-              <p>{d}</p>
-            </li>
-          ))}
-        </ol>
+      <section id="how" className="land-how">
+        <div className="wrap">
+          <h2>How a note becomes a claim</h2>
+          <PipelineStack />
+        </div>
       </section>
 
-      <section className="wrap land-why">
-        <h2>Why teams trust it</h2>
-        <div className="two">
-          <div><h3>Trust</h3>{list(TRUST)}</div>
-          <div><h3>Control</h3>{list(CONTROL)}</div>
+      <section className="land-why">
+        <div className="wrap">
+          <h2>Why teams trust it</h2>
+          <TrustRing />
         </div>
       </section>
 
