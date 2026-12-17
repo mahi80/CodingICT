@@ -100,15 +100,21 @@ def seed_claims(ws, cases: list[dict], spec: dict) -> list[dict]:
         from .rcm.claims import UsClaims
         from .rcm_api import SYNTHETIC
         us = UsClaims(ws.root / "us_claims.sqlite")
+        how = "The auto-coded encounter"
+        if not auto:  # e.g. the LLM second opinion disagreed or is not configured: a coder approves one first
+            auto = next((c for c in cases if c["expect"] == "auto" and c.get("got") == "pending_review"), None)
+            if auto:
+                ws.review(auto["encounter_id"], "approve", reviewer="showcase-coder@demo")
+                how = "The encounter, once a coder approved it,"
         enc = ((ws.view(auto["encounter_id"]) or {}).get("claim") if auto else None)
         if not enc:
-            raise ValueError("no auto-coded encounter to bill")
+            raise ValueError("no finalized encounter to bill")
         base = {k: v for k, v in SYNTHETIC.items()} | {"service_date": spec["date_of_service"]
                                                         if spec["date_of_service"] <= time.strftime("%Y-%m-%d")
                                                         else time.strftime("%Y-%m-%d")}
         for key, scen, title, story, want in (
                 ("us-paid", "paid", "US claim: coded, sent, paid",
-                 "The auto-coded encounter becomes a complete 837P, goes to the clearinghouse sandbox, and the 999, 277CA "
+                 f"{how} becomes a complete 837P, goes to the clearinghouse sandbox, and the 999, 277CA "
                  "and 835 come back. The payer paid it with a fee-schedule write-off and a co-payment.", "paid"),
                 ("us-denied", "denied_necessity", "US claim: denied, then worked",
                  "The same kind of claim denied as not medically necessary (CO-50). Draft the appeal from the chart "
