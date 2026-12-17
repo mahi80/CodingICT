@@ -146,6 +146,16 @@ artifacts/champion.json   {"model": "<name>", "previous": ..., "promoted_at": ..
 * The approval status is re-read every 30 seconds, so a revocation takes effect quickly.
 * `app/api/[...path]` forwards to FastAPI with a shared `BACKEND_TOKEN` and the signed-in email. FastAPI rejects any call without the token, and admin endpoints check the email against `ADMIN_EMAILS`. On Render the API is a private service with no public URL.
 
+## Storage (`db.py`)
+
+| Data | Where |
+|---|---|
+| encounters index, audit events, sign-in approvals, LangGraph checkpoints (paused review threads) | PostgreSQL when `DATABASE_URL` is set (schema `CODINGICT_DB_SCHEMA`, default `codingict`; `PostgresSaver`), else SQLite files |
+| models, flows, coder feedback (`feedback.jsonl`), training jobs | the artifacts disk: training subprocesses read them as files |
+
+SQL is written once in SQLite style (`?` parameters, `ON CONFLICT ... DO UPDATE`); `db.py` translates the
+parameters for psycopg and uses a small connection pool that replaces dead connections.
+
 ## Pre-bill claim edits (`edits.py`)
 
 Coding answers "what does the note support?"; edits answer "will this claim be accepted as built?".

@@ -11,17 +11,16 @@ from __future__ import annotations
 
 import json
 import re
-import sqlite3
 import threading
 import time
 import uuid
 from pathlib import Path
 from typing import Any
 
-from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.types import Command
 
 from .codes import EM_LEVELS
+from .db import DB
 from .flow import Ctx, FlowError, compile_flow, default_flows, validate_flow
 from .pipeline import CodingPipeline, specialty_of
 
@@ -34,7 +33,8 @@ def slug(s: str) -> str:
 
 
 class Workspace:
-    def __init__(self, root: Path, default_model: str = "synthetic-v1"):
+    def __init__(self, root: Path, default_model: str = "synthetic-v1", db_url: str | None = None,
+                 db_schema: str | None = None):
         self.root = Path(root)
         self.models_dir = self.root / "models"
         self.flows_dir = self.root / "flows"
@@ -45,17 +45,18 @@ class Workspace:
         self._lock = threading.RLock()
         self._pipes: dict[str, CodingPipeline] = {}
         self._graphs: dict[str, tuple[float, Any]] = {}
-        self.conn = sqlite3.connect(str(self.root / "workflow.sqlite"), check_same_thread=False)
+        # SQLite file by default; PostgreSQL when DATABASE_URL is set (see db.py).
+        self.conn = DB(self.root / "workflow.sqlite", db_url, db_schema)
         self.conn.execute("""CREATE TABLE IF NOT EXISTS encounters (
-            id TEXT PRIMARY KEY, created REAL, flow_id TEXT, specialty TEXT, status TEXT,
-            decision TEXT, router_score REAL, n_codes INTEGER, queue TEXT, preview TEXT)""")
+            id TEXT PRIMARY KEY, created DOUBLE PRECISION, flow_id TEXT, specialty TEXT, status TEXT,
+            decision TEXT, router_score DOUBLE PRECISION, n_codes INTEGER, queue TEXT, preview TEXT)""")
         # Append-only decision log (blueprint EventEnvelope): what happened, who did it, under which versions.
         self.conn.execute("""CREATE TABLE IF NOT EXISTS events (
-            event_id TEXT PRIMARY KEY, encounter_id TEXT, event_type TEXT, occurred_at REAL,
+            event_id TEXT PRIMARY KEY, encounter_id TEXT, event_type TEXT, occurred_at DOUBLE PRECISION,
             producer TEXT, actor TEXT, payload TEXT, versions TEXT)""")
         self.conn.execute("CREATE INDEX IF NOT EXISTS events_enc ON events(encounter_id, occurred_at)")
         self.conn.commit()
-        self.saver = SqliteSaver(self.conn)
+        self.saver = self.conn.checkpointer()
         # Seed each built-in flow once (new ones appear after an upgrade; ones a user deleted stay deleted).
         seeded_path = self.flows_dir / ".seeded"
         seeded = set(json.loads(seeded_path.read_text())) if seeded_path.exists() else \
@@ -203,7 +204,10 @@ class Workspace:
         view = self.view_raw(eid, fid)
         r = view.get("result") or {}
         self.conn.execute(
-            "INSERT OR REPLACE INTO encounters VALUES (?,?,?,?,?,?,?,?,?,?)",
+            "INSERT INTO encounters VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT (id) DO UPDATE SET "
+            "created=excluded.created, flow_id=excluded.flow_id, specialty=excluded.specialty, "
+            "status=excluded.status, decision=excluded.decision, router_score=excluded.router_score, "
+            "n_codes=excluded.n_codes, queue=excluded.queue, preview=excluded.preview",
             (eid, created, fid, specialty_of(view.get("text") or ""), view["status"], r.get("decision"),
              r.get("router_score"), len((view.get("claim") or {}).get("icd10") or r.get("codes") or []),
              (view.get("pending") or {}).get("queue"), (view.get("text") or "")[:180]))
@@ -342,7 +346,7 @@ class Workspace:
 
     def stats(self) -> dict:
         rows = self.conn.execute("SELECT status, COUNT(*) FROM encounters GROUP BY status").fetchall()
-        return dict(rows)
+        return {k: int(v) for k, v in rows}
 
 
 __all__ = ["Workspace", "FlowError"]

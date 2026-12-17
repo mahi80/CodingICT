@@ -3,7 +3,7 @@ services:
     build: { context: ., dockerfile: ml/Dockerfile }
     ports: ["8000:8000"]
     volumes:
-      - artifacts:/app/artifacts   # models, flows, review threads, feedback, datasets (seeded from the image on first run)
+      - artifacts:/app/artifacts   # models, flows, feedback, datasets (seeded from the image on first run)
     environment:
       CODINGICT_ARTIFACTS: /app/artifacts
       BACKEND_TOKEN: ${BACKEND_TOKEN:-change-me}
@@ -13,6 +13,16 @@ services:
       CODINGICT_LLM_PROVIDER: ${CODINGICT_LLM_PROVIDER:-none}
       OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
       CODINGICT_AUTOLEARN_EVERY: ${CODINGICT_AUTOLEARN_EVERY:-50}
+      DATABASE_URL: postgresql://codingict:codingict@db:5432/codingict
+    depends_on: [db]
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: codingict
+      POSTGRES_PASSWORD: codingict   # local-only default; use your own database in production
+      POSTGRES_DB: codingict
+    volumes:
+      - pgdata:/var/lib/postgresql/data
   web:
     build:
       context: .
@@ -29,3 +39,4 @@ services:
     depends_on: [api]
 volumes:
   artifacts:
+  pgdata:

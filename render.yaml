@@ -11,7 +11,7 @@ services:
     plan: standard            # 2 GB RAM: PyTorch + models + RL fine-tuning. A private service needs a paid plan.
     disk:
       name: artifacts
-      mountPath: /app/artifacts   # models, flows, review threads, feedback, users, training jobs
+      mountPath: /app/artifacts   # models, flows, coder feedback, training jobs (database state goes to Postgres)
       sizeGB: 5
     envVars:
       - key: PORT
@@ -20,6 +20,13 @@ services:
         value: /app/artifacts
       - key: BACKEND_TOKEN
         fromService: { type: web, name: codingict-web, envVarKey: BACKEND_TOKEN }
+      # Your existing Render PostgreSQL: paste its *Internal* Database URL. Encounters, the audit log,
+      # sign-in approvals and paused review threads live there, in their own schema. Leave unset to use
+      # SQLite files on the disk instead.
+      - key: DATABASE_URL
+        sync: false
+      - key: CODINGICT_DB_SCHEMA
+        value: codingict
       - key: ADMIN_EMAILS        # who approves sign-ins, comma separated
         sync: false
       - key: APPROVED_EMAILS     # people approved on first sign-in (e.g. a reviewer), comma separated

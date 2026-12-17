@@ -11,9 +11,10 @@ only when this store says `approved`.
 from __future__ import annotations
 
 import os
-import sqlite3
 import time
 from pathlib import Path
+
+from .db import DB
 
 STATUSES = ("pending", "approved", "denied")
 
@@ -48,12 +49,11 @@ def preapproved_emails() -> set[str]:
 
 
 class UserStore:
-    def __init__(self, path: Path):
-        path.parent.mkdir(parents=True, exist_ok=True)
-        self.db = sqlite3.connect(str(path), check_same_thread=False)
+    def __init__(self, path: Path, db_url: str | None = None, db_schema: str | None = None):
+        self.db = DB(path, db_url, db_schema)  # SQLite file, or PostgreSQL when DATABASE_URL is set
         self.db.execute("""create table if not exists users (
             email text primary key, name text, provider text, status text not null,
-            created real, last_login real, decided_by text, decided_at real)""")
+            created double precision, last_login double precision, decided_by text, decided_at double precision)""")
         self.db.commit()
 
     @staticmethod
@@ -100,7 +100,7 @@ class UserStore:
         return self.get(email)
 
     def pending_count(self) -> int:
-        return self.db.execute("select count(*) from users where status = 'pending'").fetchone()[0]
+        return int(self.db.execute("select count(*) from users where status = 'pending'").fetchone()[0])
 
     def all(self) -> list[dict]:
         rows = self.db.execute("select * from users order by case status when 'pending' then 0 "

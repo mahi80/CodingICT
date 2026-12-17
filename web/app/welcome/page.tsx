@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { auth, AUTH_DISABLED, PROVIDERS, signIn } from "@/auth";
+import IntroVideo from "@/components/IntroVideo";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = {
@@ -69,10 +70,7 @@ export default async function Welcome({ searchParams }: { searchParams: Promise<
       </header>
 
       <section className="video-wrap">
-        <video controls preload="metadata" poster="/intro-poster.jpg" playsInline>
-          <source src="/intro.mp4" type="video/mp4" />
-          <track kind="captions" src="/intro.vtt" srcLang="en" label="English" default />
-        </video>
+        <IntroVideo />
       </section>
 
       <section>
