@@ -11,6 +11,8 @@ COPY ml/codingict ./ml/codingict
 RUN pip install --no-cache-dir ./ml
 # Trained models ship in the image and are copied onto the artifacts disk on first start.
 COPY artifacts/models ./seed/models
+# Public-domain ICD-10-CM order file (about 14 MB) for the /reference endpoints.
+COPY data/reference/icd10cm ./data/reference/icd10cm
 COPY ml/entrypoint.sh ./entrypoint.sh
 ENV CODINGICT_ARTIFACTS=/app/artifacts
 WORKDIR /app/ml
