@@ -58,3 +58,16 @@ def test_showcase_uses_a_current_flow_when_the_stored_one_predates_the_llm_gate(
     assert not any(n["type"] == "llm.review" for n in ws.get_flow("autonomous-coding")["nodes"])   # user's flow untouched
     m = demo.seed(ws)
     assert m["all_as_expected"], {c["key"]: c["got"] for c in m["cases"]}
+
+
+def test_reset_reuses_untouched_claims(tmp_path, monkeypatch):
+    from codingict import demo
+    ws = type("W", (), {"root": tmp_path})()
+    first = [{"key": k, "ok": True, "claim_id": "x" + k, "state": "s"} for k in ("us-paid", "us-denied", "india-cashless")]
+
+    class Fake:
+        def __init__(self, *a): pass
+        def get(self, cid): return {"state": "s"}
+    import codingict.rcm.claims as rc, codingict.tpa as tp
+    monkeypatch.setattr(rc, "UsClaims", Fake); monkeypatch.setattr(tp, "Claims", Fake)
+    assert demo.seed_claims(ws, [], {}, first) == first

@@ -79,17 +79,35 @@ def seed(ws, flow_id: str = "autonomous-coding") -> dict:
                     status = (ws.view(eid) or {}).get("status")
                 rec.update(got=status, ok=status == "query_sent", reply=spec["query"]["reply"])
         out.append(rec)
-    claims = seed_claims(ws, out, spec)
+    claims = seed_claims(ws, out, spec, (load(ws) or {}).get("claims") or [])
     m = {"created": time.time(), "date_of_service": dos, "synthetic": True, "cases": out, "claims": claims,
          "all_as_expected": all(c["ok"] for c in out) and all(c["ok"] for c in claims)}
     _manifest(ws).write_text(json.dumps(m, indent=1))
     return load(ws)
 
 
-def seed_claims(ws, cases: list[dict], spec: dict) -> list[dict]:
+def seed_claims(ws, cases: list[dict], spec: dict, before: list[dict] | None = None) -> list[dict]:
     """After coding, show what happens to the claim: a US claim paid, a US claim denied and worked, and an Indian
-    cashless claim from pre-authorisation to the payment instruction. All synthetic, through the labelled sandbox."""
+    cashless claim from pre-authorisation to the payment instruction. All synthetic, through the labelled sandbox.
+    Claims are never deleted (they carry an audit trail): a claim from the last reset that is still in the state the
+    story starts from is shown again, so pressing Reset does not pile up copies; one that was worked is replaced."""
     out = []
+    prev = {c["key"]: c for c in (before or []) if c.get("ok") and c.get("claim_id")}
+    try:
+        from .rcm.claims import UsClaims
+        from .tpa import Claims
+        us0, tpa0 = UsClaims(ws.root / "us_claims.sqlite"), Claims(ws.root / "tpa.sqlite")
+        for key, c in list(prev.items()):
+            try:
+                now = (tpa0 if key.startswith("india") else us0).get(c["claim_id"])
+            except Exception:
+                now = None
+            if not now or now.get("state") != c["state"]:
+                prev.pop(key)
+    except Exception:
+        prev = {}
+    if len(prev) == 3:
+        return list(prev.values())
 
     def add(key, title, story, link, state, ok, **extra):
         out.append({"key": key, "title": title, "story": story, "link": link, "state": state, "ok": ok, **extra})

@@ -70,7 +70,7 @@ export default function ShowcasePage() {
         <Avatar mood={mood} size={92} />
         <div>
         <h1>Showcase</h1>
-        <p className="muted">Five synthetic cases that walk through the product in order, about ten minutes in all. Every note and bill here is invented; nothing is a real patient, and the numbers say nothing about accuracy on real charts.</p>
+        <p className="muted">Five synthetic coding cases, then three claims (US paid, US denied, India cashless), in order, about fifteen minutes in all. Every note and bill here is invented; nothing is a real patient, and the numbers say nothing about accuracy on real charts.</p>
         </div>
       </div>
       {err && <div className="err" role="alert">{err}</div>}
