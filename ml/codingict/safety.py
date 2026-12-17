@@ -22,7 +22,7 @@ from pathlib import Path
 from .codes import ICD10
 
 CODE_SET = {"system": "ICD-10-CM", "release": "FY2027 demo subset", "effective_from": "2026-10-01",
-            "note": "56-code demonstration catalog; load the full CMS release for production"}
+            "note": "303-code outpatient demonstration catalog; load the full CMS release for production"}
 
 _HERE = Path(__file__).resolve().parent
 RULES_VERSION = hashlib.sha256((_HERE / "rules.py").read_bytes() + (_HERE / "mdm.py").read_bytes()).hexdigest()[:12]

@@ -9,391 +9,402 @@
       "records": 12000,
       "usable": 12000
     },
-    "concept_labels": 41,
-    "icd_codes": 56
+    "concept_labels": 287,
+    "icd_codes": 303
   },
   "concept_extraction": {
     "transformer": {
-      "micro_precision": 0.991699604743083,
-      "micro_recall": 0.9850804868472713,
-      "micro_f1": 0.9883789639550916,
-      "macro_f1": 0.985729455463849,
-      "exact_match": 0.9455
+      "micro_precision": 0.9222852341944969,
+      "micro_recall": 0.8738308457711442,
+      "micro_f1": 0.8974044553443694,
+      "macro_f1": 0.8551090026846213,
+      "exact_match": 0.6505
     },
     "tfidf_logreg": {
-      "micro_precision": 0.9998010346199762,
-      "micro_recall": 0.9864546525323911,
-      "micro_f1": 0.9930830039525691,
-      "macro_f1": 0.9912632342429819,
-      "exact_match": 0.9675
+      "micro_precision": 0.9992467988953051,
+      "micro_recall": 0.7920398009950249,
+      "micro_f1": 0.8836589698046181,
+      "macro_f1": 0.8017541181616414,
+      "exact_match": 0.646
     },
     "automl_ensemble": {
-      "micro_precision": 0.9982290436835891,
-      "micro_recall": 0.9958775029446407,
-      "micro_f1": 0.9970518867924528,
-      "macro_f1": 0.9960280114580534,
-      "exact_match": 0.986
+      "micro_precision": 0.981039755351682,
+      "micro_recall": 0.9576119402985075,
+      "micro_f1": 0.9691842900302114,
+      "macro_f1": 0.9508066149266953,
+      "exact_match": 0.8665
     }
   },
   "claim_codes": {
     "tfidf_end_to_end": {
-      "micro_precision": 0.9936773404038344,
-      "micro_recall": 0.930303608936414,
-      "micro_f1": 0.9609467455621301,
-      "macro_f1": 0.7998149881886827,
-      "exact_match": 0.819
+      "micro_precision": 0.9949122360722462,
+      "micro_recall": 0.7758381273556834,
+      "micro_f1": 0.871823450735622,
+      "macro_f1": 0.7613271288675248,
+      "exact_match": 0.62
     },
     "tfidf_plus_rules": {
-      "micro_precision": 0.9957594448727833,
-      "micro_recall": 0.986442619820508,
-      "micro_f1": 0.9910791366906475,
-      "macro_f1": 0.9903023428895824,
-      "exact_match": 0.9625
+      "micro_precision": 0.9942528735632183,
+      "micro_recall": 0.789327514382067,
+      "micro_f1": 0.8800176932433927,
+      "macro_f1": 0.8026724631539299,
+      "exact_match": 0.6395
     },
     "transformer_plus_rules": {
-      "micro_precision": 0.9896630934150077,
-      "micro_recall": 0.9872064158869582,
-      "micro_f1": 0.9884332281808623,
-      "macro_f1": 0.9877364723270965,
-      "exact_match": 0.948
+      "micro_precision": 0.9302920486037092,
+      "micro_recall": 0.8657012497520333,
+      "micro_f1": 0.8968351829017673,
+      "macro_f1": 0.8571215004700015,
+      "exact_match": 0.654
     },
     "automl_ensemble_plus_rules": {
-      "micro_precision": 0.9957991216345236,
-      "micro_recall": 0.9957991216345236,
-      "micro_f1": 0.9957991216345236,
-      "macro_f1": 0.9949224482103579,
-      "exact_match": 0.981
+      "micro_precision": 0.9773003648155655,
+      "micro_recall": 0.9565562388414997,
+      "micro_f1": 0.9668170426065161,
+      "macro_f1": 0.9503532431313338,
+      "exact_match": 0.8585
     }
   },
-  "em_accuracy": 0.9905,
-  "pipeline_claim_accuracy": 0.9715,
+  "code_quality": {
+    "unsupported_code_rate": 0.022699635184434536,
+    "missed_code_rate": 0.0434437611585003,
+    "evidence_coverage": 1.0,
+    "evidence_sample": 200
+  },
+  "claim_edits": {
+    "deny_rate_predicted": 0.004,
+    "deny_precision_predicted": 0.375,
+    "deny_rate_gold": 0.0045
+  },
+  "em_accuracy": 0.986,
+  "pipeline_claim_accuracy": 0.8505,
   "routing": {
     "target_precision": 0.98,
-    "threshold": 0.9955158766586917,
-    "router_model": "lightgbm",
-    "automation_rate": 0.456,
-    "auto_accuracy": 0.9868421052631579,
-    "review_rate": 0.544,
-    "hard_flag_rate": 0.0255,
-    "errors_caught_by_review": 0.7894736842105263,
-    "coverage": 0.456,
-    "selective_risk": 0.013157894736842146,
+    "threshold": 0.9833597361668331,
+    "router_model": "hist_gradient_boosting",
+    "automation_rate": 0.7585,
+    "auto_accuracy": 0.980883322346737,
+    "review_rate": 0.24150000000000005,
+    "hard_flag_rate": 0.011,
+    "errors_caught_by_review": 0.903010033444816,
+    "coverage": 0.7585,
+    "selective_risk": 0.01911667765326297,
     "calibration": {
-      "ece": 0.01467112819586791,
-      "brier": 0.022190682564079817,
+      "ece": 0.01968190073723004,
+      "brier": 0.02839276711073027,
       "reliability": [
         {
           "bin": "0.0-0.1",
-          "n": 11,
-          "mean_score": 0.06624751221665194,
-          "accuracy": 0.09090909090909091
+          "n": 241,
+          "mean_score": 0.015736446541321423,
+          "accuracy": 0.024896265560165973
         },
         {
           "bin": "0.1-0.2",
-          "n": 10,
-          "mean_score": 0.1408696180252065,
-          "accuracy": 0.3
+          "n": 9,
+          "mean_score": 0.12643197663337793,
+          "accuracy": 0.1111111111111111
         },
         {
           "bin": "0.2-0.3",
           "n": 2,
-          "mean_score": 0.2313962922042085,
-          "accuracy": 1.0
+          "mean_score": 0.24728814048967002,
+          "accuracy": 0.0
         },
         {
           "bin": "0.3-0.4",
-          "n": 2,
-          "mean_score": 0.3768324979239352,
-          "accuracy": 0.5
+          "n": 9,
+          "mean_score": 0.3437579082224712,
+          "accuracy": 0.6666666666666666
         },
         {
           "bin": "0.4-0.5",
-          "n": 6,
-          "mean_score": 0.42829421458352784,
-          "accuracy": 0.6666666666666666
+          "n": 4,
+          "mean_score": 0.4413315395044956,
+          "accuracy": 0.75
         },
         {
           "bin": "0.5-0.6",
           "n": 5,
-          "mean_score": 0.539280179966716,
-          "accuracy": 0.6
+          "mean_score": 0.5634228767864943,
+          "accuracy": 0.8
         },
         {
           "bin": "0.6-0.7",
-          "n": 9,
-          "mean_score": 0.6524904171457113,
-          "accuracy": 0.8888888888888888
+          "n": 4,
+          "mean_score": 0.6546182532848763,
+          "accuracy": 0.5
         },
         {
           "bin": "0.7-0.8",
-          "n": 6,
-          "mean_score": 0.7533565821097956,
-          "accuracy": 1.0
+          "n": 16,
+          "mean_score": 0.757420347970967,
+          "accuracy": 0.6875
         },
         {
           "bin": "0.8-0.9",
-          "n": 47,
-          "mean_score": 0.8612832049846856,
-          "accuracy": 1.0
+          "n": 23,
+          "mean_score": 0.8563748079795083,
+          "accuracy": 0.8695652173913043
         },
         {
           "bin": "0.9-1.0",
-          "n": 1902,
-          "mean_score": 0.9893980877261895,
-          "accuracy": 0.982124079915878
+          "n": 1687,
+          "mean_score": 0.9941668670652313,
+          "accuracy": 0.976882039122703
         }
       ]
     },
     "curve": [
       {
         "threshold": 0.0,
-        "automation_rate": 0.9745,
-        "auto_accuracy": 0.9707542329399692
+        "automation_rate": 0.989,
+        "auto_accuracy": 0.8503538928210314
       },
       {
         "threshold": 0.02,
-        "automation_rate": 0.9745,
-        "auto_accuracy": 0.9707542329399692
+        "automation_rate": 0.901,
+        "auto_accuracy": 0.9328523862375139
       },
       {
         "threshold": 0.04,
-        "automation_rate": 0.973,
-        "auto_accuracy": 0.9722507708119219
+        "automation_rate": 0.8865,
+        "auto_accuracy": 0.9469825155104343
       },
       {
         "threshold": 0.06,
-        "automation_rate": 0.972,
-        "auto_accuracy": 0.9732510288065843
+        "automation_rate": 0.878,
+        "auto_accuracy": 0.9555808656036446
       },
       {
         "threshold": 0.08,
-        "automation_rate": 0.9715,
-        "auto_accuracy": 0.9737519300051467
+        "automation_rate": 0.874,
+        "auto_accuracy": 0.9593821510297483
       },
       {
         "threshold": 0.1,
-        "automation_rate": 0.969,
-        "auto_accuracy": 0.9757481940144479
+        "automation_rate": 0.87,
+        "auto_accuracy": 0.9632183908045977
       },
       {
         "threshold": 0.12,
-        "automation_rate": 0.967,
-        "auto_accuracy": 0.9772492244053774
+        "automation_rate": 0.8675,
+        "auto_accuracy": 0.9659942363112392
       },
       {
         "threshold": 0.14,
-        "automation_rate": 0.9665,
-        "auto_accuracy": 0.9777547853078117
+        "automation_rate": 0.8665,
+        "auto_accuracy": 0.9671090594345066
       },
       {
         "threshold": 0.16,
-        "automation_rate": 0.9655,
-        "auto_accuracy": 0.9782496116002072
+        "automation_rate": 0.8665,
+        "auto_accuracy": 0.9671090594345066
       },
       {
         "threshold": 0.18,
-        "automation_rate": 0.965,
-        "auto_accuracy": 0.9782383419689119
+        "automation_rate": 0.8655,
+        "auto_accuracy": 0.9676487579433853
       },
       {
         "threshold": 0.2,
-        "automation_rate": 0.964,
-        "auto_accuracy": 0.979253112033195
+        "automation_rate": 0.8655,
+        "auto_accuracy": 0.9676487579433853
       },
       {
         "threshold": 0.22,
-        "automation_rate": 0.9635,
-        "auto_accuracy": 0.9792423456149455
+        "automation_rate": 0.8655,
+        "auto_accuracy": 0.9676487579433853
       },
       {
         "threshold": 0.24,
-        "automation_rate": 0.9635,
-        "auto_accuracy": 0.9792423456149455
+        "automation_rate": 0.865,
+        "auto_accuracy": 0.9682080924855492
       },
       {
         "threshold": 0.26,
-        "automation_rate": 0.963,
-        "auto_accuracy": 0.9792315680166147
+        "automation_rate": 0.8645,
+        "auto_accuracy": 0.9687680740312319
       },
       {
         "threshold": 0.28,
-        "automation_rate": 0.963,
-        "auto_accuracy": 0.9792315680166147
+        "automation_rate": 0.8645,
+        "auto_accuracy": 0.9687680740312319
       },
       {
         "threshold": 0.3,
-        "automation_rate": 0.963,
-        "auto_accuracy": 0.9792315680166147
+        "automation_rate": 0.8645,
+        "auto_accuracy": 0.9687680740312319
       },
       {
         "threshold": 0.32,
-        "automation_rate": 0.963,
-        "auto_accuracy": 0.9792315680166147
+        "automation_rate": 0.8635,
+        "auto_accuracy": 0.9693109438332368
       },
       {
         "threshold": 0.34,
-        "automation_rate": 0.963,
-        "auto_accuracy": 0.9792315680166147
+        "automation_rate": 0.8625,
+        "auto_accuracy": 0.9692753623188406
       },
       {
         "threshold": 0.36,
-        "automation_rate": 0.963,
-        "auto_accuracy": 0.9792315680166147
+        "automation_rate": 0.861,
+        "auto_accuracy": 0.9698025551684089
       },
       {
         "threshold": 0.38,
-        "automation_rate": 0.9625,
-        "auto_accuracy": 0.9797402597402597
+        "automation_rate": 0.8605,
+        "auto_accuracy": 0.9703660662405578
       },
       {
         "threshold": 0.4,
-        "automation_rate": 0.962,
-        "auto_accuracy": 0.9797297297297297
+        "automation_rate": 0.86,
+        "auto_accuracy": 0.9703488372093023
       },
       {
         "threshold": 0.42,
-        "automation_rate": 0.9605,
-        "auto_accuracy": 0.980739198334201
+        "automation_rate": 0.8595,
+        "auto_accuracy": 0.9703315881326352
       },
       {
         "threshold": 0.44,
-        "automation_rate": 0.9605,
-        "auto_accuracy": 0.980739198334201
+        "automation_rate": 0.859,
+        "auto_accuracy": 0.970314318975553
       },
       {
         "threshold": 0.46,
-        "automation_rate": 0.9595,
-        "auto_accuracy": 0.9807191245440333
+        "automation_rate": 0.8585,
+        "auto_accuracy": 0.9702970297029703
       },
       {
         "threshold": 0.48,
-        "automation_rate": 0.959,
-        "auto_accuracy": 0.9807090719499478
+        "automation_rate": 0.858,
+        "auto_accuracy": 0.9708624708624709
       },
       {
         "threshold": 0.5,
-        "automation_rate": 0.959,
-        "auto_accuracy": 0.9807090719499478
+        "automation_rate": 0.858,
+        "auto_accuracy": 0.9708624708624709
       },
       {
         "threshold": 0.52,
-        "automation_rate": 0.958,
-        "auto_accuracy": 0.9812108559498957
+        "automation_rate": 0.8575,
+        "auto_accuracy": 0.9714285714285714
       },
       {
         "threshold": 0.54,
-        "automation_rate": 0.9575,
-        "auto_accuracy": 0.981201044386423
+        "automation_rate": 0.8575,
+        "auto_accuracy": 0.9714285714285714
       },
       {
         "threshold": 0.56,
-        "automation_rate": 0.957,
-        "auto_accuracy": 0.9817136886102403
+        "automation_rate": 0.857,
+        "auto_accuracy": 0.9714119019836639
       },
       {
         "threshold": 0.58,
-        "automation_rate": 0.957,
-        "auto_accuracy": 0.9817136886102403
+        "automation_rate": 0.8565,
+        "auto_accuracy": 0.971395213076474
       },
       {
         "threshold": 0.6,
-        "automation_rate": 0.9565,
-        "auto_accuracy": 0.98170412963931
+        "automation_rate": 0.8555,
+        "auto_accuracy": 0.9713617767387492
       },
       {
         "threshold": 0.62,
-        "automation_rate": 0.956,
-        "auto_accuracy": 0.981694560669456
+        "automation_rate": 0.855,
+        "auto_accuracy": 0.9719298245614035
       },
       {
         "threshold": 0.64,
-        "automation_rate": 0.9555,
-        "auto_accuracy": 0.9822082679225537
+        "automation_rate": 0.855,
+        "auto_accuracy": 0.9719298245614035
       },
       {
         "threshold": 0.66,
-        "automation_rate": 0.954,
-        "auto_accuracy": 0.9821802935010482
+        "automation_rate": 0.8545,
+        "auto_accuracy": 0.9719133996489175
       },
       {
         "threshold": 0.68,
-        "automation_rate": 0.954,
-        "auto_accuracy": 0.9821802935010482
+        "automation_rate": 0.854,
+        "auto_accuracy": 0.9718969555035128
       },
       {
         "threshold": 0.7,
-        "automation_rate": 0.9525,
-        "auto_accuracy": 0.9821522309711286
+        "automation_rate": 0.8535,
+        "auto_accuracy": 0.9724663151728178
       },
       {
         "threshold": 0.72,
-        "automation_rate": 0.952,
-        "auto_accuracy": 0.9821428571428571
+        "automation_rate": 0.852,
+        "auto_accuracy": 0.9730046948356808
       },
       {
         "threshold": 0.74,
-        "automation_rate": 0.951,
-        "auto_accuracy": 0.982124079915878
+        "automation_rate": 0.851,
+        "auto_accuracy": 0.9735605170387779
       },
       {
         "threshold": 0.76,
-        "automation_rate": 0.951,
-        "auto_accuracy": 0.982124079915878
+        "automation_rate": 0.85,
+        "auto_accuracy": 0.9741176470588235
       },
       {
         "threshold": 0.78,
-        "automation_rate": 0.9505,
-        "auto_accuracy": 0.98211467648606
+        "automation_rate": 0.848,
+        "auto_accuracy": 0.9746462264150944
       },
       {
         "threshold": 0.8,
-        "automation_rate": 0.9495,
-        "auto_accuracy": 0.9820958399157451
+        "automation_rate": 0.8455,
+        "auto_accuracy": 0.9751626256652868
       },
       {
         "threshold": 0.82,
-        "automation_rate": 0.947,
-        "auto_accuracy": 0.9820485744456178
+        "automation_rate": 0.8435,
+        "auto_accuracy": 0.975696502667457
       },
       {
         "threshold": 0.84,
-        "automation_rate": 0.9435,
-        "auto_accuracy": 0.9819819819819819
+        "automation_rate": 0.842,
+        "auto_accuracy": 0.9762470308788599
       },
       {
         "threshold": 0.86,
-        "automation_rate": 0.9395,
-        "auto_accuracy": 0.9819052687599787
+        "automation_rate": 0.84,
+        "auto_accuracy": 0.9761904761904762
       },
       {
         "threshold": 0.88,
-        "automation_rate": 0.933,
-        "auto_accuracy": 0.9817792068595927
+        "automation_rate": 0.837,
+        "auto_accuracy": 0.97610513739546
       },
       {
         "threshold": 0.9,
-        "automation_rate": 0.9265,
-        "auto_accuracy": 0.981651376146789
+        "automation_rate": 0.834,
+        "auto_accuracy": 0.9766187050359713
       },
       {
         "threshold": 0.92,
-        "automation_rate": 0.919,
-        "auto_accuracy": 0.9815016322089227
+        "automation_rate": 0.829,
+        "auto_accuracy": 0.9782870928829915
       },
       {
         "threshold": 0.94,
-        "automation_rate": 0.904,
-        "auto_accuracy": 0.9811946902654868
+        "automation_rate": 0.82,
+        "auto_accuracy": 0.9798780487804878
       },
       {
         "threshold": 0.96,
-        "automation_rate": 0.873,
-        "auto_accuracy": 0.9805269186712485
+        "automation_rate": 0.803,
+        "auto_accuracy": 0.9794520547945206
       },
       {
         "threshold": 0.98,
-        "automation_rate": 0.7815,
-        "auto_accuracy": 0.981445937300064
+        "automation_rate": 0.769,
+        "auto_accuracy": 0.9811443433029909
       },
       {
         "threshold": 1.0,
@@ -404,646 +415,2357 @@
     "budget_curve": [
       {
         "automation_rate": 0.05,
-        "auto_accuracy": 1.0
+        "auto_accuracy": 0.95
       },
       {
         "automation_rate": 0.1,
-        "auto_accuracy": 0.985
+        "auto_accuracy": 0.965
       },
       {
         "automation_rate": 0.15,
-        "auto_accuracy": 0.99
+        "auto_accuracy": 0.9766666666666667
       },
       {
         "automation_rate": 0.2,
-        "auto_accuracy": 0.9875
-      },
-      {
-        "automation_rate": 0.25,
-        "auto_accuracy": 0.988
-      },
-      {
-        "automation_rate": 0.3,
-        "auto_accuracy": 0.9883333333333333
-      },
-      {
-        "automation_rate": 0.35,
-        "auto_accuracy": 0.9885714285714285
-      },
-      {
-        "automation_rate": 0.4,
-        "auto_accuracy": 0.99
-      },
-      {
-        "automation_rate": 0.45,
-        "auto_accuracy": 0.9866666666666667
-      },
-      {
-        "automation_rate": 0.5,
-        "auto_accuracy": 0.986
-      },
-      {
-        "automation_rate": 0.55,
-        "auto_accuracy": 0.9836363636363636
-      },
-      {
-        "automation_rate": 0.6,
         "auto_accuracy": 0.9825
       },
       {
-        "automation_rate": 0.65,
-        "auto_accuracy": 0.9830769230769231
+        "automation_rate": 0.25,
+        "auto_accuracy": 0.98
       },
       {
-        "automation_rate": 0.7,
-        "auto_accuracy": 0.9814285714285714
+        "automation_rate": 0.3,
+        "auto_accuracy": 0.98
       },
       {
-        "automation_rate": 0.75,
-        "auto_accuracy": 0.982
+        "automation_rate": 0.35,
+        "auto_accuracy": 0.98
       },
       {
-        "automation_rate": 0.8,
-        "auto_accuracy": 0.981875
+        "automation_rate": 0.4,
+        "auto_accuracy": 0.98
       },
       {
-        "automation_rate": 0.85,
-        "auto_accuracy": 0.9805882352941176
-      },
-      {
-        "automation_rate": 0.9,
+        "automation_rate": 0.45,
         "auto_accuracy": 0.9811111111111112
       },
       {
+        "automation_rate": 0.5,
+        "auto_accuracy": 0.98
+      },
+      {
+        "automation_rate": 0.55,
+        "auto_accuracy": 0.9818181818181818
+      },
+      {
+        "automation_rate": 0.6,
+        "auto_accuracy": 0.9816666666666667
+      },
+      {
+        "automation_rate": 0.65,
+        "auto_accuracy": 0.9823076923076923
+      },
+      {
+        "automation_rate": 0.7,
+        "auto_accuracy": 0.9821428571428571
+      },
+      {
+        "automation_rate": 0.75,
+        "auto_accuracy": 0.9813333333333333
+      },
+      {
+        "automation_rate": 0.8,
+        "auto_accuracy": 0.979375
+      },
+      {
+        "automation_rate": 0.85,
+        "auto_accuracy": 0.9741176470588235
+      },
+      {
+        "automation_rate": 0.9,
+        "auto_accuracy": 0.9338888888888889
+      },
+      {
         "automation_rate": 0.95,
-        "auto_accuracy": 0.9821052631578947
+        "auto_accuracy": 0.8852631578947369
       },
       {
         "automation_rate": 1.0,
-        "auto_accuracy": 0.9715
+        "auto_accuracy": 0.8505
       }
     ],
     "feature_importance": {
-      "n_tokens": 0.38214701865094336,
-      "mdm_problem_gap": 0.2031753465063203,
-      "sum_entropy": 0.12339308389671459,
-      "max_neg_prob": 0.09552017620939467,
-      "min_pred_prob": 0.06711190027760451,
-      "min_margin": 0.039398759144020905,
-      "n_codes": 0.025270452375752955,
-      "em_rank": 0.024803675543298907,
-      "oov_rate": 0.02211858723754902,
-      "specialty": 0.016217062111411603,
-      "n_concepts": 0.00047098478289476614,
-      "n_uncertain": 0.00037295326409442616,
+      "mdm_problem_gap": 0.9418230339704473,
+      "sum_entropy": 0.017327216783792666,
+      "min_pred_prob": 0.011533157600101379,
+      "min_margin": 0.010610917254793673,
+      "max_neg_prob": 0.0063380721256265544,
+      "n_tokens": 0.005793020958962728,
+      "specialty": 0.0032020390504835248,
+      "em_rank": 0.001984416459902999,
+      "oov_rate": 0.0010015637432194671,
+      "n_codes": 0.00020274379481651484,
+      "n_concepts": 0.00017624294803323144,
+      "n_uncertain": 6.4933048738943655e-06,
+      "n_disagree": 1.0820049460686043e-06,
       "n_flags": 0.0,
-      "n_disagree": 0.0,
       "preventive": 0.0
     }
   },
   "by_specialty": [
     {
       "specialty": "Behavioral health",
-      "n": 261,
-      "automation_rate": 0.42528735632183906,
-      "auto_accuracy": 0.9819819819819819,
-      "pipeline_accuracy": 0.9731800766283525
+      "n": 254,
+      "automation_rate": 0.8346456692913385,
+      "auto_accuracy": 0.9952830188679245,
+      "pipeline_accuracy": 0.9251968503937008
     },
     {
       "specialty": "Cardiology",
-      "n": 257,
-      "automation_rate": 0.3968871595330739,
-      "auto_accuracy": 0.9509803921568627,
-      "pipeline_accuracy": 0.9649805447470817
+      "n": 253,
+      "automation_rate": 0.8023715415019763,
+      "auto_accuracy": 0.9802955665024631,
+      "pipeline_accuracy": 0.8537549407114624
     },
     {
       "specialty": "Endocrinology",
-      "n": 262,
-      "automation_rate": 0.4961832061068702,
-      "auto_accuracy": 0.9846153846153847,
-      "pipeline_accuracy": 0.9809160305343512
+      "n": 251,
+      "automation_rate": 0.8645418326693227,
+      "auto_accuracy": 0.9815668202764977,
+      "pipeline_accuracy": 0.9402390438247012
     },
     {
       "specialty": "Orthopedics",
-      "n": 200,
-      "automation_rate": 0.31,
-      "auto_accuracy": 1.0,
-      "pipeline_accuracy": 0.965
+      "n": 229,
+      "automation_rate": 0.5982532751091703,
+      "auto_accuracy": 0.9781021897810219,
+      "pipeline_accuracy": 0.74235807860262
     },
     {
       "specialty": "Primary care",
-      "n": 584,
-      "automation_rate": 0.4691780821917808,
-      "auto_accuracy": 0.9927007299270073,
-      "pipeline_accuracy": 0.9726027397260274
+      "n": 472,
+      "automation_rate": 0.7436440677966102,
+      "auto_accuracy": 0.98005698005698,
+      "pipeline_accuracy": 0.8199152542372882
     },
     {
       "specialty": "Pulmonology",
-      "n": 180,
-      "automation_rate": 0.49444444444444446,
-      "auto_accuracy": 0.9887640449438202,
-      "pipeline_accuracy": 0.9555555555555556
+      "n": 207,
+      "automation_rate": 0.7729468599033816,
+      "auto_accuracy": 0.975,
+      "pipeline_accuracy": 0.9033816425120773
     },
     {
       "specialty": "Urgent care",
-      "n": 256,
-      "automation_rate": 0.5625,
-      "auto_accuracy": 1.0,
-      "pipeline_accuracy": 0.98046875
+      "n": 334,
+      "automation_rate": 0.7095808383233533,
+      "auto_accuracy": 0.9746835443037974,
+      "pipeline_accuracy": 0.8083832335329342
     }
   ],
   "per_code": [
     {
-      "code": "F17.210",
-      "support": 292,
+      "code": "Z23",
+      "support": 180,
       "precision": 1.0,
       "recall": 1.0,
       "f1": 1.0
-    },
-    {
-      "code": "E66.9",
-      "support": 275,
-      "precision": 1.0,
-      "recall": 0.9963636363636363,
-      "f1": 0.9981785063752276
-    },
-    {
-      "code": "G47.33",
-      "support": 216,
-      "precision": 0.9953703703703703,
-      "recall": 0.9953703703703703,
-      "f1": 0.9953703703703703
-    },
-    {
-      "code": "E78.5",
-      "support": 209,
-      "precision": 1.0,
-      "recall": 1.0,
-      "f1": 1.0
-    },
-    {
-      "code": "M54.50",
-      "support": 208,
-      "precision": 0.9951923076923077,
-      "recall": 0.9951923076923077,
-      "f1": 0.9951923076923077
     },
     {
       "code": "Z79.84",
-      "support": 201,
-      "precision": 0.9950248756218906,
-      "recall": 0.9950248756218906,
-      "f1": 0.9950248756218906
+      "support": 114,
+      "precision": 0.991304347826087,
+      "recall": 1.0,
+      "f1": 0.9956331877729258
     },
     {
-      "code": "Z23",
-      "support": 176,
+      "code": "Z79.4",
+      "support": 66,
+      "precision": 0.9565217391304348,
+      "recall": 1.0,
+      "f1": 0.9777777777777777
+    },
+    {
+      "code": "F17.210",
+      "support": 63,
+      "precision": 0.9841269841269841,
+      "recall": 0.9841269841269841,
+      "f1": 0.9841269841269841
+    },
+    {
+      "code": "G47.33",
+      "support": 53,
       "precision": 1.0,
-      "recall": 0.9943181818181818,
-      "f1": 0.9971509971509972
+      "recall": 0.9622641509433962,
+      "f1": 0.9807692307692307
     },
     {
-      "code": "F32.A",
-      "support": 157,
+      "code": "R60.9",
+      "support": 45,
+      "precision": 0.9782608695652174,
+      "recall": 1.0,
+      "f1": 0.989010989010989
+    },
+    {
+      "code": "E66.9",
+      "support": 44,
       "precision": 1.0,
       "recall": 1.0,
       "f1": 1.0
     },
     {
-      "code": "N39.0",
-      "support": 145,
+      "code": "E78.41",
+      "support": 40,
       "precision": 1.0,
       "recall": 1.0,
       "f1": 1.0
     },
     {
-      "code": "E03.9",
-      "support": 139,
+      "code": "E78.5",
+      "support": 39,
       "precision": 1.0,
       "recall": 1.0,
       "f1": 1.0
     },
     {
-      "code": "R51.9",
-      "support": 139,
+      "code": "R06.02",
+      "support": 39,
+      "precision": 1.0,
+      "recall": 0.8461538461538461,
+      "f1": 0.9166666666666666
+    },
+    {
+      "code": "Z00.00",
+      "support": 38,
+      "precision": 0.95,
+      "recall": 1.0,
+      "f1": 0.9743589743589743
+    },
+    {
+      "code": "F41.0",
+      "support": 37,
       "precision": 1.0,
       "recall": 1.0,
       "f1": 1.0
     },
     {
-      "code": "J06.9",
-      "support": 133,
+      "code": "E78.2",
+      "support": 36,
       "precision": 1.0,
-      "recall": 0.9849624060150376,
-      "f1": 0.9924242424242424
+      "recall": 0.9722222222222222,
+      "f1": 0.9859154929577465
     },
     {
-      "code": "K21.9",
-      "support": 131,
-      "precision": 0.9923076923076923,
-      "recall": 0.9847328244274809,
-      "f1": 0.9885057471264368
-    },
-    {
-      "code": "R73.03",
-      "support": 129,
-      "precision": 0.9922480620155039,
-      "recall": 0.9922480620155039,
-      "f1": 0.9922480620155039
-    },
-    {
-      "code": "R07.9",
-      "support": 120,
-      "precision": 0.9836065573770492,
+      "code": "F43.20",
+      "support": 36,
+      "precision": 0.972972972972973,
       "recall": 1.0,
-      "f1": 0.9917355371900827
+      "f1": 0.9863013698630136
     },
     {
-      "code": "I10",
-      "support": 119,
+      "code": "R09.02",
+      "support": 36,
+      "precision": 0.9473684210526315,
+      "recall": 1.0,
+      "f1": 0.972972972972973
+    },
+    {
+      "code": "G43.909",
+      "support": 35,
+      "precision": 0.9714285714285714,
+      "recall": 0.9714285714285714,
+      "f1": 0.9714285714285714
+    },
+    {
+      "code": "R53.83",
+      "support": 35,
       "precision": 1.0,
       "recall": 1.0,
       "f1": 1.0
     },
     {
       "code": "E11.9",
-      "support": 118,
-      "precision": 1.0,
-      "recall": 0.9915254237288136,
-      "f1": 0.9957446808510638
+      "support": 34,
+      "precision": 0.9705882352941176,
+      "recall": 0.9705882352941176,
+      "f1": 0.9705882352941176
     },
     {
-      "code": "N18.32",
-      "support": 115,
-      "precision": 1.0,
+      "code": "E66.01",
+      "support": 34,
+      "precision": 0.9444444444444444,
       "recall": 1.0,
-      "f1": 1.0
+      "f1": 0.9714285714285714
     },
     {
-      "code": "N18.4",
-      "support": 115,
-      "precision": 0.9913793103448276,
-      "recall": 1.0,
-      "f1": 0.9956709956709957
-    },
-    {
-      "code": "M25.561",
-      "support": 113,
-      "precision": 0.9912280701754386,
-      "recall": 1.0,
-      "f1": 0.9955947136563876
-    },
-    {
-      "code": "J45.909",
-      "support": 112,
-      "precision": 1.0,
-      "recall": 1.0,
-      "f1": 1.0
-    },
-    {
-      "code": "N18.31",
-      "support": 112,
-      "precision": 0.9911504424778761,
-      "recall": 1.0,
-      "f1": 0.9955555555555555
-    },
-    {
-      "code": "Z79.4",
-      "support": 110,
-      "precision": 1.0,
-      "recall": 1.0,
-      "f1": 1.0
-    },
-    {
-      "code": "M25.562",
-      "support": 109,
-      "precision": 0.956140350877193,
-      "recall": 1.0,
-      "f1": 0.9775784753363229
-    },
-    {
-      "code": "E11.22",
-      "support": 108,
-      "precision": 1.0,
-      "recall": 0.9814814814814815,
-      "f1": 0.9906542056074766
-    },
-    {
-      "code": "E11.65",
-      "support": 97,
+      "code": "F03.90",
+      "support": 34,
       "precision": 1.0,
       "recall": 1.0,
       "f1": 1.0
     },
     {
       "code": "F43.10",
-      "support": 87,
-      "precision": 1.0,
-      "recall": 1.0,
-      "f1": 1.0
+      "support": 34,
+      "precision": 0.9411764705882353,
+      "recall": 0.9411764705882353,
+      "f1": 0.9411764705882353
     },
     {
-      "code": "I12.9",
-      "support": 87,
+      "code": "Z68.41",
+      "support": 34,
       "precision": 1.0,
       "recall": 1.0,
       "f1": 1.0
     },
     {
       "code": "F41.1",
-      "support": 84,
-      "precision": 0.9767441860465116,
-      "recall": 1.0,
-      "f1": 0.9882352941176471
-    },
-    {
-      "code": "F90.9",
-      "support": 76,
-      "precision": 1.0,
-      "recall": 1.0,
-      "f1": 1.0
-    },
-    {
-      "code": "R05.9",
-      "support": 73,
-      "precision": 0.9864864864864865,
-      "recall": 1.0,
-      "f1": 0.9931972789115646
-    },
-    {
-      "code": "I25.10",
-      "support": 72,
-      "precision": 1.0,
-      "recall": 1.0,
-      "f1": 1.0
-    },
-    {
-      "code": "F33.1",
-      "support": 66,
-      "precision": 1.0,
-      "recall": 1.0,
-      "f1": 1.0
-    },
-    {
-      "code": "J44.9",
-      "support": 60,
-      "precision": 1.0,
-      "recall": 0.95,
-      "f1": 0.9743589743589743
-    },
-    {
-      "code": "I50.9",
-      "support": 58,
-      "precision": 1.0,
-      "recall": 1.0,
-      "f1": 1.0
-    },
-    {
-      "code": "E10.9",
-      "support": 55,
-      "precision": 1.0,
-      "recall": 1.0,
-      "f1": 1.0
-    },
-    {
-      "code": "I48.91",
-      "support": 55,
-      "precision": 0.9818181818181818,
-      "recall": 0.9818181818181818,
-      "f1": 0.9818181818181818
-    },
-    {
-      "code": "N18.30",
-      "support": 55,
-      "precision": 1.0,
-      "recall": 1.0,
-      "f1": 1.0
-    },
-    {
-      "code": "M17.11",
-      "support": 50,
-      "precision": 1.0,
-      "recall": 0.98,
-      "f1": 0.98989898989899
-    },
-    {
-      "code": "Z00.00",
-      "support": 43,
-      "precision": 0.9772727272727273,
-      "recall": 1.0,
-      "f1": 0.9885057471264368
-    },
-    {
-      "code": "M17.10",
-      "support": 42,
-      "precision": 1.0,
-      "recall": 1.0,
-      "f1": 1.0
-    },
-    {
-      "code": "M17.12",
-      "support": 35,
-      "precision": 1.0,
-      "recall": 0.9142857142857143,
-      "f1": 0.9552238805970149
-    },
-    {
-      "code": "M17.0",
-      "support": 33,
-      "precision": 1.0,
-      "recall": 1.0,
-      "f1": 1.0
-    },
-    {
-      "code": "Z68.35",
       "support": 32,
       "precision": 1.0,
-      "recall": 1.0,
-      "f1": 1.0
+      "recall": 0.96875,
+      "f1": 0.9841269841269841
     },
     {
-      "code": "Z68.36",
+      "code": "I10",
       "support": 32,
+      "precision": 0.8888888888888888,
+      "recall": 1.0,
+      "f1": 0.9411764705882353
+    },
+    {
+      "code": "F40.10",
+      "support": 31,
       "precision": 1.0,
       "recall": 1.0,
       "f1": 1.0
     },
     {
-      "code": "Z68.30",
-      "support": 30,
-      "precision": 1.0,
-      "recall": 0.9666666666666667,
-      "f1": 0.9830508474576272
-    },
-    {
-      "code": "Z68.32",
-      "support": 30,
+      "code": "M10.9",
+      "support": 31,
       "precision": 1.0,
       "recall": 1.0,
       "f1": 1.0
     },
     {
-      "code": "Z68.37",
+      "code": "R55",
+      "support": 31,
+      "precision": 0.967741935483871,
+      "recall": 0.967741935483871,
+      "f1": 0.967741935483871
+    },
+    {
+      "code": "E78.00",
       "support": 30,
       "precision": 0.967741935483871,
       "recall": 1.0,
       "f1": 0.9836065573770492
     },
     {
-      "code": "Z68.33",
+      "code": "F32.A",
+      "support": 30,
+      "precision": 0.967741935483871,
+      "recall": 1.0,
+      "f1": 0.9836065573770492
+    },
+    {
+      "code": "F41.9",
+      "support": 30,
+      "precision": 0.967741935483871,
+      "recall": 1.0,
+      "f1": 0.9836065573770492
+    },
+    {
+      "code": "G89.29",
+      "support": 30,
+      "precision": 0.9666666666666667,
+      "recall": 0.9666666666666667,
+      "f1": 0.9666666666666667
+    },
+    {
+      "code": "R42",
+      "support": 30,
+      "precision": 1.0,
+      "recall": 0.9333333333333333,
+      "f1": 0.9655172413793104
+    },
+    {
+      "code": "E10.9",
+      "support": 29,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "G44.209",
+      "support": 29,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "R50.9",
+      "support": 29,
+      "precision": 1.0,
+      "recall": 0.8275862068965517,
+      "f1": 0.9056603773584906
+    },
+    {
+      "code": "E03.9",
+      "support": 28,
+      "precision": 1.0,
+      "recall": 0.9642857142857143,
+      "f1": 0.9818181818181818
+    },
+    {
+      "code": "F10.10",
+      "support": 28,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "F12.20",
+      "support": 28,
+      "precision": 0.9655172413793104,
+      "recall": 1.0,
+      "f1": 0.9824561403508771
+    },
+    {
+      "code": "F90.9",
+      "support": 28,
+      "precision": 0.9642857142857143,
+      "recall": 0.9642857142857143,
+      "f1": 0.9642857142857143
+    },
+    {
+      "code": "M15.0",
+      "support": 28,
+      "precision": 0.9655172413793104,
+      "recall": 1.0,
+      "f1": 0.9824561403508771
+    },
+    {
+      "code": "F31.81",
       "support": 27,
       "precision": 1.0,
       "recall": 1.0,
       "f1": 1.0
     },
     {
-      "code": "Z68.38",
+      "code": "F42.9",
       "support": 27,
       "precision": 1.0,
       "recall": 1.0,
       "f1": 1.0
     },
     {
-      "code": "Z00.01",
+      "code": "F45.1",
+      "support": 27,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "N18.31",
+      "support": 27,
+      "precision": 0.9642857142857143,
+      "recall": 1.0,
+      "f1": 0.9818181818181818
+    },
+    {
+      "code": "R06.2",
+      "support": 27,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "R63.4",
+      "support": 27,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "R94.31",
+      "support": 27,
+      "precision": 0.9642857142857143,
+      "recall": 1.0,
+      "f1": 0.9818181818181818
+    },
+    {
+      "code": "E78.1",
+      "support": 26,
+      "precision": 0.9285714285714286,
+      "recall": 1.0,
+      "f1": 0.9629629629629629
+    },
+    {
+      "code": "F10.20",
+      "support": 26,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "F33.1",
       "support": 26,
       "precision": 0.9629629629629629,
       "recall": 1.0,
       "f1": 0.9811320754716981
     },
     {
-      "code": "Z68.31",
-      "support": 25,
+      "code": "G47.00",
+      "support": 26,
       "precision": 1.0,
       "recall": 1.0,
       "f1": 1.0
     },
     {
-      "code": "Z68.39",
+      "code": "M54.2",
+      "support": 25,
+      "precision": 1.0,
+      "recall": 0.92,
+      "f1": 0.9583333333333334
+    },
+    {
+      "code": "M79.10",
+      "support": 25,
+      "precision": 1.0,
+      "recall": 0.92,
+      "f1": 0.9583333333333334
+    },
+    {
+      "code": "Z00.01",
+      "support": 25,
+      "precision": 1.0,
+      "recall": 0.92,
+      "f1": 0.9583333333333334
+    },
+    {
+      "code": "E05.90",
+      "support": 24,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "E66.3",
+      "support": 24,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "G56.02",
+      "support": 24,
+      "precision": 0.96,
+      "recall": 1.0,
+      "f1": 0.9795918367346939
+    },
+    {
+      "code": "M54.12",
+      "support": 24,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "M54.50",
+      "support": 24,
+      "precision": 1.0,
+      "recall": 0.9166666666666666,
+      "f1": 0.9565217391304348
+    },
+    {
+      "code": "R53.1",
+      "support": 24,
+      "precision": 0.9130434782608695,
+      "recall": 0.875,
+      "f1": 0.8936170212765957
+    },
+    {
+      "code": "D50.9",
+      "support": 23,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "E04.9",
+      "support": 23,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "E11.21",
+      "support": 23,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "E11.29",
+      "support": 23,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "E55.9",
+      "support": 23,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "F31.9",
+      "support": 23,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "G31.84",
+      "support": 23,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "N18.30",
+      "support": 23,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "E87.5",
+      "support": 22,
+      "precision": 1.0,
+      "recall": 0.9545454545454546,
+      "f1": 0.9767441860465116
+    },
+    {
+      "code": "F20.9",
       "support": 22,
       "precision": 1.0,
       "recall": 1.0,
       "f1": 1.0
     },
     {
-      "code": "Z68.34",
+      "code": "G43.709",
+      "support": 22,
+      "precision": 0.9545454545454546,
+      "recall": 0.9545454545454546,
+      "f1": 0.9545454545454546
+    },
+    {
+      "code": "R73.9",
+      "support": 22,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "D51.9",
+      "support": 21,
+      "precision": 0.9545454545454546,
+      "recall": 1.0,
+      "f1": 0.9767441860465116
+    },
+    {
+      "code": "E04.1",
+      "support": 21,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "E53.8",
+      "support": 21,
+      "precision": 0.9523809523809523,
+      "recall": 0.9523809523809523,
+      "f1": 0.9523809523809523
+    },
+    {
+      "code": "E87.1",
+      "support": 21,
+      "precision": 1.0,
+      "recall": 0.9523809523809523,
+      "f1": 0.975609756097561
+    },
+    {
+      "code": "F11.20",
+      "support": 21,
+      "precision": 0.875,
+      "recall": 1.0,
+      "f1": 0.9333333333333333
+    },
+    {
+      "code": "G56.00",
+      "support": 21,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "J01.90",
+      "support": 21,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "J40",
+      "support": 21,
+      "precision": 0.9545454545454546,
+      "recall": 1.0,
+      "f1": 0.9767441860465116
+    },
+    {
+      "code": "M17.0",
+      "support": 21,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "N18.4",
+      "support": 21,
+      "precision": 0.9545454545454546,
+      "recall": 1.0,
+      "f1": 0.9767441860465116
+    },
+    {
+      "code": "R19.7",
+      "support": 21,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "R30.0",
+      "support": 21,
+      "precision": 1.0,
+      "recall": 0.47619047619047616,
+      "f1": 0.6451612903225806
+    },
+    {
+      "code": "G30.9",
+      "support": 20,
+      "precision": 0.9523809523809523,
+      "recall": 1.0,
+      "f1": 0.975609756097561
+    },
+    {
+      "code": "G62.9",
+      "support": 20,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "J30.9",
+      "support": 20,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "G56.01",
+      "support": 19,
+      "precision": 0.9047619047619048,
+      "recall": 1.0,
+      "f1": 0.95
+    },
+    {
+      "code": "I73.9",
       "support": 19,
       "precision": 1.0,
       "recall": 1.0,
       "f1": 1.0
     },
     {
-      "code": "I11.0",
+      "code": "I87.2",
+      "support": 19,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "J03.90",
+      "support": 19,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "J45.30",
+      "support": 19,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "M25.512",
+      "support": 19,
+      "precision": 0.9230769230769231,
+      "recall": 0.631578947368421,
+      "f1": 0.75
+    },
+    {
+      "code": "M25.551",
+      "support": 19,
+      "precision": 1.0,
+      "recall": 0.7894736842105263,
+      "f1": 0.8823529411764706
+    },
+    {
+      "code": "R00.1",
+      "support": 19,
+      "precision": 0.95,
+      "recall": 1.0,
+      "f1": 0.9743589743589743
+    },
+    {
+      "code": "R11.2",
+      "support": 19,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "R97.20",
+      "support": 19,
+      "precision": 0.9444444444444444,
+      "recall": 0.8947368421052632,
+      "f1": 0.918918918918919
+    },
+    {
+      "code": "E11.65",
+      "support": 18,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "E87.6",
+      "support": 18,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "H04.129",
+      "support": 18,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "J00",
+      "support": 18,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "J22",
+      "support": 18,
+      "precision": 1.0,
+      "recall": 0.8888888888888888,
+      "f1": 0.9411764705882353
+    },
+    {
+      "code": "J45.901",
+      "support": 18,
+      "precision": 1.0,
+      "recall": 0.8888888888888888,
+      "f1": 0.9411764705882353
+    },
+    {
+      "code": "M54.16",
+      "support": 18,
+      "precision": 1.0,
+      "recall": 0.9444444444444444,
+      "f1": 0.9714285714285714
+    },
+    {
+      "code": "R07.9",
+      "support": 18,
+      "precision": 1.0,
+      "recall": 0.8888888888888888,
+      "f1": 0.9411764705882353
+    },
+    {
+      "code": "E06.3",
+      "support": 17,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "I49.9",
+      "support": 17,
+      "precision": 1.0,
+      "recall": 0.9411764705882353,
+      "f1": 0.9696969696969697
+    },
+    {
+      "code": "I82.402",
+      "support": 17,
+      "precision": 0.9411764705882353,
+      "recall": 0.9411764705882353,
+      "f1": 0.9411764705882353
+    },
+    {
+      "code": "I82.409",
+      "support": 17,
+      "precision": 1.0,
+      "recall": 0.8823529411764706,
+      "f1": 0.9375
+    },
+    {
+      "code": "J04.0",
+      "support": 17,
+      "precision": 1.0,
+      "recall": 0.9411764705882353,
+      "f1": 0.9696969696969697
+    },
+    {
+      "code": "J31.0",
+      "support": 17,
+      "precision": 0.9444444444444444,
+      "recall": 1.0,
+      "f1": 0.9714285714285714
+    },
+    {
+      "code": "J44.1",
+      "support": 17,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "J44.9",
+      "support": 17,
+      "precision": 1.0,
+      "recall": 0.9411764705882353,
+      "f1": 0.9696969696969697
+    },
+    {
+      "code": "M19.011",
+      "support": 17,
+      "precision": 0.9285714285714286,
+      "recall": 0.7647058823529411,
+      "f1": 0.8387096774193549
+    },
+    {
+      "code": "M25.519",
+      "support": 17,
+      "precision": 1.0,
+      "recall": 0.8823529411764706,
+      "f1": 0.9375
+    },
+    {
+      "code": "M25.562",
+      "support": 17,
+      "precision": 0.8125,
+      "recall": 0.7647058823529411,
+      "f1": 0.7878787878787878
+    },
+    {
+      "code": "M77.11",
+      "support": 17,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "N39.0",
+      "support": 17,
+      "precision": 0.9444444444444444,
+      "recall": 1.0,
+      "f1": 0.9714285714285714
+    },
+    {
+      "code": "R00.0",
+      "support": 17,
+      "precision": 1.0,
+      "recall": 0.8823529411764706,
+      "f1": 0.9375
+    },
+    {
+      "code": "R12",
+      "support": 17,
+      "precision": 1.0,
+      "recall": 0.9411764705882353,
+      "f1": 0.9696969696969697
+    },
+    {
+      "code": "E11.40",
+      "support": 16,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "E11.42",
+      "support": 16,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "E27.40",
+      "support": 16,
+      "precision": 1.0,
+      "recall": 0.9375,
+      "f1": 0.967741935483871
+    },
+    {
+      "code": "E28.2",
+      "support": 16,
+      "precision": 0.9411764705882353,
+      "recall": 1.0,
+      "f1": 0.9696969696969697
+    },
+    {
+      "code": "I83.90",
+      "support": 16,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "J02.9",
+      "support": 16,
+      "precision": 0.9411764705882353,
+      "recall": 1.0,
+      "f1": 0.9696969696969697
+    },
+    {
+      "code": "J18.9",
+      "support": 16,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "J32.9",
+      "support": 16,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "M06.9",
+      "support": 16,
+      "precision": 0.9411764705882353,
+      "recall": 1.0,
+      "f1": 0.9696969696969697
+    },
+    {
+      "code": "M17.11",
+      "support": 16,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "M25.572",
+      "support": 16,
+      "precision": 0.8888888888888888,
+      "recall": 1.0,
+      "f1": 0.9411764705882353
+    },
+    {
+      "code": "N18.32",
+      "support": 16,
+      "precision": 0.8888888888888888,
+      "recall": 1.0,
+      "f1": 0.9411764705882353
+    },
+    {
+      "code": "R51.9",
+      "support": 16,
+      "precision": 0.9285714285714286,
+      "recall": 0.8125,
+      "f1": 0.8666666666666667
+    },
+    {
+      "code": "I25.10",
+      "support": 15,
+      "precision": 1.0,
+      "recall": 0.7333333333333333,
+      "f1": 0.8461538461538461
+    },
+    {
+      "code": "J12.9",
+      "support": 15,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "J44.0",
+      "support": 15,
+      "precision": 0.9333333333333333,
+      "recall": 0.9333333333333333,
+      "f1": 0.9333333333333333
+    },
+    {
+      "code": "J47.9",
+      "support": 15,
+      "precision": 0.9285714285714286,
+      "recall": 0.8666666666666667,
+      "f1": 0.896551724137931
+    },
+    {
+      "code": "L60.0",
+      "support": 15,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "M25.511",
+      "support": 15,
+      "precision": 0.9230769230769231,
+      "recall": 0.8,
+      "f1": 0.8571428571428571
+    },
+    {
+      "code": "M25.531",
+      "support": 15,
+      "precision": 0.8823529411764706,
+      "recall": 1.0,
+      "f1": 0.9375
+    },
+    {
+      "code": "M25.532",
+      "support": 15,
+      "precision": 0.9375,
+      "recall": 1.0,
+      "f1": 0.967741935483871
+    },
+    {
+      "code": "M25.552",
+      "support": 15,
+      "precision": 0.9375,
+      "recall": 1.0,
+      "f1": 0.967741935483871
+    },
+    {
+      "code": "M77.12",
+      "support": 15,
+      "precision": 0.8823529411764706,
+      "recall": 1.0,
+      "f1": 0.9375
+    },
+    {
+      "code": "R00.2",
+      "support": 15,
+      "precision": 1.0,
+      "recall": 0.6666666666666666,
+      "f1": 0.8
+    },
+    {
+      "code": "R10.9",
+      "support": 15,
+      "precision": 1.0,
+      "recall": 0.6,
+      "f1": 0.75
+    },
+    {
+      "code": "R73.03",
+      "support": 15,
+      "precision": 1.0,
+      "recall": 0.9333333333333333,
+      "f1": 0.9655172413793104
+    },
+    {
+      "code": "E21.0",
+      "support": 14,
+      "precision": 1.0,
+      "recall": 0.8571428571428571,
+      "f1": 0.9230769230769231
+    },
+    {
+      "code": "I50.22",
+      "support": 14,
+      "precision": 1.0,
+      "recall": 0.7857142857142857,
+      "f1": 0.88
+    },
+    {
+      "code": "J01.00",
+      "support": 14,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "J20.9",
+      "support": 14,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "J35.01",
+      "support": 14,
+      "precision": 1.0,
+      "recall": 0.7142857142857143,
+      "f1": 0.8333333333333334
+    },
+    {
+      "code": "J43.9",
+      "support": 14,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "J45.909",
+      "support": 14,
+      "precision": 0.9333333333333333,
+      "recall": 1.0,
+      "f1": 0.9655172413793104
+    },
+    {
+      "code": "K21.9",
+      "support": 14,
+      "precision": 1.0,
+      "recall": 0.9285714285714286,
+      "f1": 0.9629629629629629
+    },
+    {
+      "code": "M48.061",
+      "support": 14,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "M81.0",
+      "support": 14,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "E11.319",
+      "support": 13,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "G40.909",
+      "support": 13,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "G45.9",
+      "support": 13,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "I20.0",
+      "support": 13,
+      "precision": 1.0,
+      "recall": 0.9230769230769231,
+      "f1": 0.96
+    },
+    {
+      "code": "I82.401",
+      "support": 13,
+      "precision": 0.8,
+      "recall": 0.9230769230769231,
+      "f1": 0.8571428571428571
+    },
+    {
+      "code": "J42",
+      "support": 13,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "J84.10",
+      "support": 13,
+      "precision": 0.9285714285714286,
+      "recall": 1.0,
+      "f1": 0.9629629629629629
+    },
+    {
+      "code": "M18.0",
+      "support": 13,
+      "precision": 1.0,
+      "recall": 0.9230769230769231,
+      "f1": 0.96
+    },
+    {
+      "code": "M25.571",
+      "support": 13,
+      "precision": 0.8666666666666667,
+      "recall": 1.0,
+      "f1": 0.9285714285714286
+    },
+    {
+      "code": "M75.42",
+      "support": 13,
+      "precision": 0.9285714285714286,
+      "recall": 1.0,
+      "f1": 0.9629629629629629
+    },
+    {
+      "code": "N18.6",
+      "support": 13,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "N32.81",
+      "support": 13,
+      "precision": 1.0,
+      "recall": 0.9230769230769231,
+      "f1": 0.96
+    },
+    {
+      "code": "N76.0",
+      "support": 13,
+      "precision": 0.8666666666666667,
+      "recall": 1.0,
+      "f1": 0.9285714285714286
+    },
+    {
+      "code": "R05.9",
+      "support": 13,
+      "precision": 0.9166666666666666,
+      "recall": 0.8461538461538461,
+      "f1": 0.88
+    },
+    {
+      "code": "B35.4",
+      "support": 12,
+      "precision": 1.0,
+      "recall": 0.9166666666666666,
+      "f1": 0.9565217391304348
+    },
+    {
+      "code": "I20.9",
+      "support": 12,
+      "precision": 0.9230769230769231,
+      "recall": 1.0,
+      "f1": 0.96
+    },
+    {
+      "code": "I26.99",
+      "support": 12,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "I48.0",
+      "support": 12,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "J06.9",
+      "support": 12,
+      "precision": 0.8888888888888888,
+      "recall": 0.6666666666666666,
+      "f1": 0.7619047619047619
+    },
+    {
+      "code": "J45.50",
+      "support": 12,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "L50.9",
+      "support": 12,
+      "precision": 0.9090909090909091,
+      "recall": 0.8333333333333334,
+      "f1": 0.8695652173913043
+    },
+    {
+      "code": "M17.10",
+      "support": 12,
+      "precision": 1.0,
+      "recall": 0.8333333333333334,
+      "f1": 0.9090909090909091
+    },
+    {
+      "code": "M25.561",
+      "support": 12,
+      "precision": 0.9230769230769231,
+      "recall": 1.0,
+      "f1": 0.96
+    },
+    {
+      "code": "M75.101",
+      "support": 12,
+      "precision": 1.0,
+      "recall": 0.9166666666666666,
+      "f1": 0.9565217391304348
+    },
+    {
+      "code": "M75.41",
+      "support": 12,
+      "precision": 0.7142857142857143,
+      "recall": 0.8333333333333334,
+      "f1": 0.7692307692307693
+    },
+    {
+      "code": "N18.2",
+      "support": 12,
+      "precision": 1.0,
+      "recall": 0.75,
+      "f1": 0.8571428571428571
+    },
+    {
+      "code": "N18.5",
+      "support": 12,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "N30.00",
+      "support": 12,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "I15.9",
+      "support": 11,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "J45.20",
+      "support": 11,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "K64.9",
+      "support": 11,
+      "precision": 1.0,
+      "recall": 0.9090909090909091,
+      "f1": 0.9523809523809523
+    },
+    {
+      "code": "K76.0",
+      "support": 11,
+      "precision": 1.0,
+      "recall": 0.6363636363636364,
+      "f1": 0.7777777777777778
+    },
+    {
+      "code": "L20.9",
+      "support": 11,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "M19.012",
+      "support": 11,
+      "precision": 0.625,
+      "recall": 0.9090909090909091,
+      "f1": 0.7407407407407407
+    },
+    {
+      "code": "M51.26",
+      "support": 11,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "D64.9",
+      "support": 10,
+      "precision": 1.0,
+      "recall": 0.4,
+      "f1": 0.5714285714285714
+    },
+    {
+      "code": "E86.0",
+      "support": 10,
+      "precision": 0.9,
+      "recall": 0.9,
+      "f1": 0.9
+    },
+    {
+      "code": "H93.19",
+      "support": 10,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "I16.0",
+      "support": 10,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "I16.1",
+      "support": 10,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "I25.2",
+      "support": 10,
+      "precision": 1.0,
+      "recall": 0.9,
+      "f1": 0.9473684210526315
+    },
+    {
+      "code": "I48.11",
+      "support": 10,
+      "precision": 0.9090909090909091,
+      "recall": 1.0,
+      "f1": 0.9523809523809523
+    },
+    {
+      "code": "I48.91",
+      "support": 10,
+      "precision": 1.0,
+      "recall": 0.9,
+      "f1": 0.9473684210526315
+    },
+    {
+      "code": "I50.32",
+      "support": 10,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "I50.42",
+      "support": 10,
+      "precision": 1.0,
+      "recall": 0.9,
+      "f1": 0.9473684210526315
+    },
+    {
+      "code": "I70.209",
+      "support": 10,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "L29.9",
+      "support": 10,
+      "precision": 1.0,
+      "recall": 0.9,
+      "f1": 0.9473684210526315
+    },
+    {
+      "code": "L40.0",
+      "support": 10,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "M16.0",
+      "support": 10,
+      "precision": 1.0,
+      "recall": 0.7,
+      "f1": 0.8235294117647058
+    },
+    {
+      "code": "M17.12",
+      "support": 10,
+      "precision": 0.8333333333333334,
+      "recall": 1.0,
+      "f1": 0.9090909090909091
+    },
+    {
+      "code": "M75.40",
+      "support": 10,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "N40.1",
+      "support": 10,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "N52.9",
+      "support": 10,
+      "precision": 1.0,
+      "recall": 0.9,
+      "f1": 0.9473684210526315
+    },
+    {
+      "code": "N92.6",
+      "support": 10,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "B35.3",
+      "support": 9,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "B37.0",
+      "support": 9,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "E09.9",
+      "support": 9,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "E11.22",
+      "support": 9,
+      "precision": 1.0,
+      "recall": 0.8888888888888888,
+      "f1": 0.9411764705882353
+    },
+    {
+      "code": "E13.9",
+      "support": 9,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "I50.9",
+      "support": 9,
+      "precision": 0.875,
+      "recall": 0.7777777777777778,
+      "f1": 0.8235294117647058
+    },
+    {
+      "code": "I65.21",
+      "support": 9,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "K58.9",
+      "support": 9,
+      "precision": 0.8888888888888888,
+      "recall": 0.8888888888888888,
+      "f1": 0.8888888888888888
+    },
+    {
+      "code": "K75.81",
+      "support": 9,
+      "precision": 1.0,
+      "recall": 0.8888888888888888,
+      "f1": 0.9411764705882353
+    },
+    {
+      "code": "L03.90",
+      "support": 9,
+      "precision": 1.0,
+      "recall": 0.7777777777777778,
+      "f1": 0.875
+    },
+    {
+      "code": "L57.0",
+      "support": 9,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "M47.816",
+      "support": 9,
+      "precision": 1.0,
+      "recall": 0.7777777777777778,
+      "f1": 0.875
+    },
+    {
+      "code": "R09.81",
+      "support": 9,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "Z68.31",
+      "support": 9,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "B02.9",
+      "support": 8,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "B35.1",
+      "support": 8,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "K27.9",
+      "support": 8,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "K58.0",
+      "support": 8,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "K59.00",
+      "support": 8,
+      "precision": 1.0,
+      "recall": 0.875,
+      "f1": 0.9333333333333333
+    },
+    {
+      "code": "K59.1",
+      "support": 8,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "K80.10",
+      "support": 8,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "L03.115",
+      "support": 8,
+      "precision": 0.8888888888888888,
+      "recall": 1.0,
+      "f1": 0.9411764705882353
+    },
+    {
+      "code": "N20.0",
+      "support": 8,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "N80.9",
+      "support": 8,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "Z68.35",
+      "support": 8,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "B00.9",
+      "support": 7,
+      "precision": 1.0,
+      "recall": 0.8571428571428571,
+      "f1": 0.9230769230769231
+    },
+    {
+      "code": "B37.9",
+      "support": 7,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "D25.9",
+      "support": 7,
+      "precision": 1.0,
+      "recall": 0.8571428571428571,
+      "f1": 0.9230769230769231
+    },
+    {
+      "code": "H66.91",
+      "support": 7,
+      "precision": 1.0,
+      "recall": 0.7142857142857143,
+      "f1": 0.8333333333333334
+    },
+    {
+      "code": "K22.70",
+      "support": 7,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "K25.9",
+      "support": 7,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "K30",
+      "support": 7,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "K57.30",
+      "support": 7,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "K57.32",
+      "support": 7,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "K80.20",
+      "support": 7,
+      "precision": 1.0,
+      "recall": 0.8571428571428571,
+      "f1": 0.9230769230769231
+    },
+    {
+      "code": "L02.91",
+      "support": 7,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "L72.0",
+      "support": 7,
+      "precision": 1.0,
+      "recall": 0.7142857142857143,
+      "f1": 0.8333333333333334
+    },
+    {
+      "code": "L91.0",
+      "support": 7,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "M16.10",
+      "support": 7,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "M16.11",
+      "support": 7,
+      "precision": 0.8333333333333334,
+      "recall": 0.7142857142857143,
+      "f1": 0.7692307692307693
+    },
+    {
+      "code": "M16.12",
+      "support": 7,
+      "precision": 1.0,
+      "recall": 0.8571428571428571,
+      "f1": 0.9230769230769231
+    },
+    {
+      "code": "M75.100",
+      "support": 7,
+      "precision": 0.7777777777777778,
+      "recall": 1.0,
+      "f1": 0.875
+    },
+    {
+      "code": "N18.1",
+      "support": 7,
+      "precision": 1.0,
+      "recall": 0.2857142857142857,
+      "f1": 0.4444444444444444
+    },
+    {
+      "code": "N83.209",
+      "support": 7,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "G20.A1",
+      "support": 6,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "H10.9",
+      "support": 6,
+      "precision": 1.0,
+      "recall": 0.8333333333333334,
+      "f1": 0.9090909090909091
+    },
+    {
+      "code": "H60.90",
+      "support": 6,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "H66.90",
+      "support": 6,
+      "precision": 1.0,
+      "recall": 0.5,
+      "f1": 0.6666666666666666
+    },
+    {
+      "code": "I25.5",
+      "support": 6,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "J45.40",
+      "support": 6,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "K29.70",
+      "support": 6,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "L23.9",
+      "support": 6,
+      "precision": 1.0,
+      "recall": 0.8333333333333334,
+      "f1": 0.9090909090909091
+    },
+    {
+      "code": "L30.9",
+      "support": 6,
+      "precision": 1.0,
+      "recall": 0.6666666666666666,
+      "f1": 0.8
+    },
+    {
+      "code": "N18.9",
+      "support": 6,
+      "precision": 1.0,
+      "recall": 0.3333333333333333,
+      "f1": 0.5
+    },
+    {
+      "code": "N95.1",
+      "support": 6,
+      "precision": 1.0,
+      "recall": 0.6666666666666666,
+      "f1": 0.8
+    },
+    {
+      "code": "R03.0",
+      "support": 6,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "Z68.37",
+      "support": 6,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "A04.72",
+      "support": 5,
+      "precision": 1.0,
+      "recall": 0.8,
+      "f1": 0.8888888888888888
+    },
+    {
+      "code": "B20",
+      "support": 5,
+      "precision": 1.0,
+      "recall": 0.6,
+      "f1": 0.75
+    },
+    {
+      "code": "E10.65",
+      "support": 5,
+      "precision": 0.8333333333333334,
+      "recall": 1.0,
+      "f1": 0.9090909090909091
+    },
+    {
+      "code": "G25.81",
+      "support": 5,
+      "precision": 1.0,
+      "recall": 0.6,
+      "f1": 0.75
+    },
+    {
+      "code": "H52.4",
       "support": 5,
       "precision": 1.0,
       "recall": 1.0,
       "f1": 1.0
     },
     {
-      "code": "I13.0",
+      "code": "H81.10",
+      "support": 5,
+      "precision": 0.8,
+      "recall": 0.8,
+      "f1": 0.8
+    },
+    {
+      "code": "K81.9",
+      "support": 5,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "K85.90",
+      "support": 5,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "L25.9",
+      "support": 5,
+      "precision": 1.0,
+      "recall": 0.8,
+      "f1": 0.8888888888888888
+    },
+    {
+      "code": "L70.0",
+      "support": 5,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "L82.1",
+      "support": 5,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "N17.9",
+      "support": 5,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "N93.9",
+      "support": 5,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "Z68.30",
+      "support": 5,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "Z68.33",
+      "support": 5,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "B34.9",
+      "support": 4,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "K50.90",
+      "support": 4,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "K52.9",
+      "support": 4,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "L03.116",
+      "support": 4,
+      "precision": 1.0,
+      "recall": 0.75,
+      "f1": 0.8571428571428571
+    },
+    {
+      "code": "L21.9",
+      "support": 4,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "N40.0",
+      "support": 4,
+      "precision": 1.0,
+      "recall": 0.75,
+      "f1": 0.8571428571428571
+    },
+    {
+      "code": "N91.2",
+      "support": 4,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "Z68.39",
+      "support": 4,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "H25.9",
       "support": 3,
+      "precision": 1.0,
+      "recall": 0.6666666666666666,
+      "f1": 0.8
+    },
+    {
+      "code": "H66.92",
+      "support": 3,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "H91.90",
+      "support": 3,
+      "precision": 1.0,
+      "recall": 0.6666666666666666,
+      "f1": 0.8
+    },
+    {
+      "code": "K51.90",
+      "support": 3,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "I12.9",
+      "support": 2,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "Z68.32",
+      "support": 2,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "Z68.36",
+      "support": 2,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "Z68.38",
+      "support": 2,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "D69.6",
+      "support": 1,
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0
+    },
+    {
+      "code": "H66.93",
+      "support": 1,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "I11.0",
+      "support": 1,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "code": "Z68.34",
+      "support": 1,
       "precision": 1.0,
       "recall": 1.0,
       "f1": 1.0
     }
   ],
-  "transformer_threshold": 0.35,
+  "transformer_threshold": 0.25,
   "automl": {
     "blend": {
-      "blend": 0.0,
-      "threshold": 0.35,
+      "blend": 0.25,
+      "threshold": 0.25,
       "leaderboard": [
         {
           "blend": 0.0,
-          "threshold": 0.35,
-          "claim_exact_match": 0.973,
-          "concept_micro_f1": 0.9976152623211447
+          "threshold": 0.2,
+          "claim_exact_match": 0.854,
+          "concept_micro_f1": 0.9645332246229107
         },
         {
           "blend": 0.25,
-          "threshold": 0.4,
-          "claim_exact_match": 0.971,
-          "concept_micro_f1": 0.9968222442899702
+          "threshold": 0.25,
+          "claim_exact_match": 0.861,
+          "concept_micro_f1": 0.9683340056474384
         },
         {
           "blend": 0.5,
           "threshold": 0.3,
-          "claim_exact_match": 0.9605,
-          "concept_micro_f1": 0.9935751705050905
+          "claim_exact_match": 0.757,
+          "concept_micro_f1": 0.9391844504558662
         },
         {
           "blend": 0.75,
-          "threshold": 0.2,
-          "claim_exact_match": 0.9465,
-          "concept_micro_f1": 0.9899388439534424
+          "threshold": 0.35,
+          "claim_exact_match": 0.6585,
+          "concept_micro_f1": 0.9063640048642075
         },
         {
           "blend": 1.0,
-          "threshold": 0.35,
-          "claim_exact_match": 0.937,
-          "concept_micro_f1": 0.9882073134476266
+          "threshold": 0.45,
+          "claim_exact_match": 0.6195,
+          "concept_micro_f1": 0.8895737031330252
         }
       ]
     },
     "router": {
-      "selected": "lightgbm",
+      "selected": "hist_gradient_boosting",
       "leaderboard": [
         {
+          "model": "hist_gradient_boosting",
+          "automation_at_target": 0.758,
+          "threshold": 0.9833597361668331,
+          "average_precision": 0.9821677839805665,
+          "roc_auc": 0.9445692359453977
+        },
+        {
           "model": "lightgbm",
-          "automation_at_target": 0.5,
-          "threshold": 0.9955158766586917,
-          "average_precision": 0.9760116105320875,
-          "roc_auc": 0.693741515894402
+          "automation_at_target": 0.7315,
+          "threshold": 0.9734887393193475,
+          "average_precision": 0.9817686736833706,
+          "roc_auc": 0.9441491585811498
         },
         {
           "model": "random_forest",
-          "automation_at_target": 0.4355,
-          "threshold": 0.9829561762084874,
-          "average_precision": 0.9750473244290745,
-          "roc_auc": 0.6980401293973837
-        },
-        {
-          "model": "hist_gradient_boosting",
-          "automation_at_target": 0.431,
-          "threshold": 0.9991542203333134,
-          "average_precision": 0.9758776292191615,
-          "roc_auc": 0.6868124075612376
-        },
-        {
-          "model": "logistic_regression",
-          "automation_at_target": 0.315,
-          "threshold": 0.9834117249455502,
-          "average_precision": 0.9727724382770335,
-          "roc_auc": 0.6753381823584632
+          "automation_at_target": 0.6695,
+          "threshold": 0.9291613709713622,
+          "average_precision": 0.9804261731947305,
+          "roc_auc": 0.9392404767878084
         },
         {
           "model": "extra_trees",
-          "automation_at_target": 0.142,
-          "threshold": 0.9903259701584112,
-          "average_precision": 0.9719882026969349,
-          "roc_auc": 0.6844689371990464
+          "automation_at_target": 0.538,
+          "threshold": 0.9492848363574509,
+          "average_precision": 0.9807928083741415,
+          "roc_auc": 0.9379432934454318
+        },
+        {
+          "model": "logistic_regression",
+          "automation_at_target": 0.0,
+          "threshold": 1.01,
+          "average_precision": 0.970118242967526,
+          "roc_auc": 0.924039899570393
         },
         {
           "model": "mlp",
           "automation_at_target": 0.0,
           "threshold": 1.01,
-          "average_precision": 0.9650008534940133,
-          "roc_auc": 0.6216342160179913
+          "average_precision": 0.9685017707066186,
+          "roc_auc": 0.9099323014210672
         }
       ]
     },
     "jepa": null,
     "feedback_added": 0
   },
-  "train_seconds": 1725.0,
-  "code_quality": {
-    "unsupported_code_rate": 0.004200878365476418,
-    "missed_code_rate": 0.004200878365476418,
-    "evidence_coverage": 1.0,
-    "evidence_sample": 200
-  },
-  "claim_edits": {
-    "deny_rate_predicted": 0.0045,
-    "deny_precision_predicted": 0.0,
-    "deny_rate_gold": 0.006
-  }
+  "train_seconds": 2661.5
 }

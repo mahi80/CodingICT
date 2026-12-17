@@ -67,7 +67,7 @@ def status() -> dict:
             "rxnorm": (ROOT / "rxnorm" / "rxnorm_names.tsv").exists(),
             "snomed_map": (ROOT / "snomed" / "snomed_to_icd10.tsv").exists(),
             "ncci": ncci_status(ROOT / "ncci")["quarters"],
-            "in_use_by_model": "56-code demo catalog (codes.py)"}
+            "in_use_by_model": "303-code outpatient catalog (codes.py)"}
 
 
 def is_valid(code: str) -> bool | None:

@@ -34,30 +34,32 @@ regressions.
 
 ## Results on the synthetic test set
 
-Held-out test set: 2,000 synthetic encounters (7 specialties, 56 ICD-10-CM codes). Nothing was tuned on it.
+Held-out test set: 2,000 synthetic encounters (7 specialties, 303 ICD-10-CM codes; 287 concept labels). Nothing was tuned on it.
 
 | Approach | Claim codes micro-F1 | Claim exact match |
 |---|---|---|
-| TF-IDF predicting final codes directly | 96.1% | 81.9% |
-| Transformer concepts + guideline rules | 98.8% | 94.8% |
-| TF-IDF concepts + guideline rules | 99.1% | 96.2% |
-| **AutoML ensemble + guideline rules** (shipped) | **99.6%** | **98.1%** |
+| TF-IDF predicting final codes directly | 87.2% | 62.0% |
+| Transformer concepts + guideline rules | 89.7% | 65.4% |
+| TF-IDF concepts + guideline rules | 88.0% | 63.9% |
+| **AutoML ensemble + guideline rules** (shipped) | **96.7%** | **85.9%** |
 
 | Pipeline | |
 |---|---|
-| E/M level accuracy | 99.1% |
-| Whole-claim accuracy (codes and E/M) | 97.2% |
-| Auto-coded without a human (target precision 98.0%) | **45.6%** |
-| Accuracy of auto-coded claims | **98.7%** |
-| Wrong claims that were sent to review | 78.9% |
-| Selective risk (wrong among auto-coded) | 1.3% |
-| Router calibration | ECE 1.5%, Brier 0.022 |
-| Router model chosen by AutoML | lightgbm (from 6 candidates) |
-| Unsupported / missed codes | 0.42% / 0.42% of billed / gold codes |
-| Predicted claims the core edits would deny | 0.45% (all matched gold: contradictory notes) |
-| Gold claims the core edits would deny | 0.60% (the generator's label noise, type 1 + type 2 diabetes) |
+| E/M level accuracy | 98.6% |
+| Whole-claim accuracy (codes and E/M) | 85.1% |
+| Auto-coded without a human (target precision 98.0%) | **75.9%** |
+| Accuracy of auto-coded claims | **98.1%** |
+| Wrong claims that were sent to review | 90.3% |
+| Selective risk (wrong among auto-coded) | 1.9% |
+| Router calibration | ECE 2.0%, Brier 0.028 |
+| Router model chosen by AutoML | hist_gradient_boosting (from 6 candidates) |
+| Unsupported / missed codes | 2.27% / 4.34% of billed / gold codes |
+| Predicted claims the core edits would deny | 0.40% (37.5% of them were wrong claims; the rest hit contradictory synthetic labels) |
+| Gold claims the core edits would deny | 0.45% (the generator's label noise, type 1 + type 2 diabetes) |
 
-What these show: guideline rules on top of concept extraction beat predicting billing codes directly (exact match 81.9% → 98.1%), and the router meets its precision target on unseen data. On these templated synthetic notes the TF-IDF extractor is slightly better than the from-scratch transformer, so AutoML gave the transformer a blend weight of 0; the transformer still provides the evidence highlighting. Real notes, which are longer and less regular, are where a pretrained transformer encoder is expected to win; `models/transformer.py` is written so that swapping in one changes a single class.
+What these show: guideline rules on top of concept extraction beat predicting billing codes directly (exact match 62.0% → 85.9%), and the router meets its precision target on unseen data. On these templated synthetic notes the TF-IDF and from-scratch transformer extractors are close (concept micro-F1 88.4% vs 89.7%), so AutoML gave the transformer a blend weight of 0.25 at a decision threshold of 0.25; the transformer also provides the evidence highlighting. Real notes, which are longer and less regular, are where a pretrained transformer encoder is expected to win; `models/transformer.py` is written so that swapping in one changes a single class.
+
+One catalog code (I13.0) had no examples in the 2,000-note test split, so per-code precision/recall is reported for the other 302 codes in `artifacts/models/synthetic-v1/report.json` under `per_code` (sorted by test support). 223 of 302 codes had precision 1.00; 22 were below 0.90 and 4 below 0.80.
 
 Full report: `artifacts/models/synthetic-v1/report.json`, or the **Model metrics** page.
 
@@ -66,7 +68,7 @@ Other experiments (also synthetic):
 | Experiment | Result |
 |---|---|
 | LLM second opinion, Llama 3.3 70B via OpenRouter, 20 claims (`experiments/llm_audit.py`) | Caught 10 / 10 claims with an added undocumented code, but rejected 5 / 10 correct claims. Useful as a strict audit on a sampled or high-risk path; too conservative to sit on every claim |
-| GRPO on 600 simulated coder reviews of unseen notes (`experiments/grpo_feedback.py`, 3 epochs) | Promotion gate passed. Whole-claim accuracy unchanged at 97.2 % (test) and 96.6 % (held-out feedback); automation rose from 45.6 % to 58.2 % with auto-coded accuracy 98.3 % (target 98 %). The fine-tuned transformer gives the router cleaner agreement signals, so more claims clear the bar |
+| GRPO on 600 simulated coder reviews of unseen notes (`experiments/grpo_feedback.py`, 3 epochs, 56-code catalog before the 303-code expansion) | Promotion gate passed. Whole-claim accuracy unchanged at 97.2 % (test) and 96.6 % (held-out feedback); automation rose from 45.6 % to 58.2 % with auto-coded accuracy 98.3 % (target 98 %). The fine-tuned transformer gives the router cleaner agreement signals, so more claims clear the bar |
 
 ## Run it locally
 
@@ -83,7 +85,7 @@ npm install && npm run dev                            # http://localhost:3000
 
 Or `docker compose up` (set `AUTH_SECRET`, and the sign-in variables below, in your shell or a `.env` file).
 
-Tests: `cd ml && pytest` (60 tests: rules, MDM, pipeline, LangGraph pause/resume, flow validation, GRPO, LLM routing with a fake model, sign-in approval, backend token, the blueprint's Appendix B safety scenarios, claim edits with effective dates and replay, shadow mode, and several request threads at once). `cd web && npm run typecheck && npm run build`.
+Tests: `cd ml && pytest` (rules, MDM, pipeline, LangGraph pause/resume, flow validation, GRPO, LLM routing with a fake model, sign-in approval, backend token, the blueprint's Appendix B safety scenarios, claim edits with effective dates and replay, shadow mode, and several request threads at once). `cd web && npm run typecheck && npm run build`.
 
 ## Train on your own data
 
