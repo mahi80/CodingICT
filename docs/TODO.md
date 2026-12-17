@@ -33,7 +33,7 @@ Everything measured so far is synthetic. Nothing here claims real-world accuracy
 | 24 | Real-time eligibility, claim status, prior auth adapters | Optum Real | Open (`ELIGIBILITY_URL` seam) |
 | 25 | Terraform and Kubernetes files applied once to a real subscription or cluster | docs/DEPLOY.md | Open (syntax checked only) |
 | 26 | JEPA, DPO, GRPO R&D track | §10, §11 | Open, gated by design |
-| 27 | Welcome page: looping demo video beside the headline | UI | Open |
+| 27 | Welcome page: looping demo video beside the headline | UI | Done (by the other bot: 75 s walkthrough filmed from the live app, loops, optional browser voice, shown in the film section under the ticker, not beside the headline) |
 
 ## Needs the owner (not code)
 
