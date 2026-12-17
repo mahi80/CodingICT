@@ -18,8 +18,13 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         {inside ? (
           <div className="shell">
             <aside className="side">
-              <div className="brand">CodingICT</div>
-              <div className="brand-sub">Autonomous coding flows</div>
+              <div className="brand">
+                <span className="brand-mark" aria-hidden>
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12.5l4.5 4.5L19 7" /></svg>
+                </span>
+                CodingICT
+              </div>
+              <div className="brand-sub">Autonomous medical coding</div>
               <Nav admin={!!session?.admin} />
               {session?.user && (
                 <div className="who">

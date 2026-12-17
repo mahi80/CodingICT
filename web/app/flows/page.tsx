@@ -12,8 +12,12 @@ export default function Flows() {
   const load = () => api.flows().then(setFlows).catch((e) => setErr(e.message));
   useEffect(() => { load(); }, []);
 
+  const [naming, setNaming] = useState(false);
+  const [newName, setNewName] = useState("My coding flow");
+  const [confirmId, setConfirmId] = useState<string | null>(null);
+
   async function create() {
-    const name = prompt("Name for the new flow", "My coding flow");
+    const name = newName.trim();
     if (!name) return;
     const r = await api.createFlow({
       name, description: "", settings: {},
@@ -33,8 +37,8 @@ export default function Flows() {
   }
 
   async function remove(id: string) {
-    if (!confirm(`Delete flow ${id}?`)) return;
     await api.deleteFlow(id);
+    setConfirmId(null);
     load();
   }
 
@@ -43,28 +47,46 @@ export default function Flows() {
       <div className="header">
         <div>
           <h1>Flow builder</h1>
-          <div className="muted">Each flow is a coding policy you build by dragging and dropping steps. When it runs, it compiles to a LangGraph graph.</div>
+          <div className="muted">A flow is a coding policy. Drag steps onto a canvas and connect them: read the note, apply the guidelines, send unsure cases to a coder.</div>
         </div>
-        <button className="primary" onClick={create}>+ New flow</button>
+        {naming ? (
+          <form className="row" onSubmit={(e) => { e.preventDefault(); void create(); }}>
+            <input autoFocus aria-label="Flow name" value={newName} onChange={(e) => setNewName(e.target.value)} style={{ width: 240 }} />
+            <button className="primary" type="submit" disabled={!newName.trim()}>Create flow</button>
+            <button type="button" className="ghost" onClick={() => setNaming(false)}>Cancel</button>
+          </form>
+        ) : (
+          <button className="primary" onClick={() => setNaming(true)}>New flow</button>
+        )}
       </div>
       {err && <div className="err">{err}</div>}
       <div className="grid g2">
         {flows.map((f) => (
-          <div key={f.id} className="card">
+          <div key={f.id} className="card flowcard">
             <div className="row">
               <h2 style={{ margin: 0 }}><Link href={`/flows/${f.id}`}>{f.name}</Link></h2>
               <span className="spacer" />
-              {f.valid ? <span className="badge good">valid</span> : <span className="badge crit">needs fixes</span>}
+              {f.valid ? <span className="badge good">Valid</span> : <span className="badge crit">Needs fixes</span>}
             </div>
             <p className="muted small" style={{ marginTop: 6 }}>{f.description || "No description."}</p>
-            <div className="row small muted">
-              <span className="mono">{f.id}</span>·<span>{f.nodes} nodes</span>·<span>model {f.model}</span>·
-              <span>updated {new Date(f.updated * 1000).toLocaleString()}</span>
+            <div className="meta">
+              <span>{f.nodes} steps</span>
+              <span>Model {f.model}</span>
+              <span>Edited {new Date(f.updated * 1000).toLocaleString()}</span>
             </div>
-            <div className="row" style={{ marginTop: 10 }}>
-              <Link href={`/flows/${f.id}`}><button>Open editor</button></Link>
+            <div className="row" style={{ marginTop: "auto" }}>
+              <Link href={`/flows/${f.id}`}><button className="primary">Open</button></Link>
               <button onClick={() => duplicate(f.id)}>Duplicate</button>
-              <button className="danger" onClick={() => remove(f.id)}>Delete</button>
+              <span className="spacer" />
+              {confirmId === f.id ? (
+                <>
+                  <span className="small">Delete this flow?</span>
+                  <button className="danger" onClick={() => remove(f.id)}>Delete</button>
+                  <button className="ghost" onClick={() => setConfirmId(null)}>Keep</button>
+                </>
+              ) : (
+                <button className="ghost danger" onClick={() => setConfirmId(f.id)}>Delete</button>
+              )}
             </div>
           </div>
         ))}

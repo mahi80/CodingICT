@@ -41,31 +41,34 @@ export default function Workbench() {
       <div className="header">
         <div>
           <h1>Coding workbench</h1>
-          <div className="muted">Run a note through a flow. Each run is a LangGraph thread: auto-coded, or paused for a coder in the <Link href="/queue">review queue</Link>.</div>
+          <div className="muted">Run a note through a flow. It is either coded automatically or paused for a coder in the <Link href="/queue">review queue</Link>.</div>
         </div>
       </div>
       {err && <div className="err" style={{ marginBottom: 12 }}>{err}</div>}
-      <div className="card" style={{ marginBottom: 16 }}>
-        <div className="grid g3" style={{ gap: 12 }}>
+      <div className="runbar" style={{ marginBottom: 16 }}>
+        <div className="card">
+          <div className="row" style={{ marginBottom: 8 }}>
+            <h2 style={{ margin: 0 }}>Clinical note</h2>
+            <span className="spacer" />
+            {gold ? <>{gold.gold_codes.map((c) => <span className="badge" key={c} title="Gold label">{c}</span>)}<span className="badge info">{gold.gold_em ?? "no E/M"}</span></> : <span className="muted small">Custom note</span>}
+            {match != null && (match ? <span className="badge good">Matches gold</span> : <span className="badge crit">Differs from gold</span>)}
+          </div>
+          <textarea rows={18} value={text} onChange={(e) => setText(e.target.value)} placeholder="Paste a clinical note, or pick a sample on the right." />
+          <p className="small muted" style={{ marginTop: 8, marginBottom: 0 }}>Synthetic notes only. Do not paste real patient information into a demo deployment.</p>
+        </div>
+        <div className="card settings">
+          <h2>Run settings</h2>
           <label className="field"><span>Flow</span>
             <select value={flowId} onChange={(e) => setFlowId(e.target.value)}>
               {flows.map((f) => <option key={f.id} value={f.id} disabled={!f.valid}>{f.name}{f.valid ? "" : " (invalid)"}</option>)}
             </select>
           </label>
-          <label className="field"><span>Sample note (held-out test set)</span>
+          <label className="field"><span>Sample note from the held-out test set</span>
             <select value={sample?.id ?? ""} onChange={(e) => { const s = samples.find((x) => x.id === e.target.value) ?? null; setSample(s); if (s) setText(s.text); setView(null); }}>
-              {samples.map((s) => <option key={s.id} value={s.id}>{s.id} · {s.specialty}</option>)}
+              {samples.map((s) => <option key={s.id} value={s.id}>{s.id}: {s.specialty}</option>)}
             </select>
           </label>
-          <div className="field"><span className="small muted">Gold label (for samples)</span>
-            <div className="row" style={{ marginTop: 6 }}>
-              {gold ? <>{gold.gold_codes.map((c) => <span className="badge" key={c}>{c}</span>)}<span className="badge info">{gold.gold_em ?? "no E/M"}</span></> : <span className="muted small">custom note</span>}
-              {match != null && (match ? <span className="badge good">matches gold</span> : <span className="badge crit">differs from gold</span>)}
-            </div>
-          </div>
-        </div>
-        <div className="row" style={{ gap: 12, marginTop: 10 }}>
-          <label className="field" style={{ minWidth: 200 }}><span>Payer (claim edits)</span>
+          <label className="field"><span>Payer for claim edits</span>
             <select value={payer} onChange={(e) => setPayer(e.target.value)}>
               <option value="none">Core edits only</option>
               <option value="demo-payer-a">Demo Payer A (fictional, from 2027-01-01)</option>
@@ -75,12 +78,8 @@ export default function Workbench() {
           <label className="field"><span>Date of service</span>
             <input type="date" value={dos} onChange={(e) => setDos(e.target.value)} />
           </label>
-          <span className="small muted" style={{ alignSelf: "end" }}>Edits run in flows that include a <i>Pre-bill claim edits</i> node, and on every final claim.</span>
-        </div>
-        <textarea rows={12} value={text} onChange={(e) => setText(e.target.value)} placeholder="Paste a clinical note..." />
-        <div className="row" style={{ marginTop: 10 }}>
-          <button className="primary" onClick={run} disabled={busy || text.length < 20}>{busy ? "Running…" : "Run flow"}</button>
-          <span className="small muted">Uses synthetic notes only. Do not paste real patient information into a demo deployment.</span>
+          <p className="small muted">Payer edits run in flows with a pre-bill claim edits step, and on every final claim.</p>
+          <button className="primary wide" onClick={run} disabled={busy || text.length < 20}>{busy ? "Running…" : "Run flow"}</button>
         </div>
       </div>
       {view && <ResultView view={view} />}
