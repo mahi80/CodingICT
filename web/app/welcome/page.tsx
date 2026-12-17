@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { auth, AUTH_DISABLED, PROVIDERS, signIn } from "@/auth";
 import IntroVideo from "@/components/IntroVideo";
+import Avatar from "@/components/Avatar";
 import EvidenceNote from "@/components/EvidenceNote";
 import HowTrust from "@/components/HowTrust";
 import LandingAssistant from "@/components/LandingAssistant";
@@ -57,6 +58,7 @@ export default async function Welcome({ searchParams }: { searchParams: Promise<
 
       <header className="land-hero">
         <div className="land-copy">
+          <div className="hero-ira"><Avatar mood="happy" size={96} label="Ira, the CodingICT guide, waving hello" /></div>
           <h1>Medical coding you can see inside.</h1>
           <p className="lede">
             CodingICT reads the clinical note and produces the claim: ICD-10-CM diagnoses and the E/M visit level.
@@ -66,7 +68,7 @@ export default async function Welcome({ searchParams }: { searchParams: Promise<
           {buttons}
           <p className="muted small">Access is by approval. Your first sign-in sends a request to the administrator.</p>
         </div>
-        <EvidenceNote />
+        <div className="hero-film"><IntroVideo /></div>
       </header>
       </div>
 
@@ -83,10 +85,10 @@ export default async function Welcome({ searchParams }: { searchParams: Promise<
       <section className="land-film" aria-label="Walkthrough video">
         <div className="wrap film-grid">
           <div className="film-head">
-            <h2>From any document to a reviewed claim</h2>
-            <p>A short screen recording of the live app: upload, read, code, flow health, human review, assistant.</p>
+            <h2>Every code points to its evidence</h2>
+            <p>The note is read, each code is linked to the words that support it, and anything uncertain goes to a person.</p>
           </div>
-          <IntroVideo />
+          <EvidenceNote />
         </div>
       </section>
 

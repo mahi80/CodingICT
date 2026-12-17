@@ -4,6 +4,7 @@ import "./globals.css";
 import Nav from "@/components/Nav";
 import Assistant from "@/components/Assistant";
 import SideToggle from "@/components/SideToggle";
+import IraDock from "@/components/IraDock";
 import { auth, AUTH_DISABLED, signOut } from "@/auth";
 
 export const metadata: Metadata = {
@@ -45,6 +46,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             </aside>
             <main className="main">{children}</main>
             <Assistant />
+            <IraDock />
           </div>
         ) : (
           <main className="main">{children}</main>

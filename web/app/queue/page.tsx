@@ -47,7 +47,7 @@ function ReviewPanel({ view, catalog, onDone, onSelect }: { view: EncounterView;
     <div className="card" style={{ borderColor: "var(--warning)" }}>
       <h2>Coder review · queue “{view.pending?.queue}”</h2>
       <div className="small muted" style={{ marginBottom: 8 }}>Why it’s here:</div>
-      <ul className="reasons small">{(view.pending?.reasons ?? []).map((r, i) => <li key={i}>{r}</li>)}</ul>
+      <ul className="reasons small">{(view.pending?.reasons ?? []).map((r, i) => <li key={i}>{shortReason(r)}</li>)}</ul>
       <div style={{ marginTop: 12 }}>
         <div className="small muted">ICD-10-CM codes (click × to remove)</div>
         <div className="row" style={{ marginTop: 6 }}>
@@ -186,6 +186,14 @@ function Queue() {
       </div>
     </>
   );
+}
+
+// A reason that lists many codes ("Borderline confidence for: A, B, C ...") is cut to the first few so the panel stays readable.
+function shortReason(r: string, keep = 8): string {
+  const m = r.match(/^([^:]+:\s*)(.+)$/);
+  if (!m) return r;
+  const items = m[2].split(/,\s*/);
+  return items.length > keep ? `${m[1]}${items.slice(0, keep).join(", ")} and ${items.length - keep} more` : r;
 }
 
 export default function QueuePage() {

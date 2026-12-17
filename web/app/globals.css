@@ -587,3 +587,15 @@ html[data-side="rail"] .side-toggle { margin-top: auto; }
 .guide-recs li[data-level="act"] { border-left-color: var(--critical); }
 .guide-recs li[data-level="check"] { border-left-color: var(--warning); }
 .guide-recs li[data-level="info"] { border-left-color: var(--good); }
+
+/* Ira, the guide in the corner */
+.ira-dock { position: fixed; right: 132px; bottom: 10px; z-index: 40; display: flex; align-items: flex-end; gap: 8px; pointer-events: none; }
+.ira-dock svg { pointer-events: auto; filter: drop-shadow(0 4px 10px rgba(15, 35, 39, .18)); }
+.ira-say { max-width: 240px; background: #fff; border: 1px solid #d9e2df; border-radius: 12px; padding: 8px 11px; font-size: 13px; line-height: 1.35; box-shadow: 0 6px 18px rgba(15, 35, 39, .12); margin-bottom: 28px; }
+.ira-say-angry { border-color: #e4572e; color: #8a2a12; }
+.ira-say-happy { border-color: #1f7a4d; color: #14532d; }
+@media (max-width: 720px) { .ira-dock { right: 112px; bottom: 6px; } .ira-say { max-width: 180px; } }
+@media print { .ira-dock { display: none; } }
+/* hero: video on the right, Ira beside the heading */
+.hero-film .intro-video { width: 100%; }
+.hero-ira { float: right; margin: -6px 0 0 12px; }
