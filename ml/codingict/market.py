@@ -1,0 +1,77 @@
+"""Market setting per tenant: US or India (IN). It decides the code set, claim format, time limits, privacy law,
+currency and which screens the tenant sees. Unset means "ALL": every screen shows, as before this setting existed.
+
+The setting is stored in the tenant's own workspace (market.json), so each tenant picks its own market. The rule pack
+id names what the policies package should load for that market; until a pack is published the profile says so.
+"""
+from __future__ import annotations
+
+import json
+import os
+import time
+from pathlib import Path
+
+MARKETS = ("US", "IN")
+
+PROFILES = {
+    "US": {
+        "name": "United States", "currency": "USD", "locale": "en-US",
+        "diagnosis_codes": "ICD-10-CM", "procedure_codes": "CPT and HCPCS", "rule_pack": "us-default",
+        "claim_formats": ["X12 837P", "FHIR R4 Claim"], "privacy": "HIPAA, with a business associate agreement",
+        "time_limits": [{"step": "Claim filed (Medicare)", "limit": "12 months from the date of service"}],
+        "screens": ["/flows", "/data", "/", "/run", "/queue", "/metrics", "/learning", "/showcase"],
+        "readiness": [
+            {"item": "ICD-10-CM code set by date of service", "status": "built"},
+            {"item": "CPT and HCPCS", "status": "partial", "note": "needs an AMA licence for full CPT"},
+            {"item": "837P claim file", "status": "built"},
+            {"item": "Clearinghouse send and 835 remittance", "status": "not_built"},
+        ],
+    },
+    "IN": {
+        "name": "India", "currency": "INR", "locale": "en-IN",
+        "diagnosis_codes": "WHO ICD-10", "procedure_codes": "PM-JAY health benefit packages and CGHS rates",
+        "rule_pack": "in-default", "claim_formats": ["NHCX FHIR (national health claims exchange)"],
+        "privacy": "Digital Personal Data Protection Act 2023; data held in India",
+        "time_limits": [{"step": "Cashless decision", "limit": "1 hour (IRDAI)"},
+                        {"step": "Final authorisation at discharge", "limit": "3 hours (IRDAI)"}],
+        "screens": ["/flows", "/data", "/", "/run", "/billing", "/tpa", "/queue", "/metrics", "/learning", "/showcase"],
+        "readiness": [
+            {"item": "Cashless claims with IRDAI time limits", "status": "built"},
+            {"item": "Waiting-period and pre-existing-disease check", "status": "built"},
+            {"item": "Bill reading, checks and policy estimate", "status": "built"},
+            {"item": "WHO ICD-10 code set", "status": "not_built", "note": "coding still uses ICD-10-CM codes until it is loaded"},
+            {"item": "Package rates (PM-JAY, CGHS)", "status": "not_built"},
+            {"item": "NHCX claim exchange and ABHA ID", "status": "not_built"},
+            {"item": "Claim-file checklist and missing-document letters", "status": "not_built"},
+        ],
+    },
+}
+
+
+def _path(root: Path) -> Path:
+    return Path(root) / "market.json"
+
+
+def get(root: Path) -> dict:
+    p = _path(root)
+    if p.exists():
+        rec = json.loads(p.read_text())
+    else:
+        env = os.environ.get("CODINGICT_MARKET", "").upper()
+        rec = {"market": env if env in MARKETS else "ALL", "set_by": "default", "at": None}
+    m = rec["market"]
+    out = {**rec, "profile": PROFILES.get(m)}
+    if m == "ALL":
+        out["screens"] = None
+        out["note"] = "No market chosen: every screen shows. An admin can pick US or India."
+    else:
+        out["screens"] = PROFILES[m]["screens"]
+    return out
+
+
+def set_market(root: Path, market: str, actor: str | None) -> dict:
+    m = (market or "").upper()
+    if m not in MARKETS + ("ALL",):
+        raise ValueError("market must be US, IN or ALL")
+    _path(root).write_text(json.dumps({"market": m, "set_by": actor or "local-user", "at": time.time()}))
+    return get(root)

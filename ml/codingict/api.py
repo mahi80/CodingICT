@@ -42,6 +42,7 @@ from .ingest_api import router as ingest_router
 from .demo_api import router as demo_router
 from .preflight_api import router as preflight_router
 from .tpa_api import router as tpa_router
+from .market_api import router as market_router
 from . import flow_versions, refdata
 from . import tenant as tenancy
 from .flow_versions_api import router as flow_versions_router
@@ -78,6 +79,7 @@ app.include_router(ingest_router)
 app.include_router(demo_router)
 app.include_router(preflight_router)
 app.include_router(tpa_router)
+app.include_router(market_router)
 
 
 def _permission_for(method: str, path: str) -> str | None:

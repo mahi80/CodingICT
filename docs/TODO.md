@@ -69,7 +69,7 @@ retrieval, policies, router/training), **O** = owner decision or purchase.
 
 | # | Item | Market | Ref | Priority | Owner |
 |---|---|---|---|---|---|
-| 37 | Market setting per tenant (US or IN): code set, procedure codes, rule pack, claim format, time limits; UI shows only that market's screens | Both | Process doc | First | A (tenant field, UI) + B (rule packs in `policies/`) |
+| 37 | Market setting per tenant (US or IN): code set, procedure codes, rule pack, claim format, time limits; UI shows only that market's screens | Both | Process doc | **Done for A** (`market.py`, `GET/POST /market`, admin card, menu follows, preflight line); B: load the rule pack named by `profile.rule_pack` (`in-default`, `us-default`) | A + B |
 | 38 | WHO ICD-10 code set and India rule pack; PM-JAY/CGHS package-rate tables | IN | v4 §6.2 | First for IN | B |
 | 39 | IRDAI timers: 1 h pre-auth, 3 h discharge, breach alerts and on-time % | IN | Process doc | **Done** (`tpa/clocks.py`, `/tpa/timeliness`, countdown on the cashless screen); alerts by message still open | A |
 | 40 | Waiting-period and pre-existing-disease check at pre-auth (call existing policy rules, no edits to `policies/`) | IN | Process doc | **Done** (`tpa/eligibility.py`; approving over it needs a reason) | A |

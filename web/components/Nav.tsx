@@ -27,6 +27,13 @@ const LINKS: L[] = [
 export default function Nav({ admin = false }: { admin?: boolean }) {
   const path = usePathname();
   const [pending, setPending] = useState(0);
+  const [market, setMarket] = useState<{ market: string; screens: string[] | null } | null>(null);
+  useEffect(() => {
+    const load = () => fetch("/api/market", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).then(setMarket).catch(() => null);
+    load();
+    window.addEventListener("codingict:market", load);
+    return () => window.removeEventListener("codingict:market", load);
+  }, []);
   useEffect(() => {
     if (!admin) return;
     const check = () =>
@@ -38,11 +45,21 @@ export default function Nav({ admin = false }: { admin?: boolean }) {
     const t = setInterval(check, 30_000);
     return () => clearInterval(t);
   }, [admin, path]);
+  const shown = market?.screens ? LINKS.filter((l) => market.screens!.includes(l.href)) : LINKS;
+  // a group label stays with the first visible link of its group
+  let lastGroup = "";
+  const visible = shown.map((l) => {
+    const g = l.group ?? LINKS.slice(0, LINKS.indexOf(l)).reverse().find((x) => x.group)?.group ?? "";
+    const out = { ...l, group: g !== lastGroup ? g : undefined };
+    lastGroup = g;
+    return out;
+  });
   const links = admin
-    ? [...LINKS, { href: "/admin", label: "Access approvals", group: "Admin", icon: I(<><circle cx="9" cy="8" r="3.5" /><path d="M2.5 20c.6-3.5 3.2-5.5 6.5-5.5s5.9 2 6.5 5.5M17 11l2 2 3-4" /></>) }]
-    : LINKS;
+    ? [...visible, { href: "/admin", label: "Access approvals", group: "Admin", icon: I(<><circle cx="9" cy="8" r="3.5" /><path d="M2.5 20c.6-3.5 3.2-5.5 6.5-5.5s5.9 2 6.5 5.5M17 11l2 2 3-4" /></>) }]
+    : visible;
   return (
     <nav className="nav" aria-label="Main">
+      {market && market.market !== "ALL" && <div className="nav-group" title="Chosen by an admin under Access approvals">Market: {market.market === "IN" ? "India" : "United States"}</div>}
       {links.map((l) => {
         const active = l.href === "/" ? path === "/" : path.startsWith(l.href);
         return (

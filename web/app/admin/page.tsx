@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import MarketSetting from "@/components/MarketSetting";
 
 type User = {
   email: string;
@@ -38,6 +39,7 @@ export default function Admin() {
   const pending = users.filter((u) => u.status === "pending").length;
   return (
     <div>
+      <MarketSetting />
       <h1>Access approvals</h1>
       <p className="muted">
         People who signed in with Google or Microsoft. Nobody can use the tool until approved. {pending} waiting.

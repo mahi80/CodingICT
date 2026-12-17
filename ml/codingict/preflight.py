@@ -83,7 +83,15 @@ def run(ws) -> dict:
         s = LLMSettings.from_env()
         return ("green" if s.ready else "amber"), (f"{s.provider} {s.model}" if s.ready else "no LLM second opinion configured")
 
-    checks = [_check(n, f) for n, f in [("Model", model), ("Coding", coding), ("OCR", ocr), ("Bill estimate", estimate),
+    def market():
+        from . import market as mk
+        m = mk.get(ws.root)
+        if m["market"] == "ALL":
+            return "amber", "no market chosen: US and India screens both show"
+        gaps = [r["item"] for r in m["profile"]["readiness"] if r["status"] == "not_built"]
+        return ("amber" if gaps else "green"), f"{m['profile']['name']}" + (f"; not built yet: {', '.join(gaps)}" if gaps else "")
+
+    checks = [_check(n, f) for n, f in [("Market", market), ("Model", model), ("Coding", coding), ("OCR", ocr), ("Bill estimate", estimate),
                                          ("Showcase", showcase), ("Send to billing", billing), ("Vision OCR", vision),
                                          ("LLM second opinion", llm)]]
     worst = "red" if any(c["level"] == "red" for c in checks) else "amber" if any(c["level"] == "amber" for c in checks) else "green"
