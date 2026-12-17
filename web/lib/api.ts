@@ -318,6 +318,8 @@ export const api = {
   encounter: (id: string) => req<EncounterView>(`/encounters/${id}`),
   review: (id: string, r: { action: ReviewAction; codes?: string[]; em?: string | null; note?: string; reason?: string; to_queue?: string }) =>
     req<EncounterView>(`/encounters/${id}/review`, { method: "POST", ...body(r) }),
+  advise: (id: string, sel?: { codes: string[]; em: string | null }) =>
+    req<Advice>(`/encounters/${id}/advise`, { method: "POST", ...body(sel ?? {}) }),
   models: () => req<ModelInfo[]>("/models"),
   report: (model?: string) => req<Report>(`/report${model ? `?model=${model}` : ""}`),
   samples: (model?: string) => req<Sample[]>(`/samples${model ? `?model=${model}` : ""}`),
@@ -341,3 +343,11 @@ export const api = {
 };
 
 export const pct = (x: number | null | undefined, d = 1) => (x == null ? "–" : `${(x * 100).toFixed(d)}%`);
+
+export type Advice = {
+  journey: {
+    stages: { id: string; label: string; state: "done" | "now" | "next" }[];
+    output: { summary: string; icd10: string[]; em: string | null; contains: string[] };
+  };
+  recommendations: { level: "act" | "check" | "info"; title: string; why: string; code: string | null; action: string | null }[];
+};

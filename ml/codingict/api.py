@@ -258,6 +258,22 @@ def get_encounter(eid: str) -> dict:
     return v
 
 
+class AdviseRequest(BaseModel):
+    codes: list[str] | None = None
+    em: str | None = None
+
+
+@app.post("/encounters/{eid}/advise")
+def advise_encounter(eid: str, req: AdviseRequest) -> dict:
+    """Where the encounter is on the path to a claim, what the claim will hold, and what to check next.
+    Pass the coder's current codes to get advice on their edits as they make them."""
+    from .advisor import advise
+    v = _guard(ws().view, eid)
+    if v is None:
+        raise HTTPException(404, "unknown encounter")
+    return advise(v, req.codes, req.em)
+
+
 @app.post("/encounters/{eid}/review")
 def review(eid: str, req: ReviewRequest, x_user_email: str | None = Header(default=None)) -> dict:
     out = _guard(ws().review, eid, req.action, req.codes, req.em, req.note, req.reason, x_user_email, req.to_queue)

@@ -2,12 +2,13 @@
 
 import { useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState } from "react";
+import Guidance from "@/components/Guidance";
 import ResultView from "@/components/ResultView";
 import { api, pct, type AuditEvent, type EncounterRow, type EncounterView, type ReviewAction } from "@/lib/api";
 
 type Catalog = Awaited<ReturnType<typeof api.catalog>>;
 
-function ReviewPanel({ view, catalog, onDone }: { view: EncounterView; catalog: Catalog | null; onDone: (v: EncounterView) => void }) {
+function ReviewPanel({ view, catalog, onDone, onSelect }: { view: EncounterView; catalog: Catalog | null; onDone: (v: EncounterView) => void; onSelect?: (codes: string[], em: string | null) => void }) {
   const proposed = view.pending?.proposed_codes ?? [];
   const [codes, setCodes] = useState<string[]>(proposed);
   const [em, setEm] = useState<string | null>(view.pending?.proposed_em ?? null);
@@ -19,6 +20,8 @@ function ReviewPanel({ view, catalog, onDone }: { view: EncounterView; catalog: 
   const [reasons, setReasons] = useState<{ reasons: Record<string, string>; trainable: string[] } | null>(null);
   useEffect(() => { api.reviewReasons().then(setReasons).catch(() => null); }, []);
   useEffect(() => { setCodes(view.pending?.proposed_codes ?? []); setEm(view.pending?.proposed_em ?? null); setNote(""); setReason(""); setErr(null); }, [view.encounter_id, view.pending]);
+
+  useEffect(() => { onSelect?.(codes, em); }, [codes, em]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const changed = JSON.stringify([...codes].sort()) !== JSON.stringify([...proposed].sort()) || em !== (view.pending?.proposed_em ?? null);
 
@@ -124,6 +127,7 @@ function Queue() {
   const [stats, setStats] = useState<Record<string, number>>({});
   const [sel, setSel] = useState<string | null>(params.get("id"));
   const [view, setView] = useState<EncounterView | null>(null);
+  const [pick, setPick] = useState<{ id: string; codes: string[]; em: string | null } | null>(null);
   const [catalog, setCatalog] = useState<Catalog | null>(null);
 
   const load = useCallback(() => api.encounters(tab || undefined).then((r) => { setRows(r.items); setStats(r.stats); }), [tab]);
@@ -169,8 +173,9 @@ function Queue() {
         <div className="stack">
           {!view && <div className="card muted">Select an encounter.</div>}
           {view && view.status === "pending_review" && (
-            <ReviewPanel view={view} catalog={catalog} onDone={(v) => { setView(v); load(); }} />
+            <ReviewPanel view={view} catalog={catalog} onDone={(v) => { setView(v); load(); }} onSelect={(c, e) => setPick({ id: view.encounter_id, codes: c, em: e })} />
           )}
+          {view && <Guidance view={view} codes={view.status === "pending_review" && pick?.id === view.encounter_id ? pick.codes : undefined} em={view.status === "pending_review" && pick?.id === view.encounter_id ? pick.em : undefined} />}
           {view && <ResultView view={view} />}
           {view && <AuditTrail id={view.encounter_id} key={`${view.encounter_id}-${view.status}`} />}
         </div>
