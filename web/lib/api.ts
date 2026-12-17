@@ -1,0 +1,314 @@
+// Typed client for the FastAPI backend (proxied at /api by next.config.ts).
+
+export type Evidence = { start: number; end: number; text: string; weight: number };
+
+export type CodeItem = {
+  code: string;
+  title: string;
+  category: string;
+  confidence: number | null;
+  source: "model" | "rule";
+  rule: string | null;
+  evidence: Evidence[];
+};
+
+export type CodingResult = {
+  decision: "auto" | "review";
+  router_score: number | null;
+  router_threshold: number | null;
+  reasons: string[];
+  watch: string[];
+  codes: CodeItem[];
+  em: {
+    code: string | null;
+    title: string;
+    mdm: { problems: string; data: string; risk: string; level: string };
+    detail: {
+      problems_addressed: string[];
+      data_items: number;
+      independent_historian: boolean;
+      prescription_management: boolean;
+      otc_only: boolean;
+      hospitalization_discussed: boolean;
+    };
+  };
+  concepts: { code: string; title: string; confidence: number }[];
+  candidates: { code: string; title: string; confidence: number }[];
+  audit: { rule: string; action: string; detail: string }[];
+  facts: { bmi: number | null; abnormal_findings: boolean };
+  specialty: string;
+  validation?: Finding[];
+  assertions?: { code: string; status: AssertionStatus; spans: (Evidence & { status: AssertionStatus; section: string })[] }[];
+  provenance?: Provenance;
+  llm?: { agree: boolean; rationale: string; provider: string; model: string; confidence?: number };
+};
+
+export type AssertionStatus = "affirmed" | "negated" | "historical" | "family" | "uncertain";
+export type Finding = { id: string; severity: "hard" | "soft" | "info"; message: string; code?: string };
+export type Provenance = {
+  model_version: string | null;
+  code_set: { system: string; release: string; effective_from: string };
+  rules_version: string;
+  safety_version: string;
+  flow_id: string | null;
+  flow_version: number | null;
+  llm: { provider: string; model: string } | null;
+  decided_at: number;
+};
+export type AuditEvent = {
+  event_id: string;
+  event_type: string;
+  occurred_at: number;
+  actor: string | null;
+  payload: Record<string, unknown>;
+  versions: Partial<Provenance>;
+};
+export type ReviewAction = "approve" | "edit" | "reject" | "escalate";
+
+export type TraceStep = { node: string; type: string; label: string; port: string | null; ms: number };
+
+export type Claim = {
+  encounter_id: string;
+  icd10: { code: string; title: string }[];
+  em: { code: string; title: string } | null;
+  source: "autonomous" | "coder";
+  reviewer_note: string | null;
+  changed_from_proposal: string[] | null;
+  em_changed: boolean;
+};
+
+export type EncounterView = {
+  encounter_id: string;
+  flow_id: string;
+  status: "pending_review" | "finalized" | string;
+  waiting_on: string[];
+  pending: { queue: string; reasons: string[]; proposed_codes: string[]; proposed_em: string | null } | null;
+  text: string;
+  result: CodingResult | null;
+  review: { action: string; codes?: string[]; em?: string | null; note?: string | null } | null;
+  claim: Claim | null;
+  outputs: Record<string, unknown> | null;
+  trace: TraceStep[];
+  latency_ms?: number;
+};
+
+export type EncounterRow = {
+  encounter_id: string;
+  created: number;
+  flow_id: string;
+  specialty: string;
+  status: string;
+  decision: string | null;
+  router_score: number | null;
+  n_codes: number;
+  queue: string | null;
+  preview: string;
+};
+
+export type PaletteField = {
+  name: string;
+  label: string;
+  type: "number" | "select" | "multiselect" | "text" | "boolean";
+  default: unknown;
+  options: string[] | null;
+  help: string;
+};
+
+export type PaletteNode = {
+  type: string;
+  label: string;
+  category: "input" | "model" | "logic" | "review" | "output";
+  description: string;
+  outputs: string[];
+  inputs: number;
+  requires: string[];
+  produces: string[];
+  fields: PaletteField[];
+};
+
+export type FlowNode = {
+  id: string;
+  type: string;
+  position: { x: number; y: number };
+  config: Record<string, unknown>;
+};
+export type FlowEdge = { id?: string; source: string; sourceHandle?: string | null; target: string };
+export type Flow = {
+  id: string;
+  name: string;
+  description: string;
+  settings: { model?: string };
+  nodes: FlowNode[];
+  edges: FlowEdge[];
+};
+export type Problem = { node: string | null; message: string; level: "error" | "warning" };
+
+export type FlowSummary = {
+  id: string;
+  name: string;
+  description: string;
+  model: string;
+  nodes: number;
+  updated: number;
+  valid: boolean;
+};
+
+export type ModelInfo = {
+  name: string;
+  dataset: { source: string; train: number; dev: number; test: number; synthetic: boolean } | null;
+  claim_accuracy: number | null;
+  automation_rate: number | null;
+  auto_accuracy: number | null;
+  trained_at: number;
+  champion?: boolean;
+  router_model?: string | null;
+  rl?: string | null;
+};
+
+export type AutoLearn = {
+  every: number;
+  feedback: number;
+  feedback_at_last_run: number;
+  champion: string;
+  running: string | null;
+  runs: { job: string; model: string; base: string; reason: string; feedback: number; started: number; status?: string }[];
+};
+
+export type LlmSettings = {
+  default: { provider: string; model: string; configured: boolean; sends_phi_off_site: boolean };
+  ollama: { provider: string; model: string; configured: boolean };
+  openrouter: { provider: string; model: string; configured: boolean };
+  privacy: string;
+};
+
+export type RlInfo = {
+  base: string;
+  decision: string;
+  comparison: Record<string, { base: number | null; new: number | null }>;
+  history: { epoch: number; mean_sample_reward: number | null; greedy_claim_accuracy: number | null; kl_to_reference: number }[];
+  n_feedback: number;
+  group: number;
+};
+
+export type Sample = { id: string; specialty: string; text: string; gold_codes: string[]; gold_em: string | null };
+
+export type Job = {
+  id: string;
+  model: string;
+  kind?: "train" | "rl";
+  dataset?: string;
+  epochs?: number;
+  started: number;
+  status: "running" | "succeeded" | "failed";
+  log_tail: string[];
+};
+
+export type Dataset = {
+  name: string;
+  format: string;
+  size?: number;
+  builtin?: boolean;
+  summary: Record<string, unknown> | null;
+};
+
+export type Metrics = { micro_precision: number; micro_recall: number; micro_f1: number; macro_f1: number; exact_match: number };
+
+export type Report = {
+  dataset: { source?: string; train: number; dev: number; test: number; synthetic: boolean; concept_labels: number; icd_codes: number };
+  concept_extraction: Record<string, Metrics>;
+  claim_codes: Record<string, Metrics>;
+  em_accuracy: number | null;
+  pipeline_claim_accuracy: number;
+  routing: {
+    target_precision: number;
+    threshold: number;
+    automation_rate: number;
+    auto_accuracy: number | null;
+    review_rate: number;
+    hard_flag_rate: number;
+    errors_caught_by_review: number;
+    curve: { threshold: number; automation_rate: number; auto_accuracy: number | null }[];
+    budget_curve: { automation_rate: number; auto_accuracy: number }[];
+    feature_importance: Record<string, number>;
+    coverage?: number;
+    selective_risk?: number | null;
+    router_model?: string;
+    calibration?: { ece: number; brier: number; reliability: { bin: string; n: number; mean_score: number; accuracy: number }[] };
+  };
+  by_specialty: { specialty: string; n: number; automation_rate: number; auto_accuracy: number | null; pipeline_accuracy: number }[];
+  per_code: { code: string; support: number; precision: number; recall: number; f1: number }[];
+  transformer_threshold: number;
+  train_seconds: number;
+  automl?: {
+    blend?: { blend: number; threshold: number; leaderboard: { blend: number; threshold: number; claim_exact_match: number }[] } | number;
+    router?: { selected: string; leaderboard: { model: string; automation_at_target: number; average_precision: number; threshold: number }[] };
+    jepa?: Record<string, unknown> | null;
+    rl?: RlInfo;
+  };
+};
+
+export class ApiError extends Error {
+  constructor(public status: number, public detail: unknown) {
+    super(typeof detail === "string" ? detail : (detail as { message?: string })?.message ?? `HTTP ${status}`);
+  }
+}
+
+async function req<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(`/api${path}`, {
+    ...init,
+    headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) },
+    cache: "no-store",
+  });
+  if (!res.ok) {
+    let detail: unknown = res.statusText;
+    try {
+      detail = (await res.json()).detail;
+    } catch {
+      /* not JSON */
+    }
+    throw new ApiError(res.status, detail);
+  }
+  return res.json() as Promise<T>;
+}
+
+const body = (b: unknown) => ({ body: JSON.stringify(b) });
+
+export const api = {
+  health: () => req<{ ok: boolean; models: string[]; default_model: string }>("/health"),
+  catalog: () => req<{ icd10: { code: string; title: string; category: string }[]; em: { code: string; title: string }[] }>("/catalog"),
+  palette: () => req<PaletteNode[]>("/palette"),
+  flows: () => req<FlowSummary[]>("/flows"),
+  flow: (id: string) => req<{ flow: Flow; problems: Problem[] }>(`/flows/${id}`),
+  saveFlow: (f: Flow) => req<{ flow: Flow; problems: Problem[] }>(`/flows/${f.id}`, { method: "PUT", ...body(f) }),
+  createFlow: (f: Omit<Flow, "id"> & { id?: string }) => req<{ flow: Flow; problems: Problem[] }>("/flows", { method: "POST", ...body(f) }),
+  deleteFlow: (id: string) => req<{ deleted: string }>(`/flows/${id}`, { method: "DELETE" }),
+  validateFlow: (f: Flow) => req<{ problems: Problem[] }>("/flows/validate", { method: "POST", ...body(f) }),
+  run: (text: string, flow_id: string) => req<EncounterView>("/encounters", { method: "POST", ...body({ text, flow_id }) }),
+  encounters: (status?: string) =>
+    req<{ items: EncounterRow[]; stats: Record<string, number> }>(`/encounters${status ? `?status=${status}` : ""}`),
+  encounter: (id: string) => req<EncounterView>(`/encounters/${id}`),
+  review: (id: string, r: { action: ReviewAction; codes?: string[]; em?: string | null; note?: string; reason?: string; to_queue?: string }) =>
+    req<EncounterView>(`/encounters/${id}/review`, { method: "POST", ...body(r) }),
+  models: () => req<ModelInfo[]>("/models"),
+  report: (model?: string) => req<Report>(`/report${model ? `?model=${model}` : ""}`),
+  samples: (model?: string) => req<Sample[]>(`/samples${model ? `?model=${model}` : ""}`),
+  datasets: () => req<Dataset[]>("/datasets"),
+  uploadDataset: (name: string, format: string, content: string) =>
+    req<{ name: string; summary: Record<string, unknown>; preview: { text: string; codes: string[]; em: string | null; specialty: string }[] }>(
+      "/datasets",
+      { method: "POST", ...body({ name, format, content }) },
+    ),
+  train: (b: { dataset: string; model_name: string; epochs: number; n?: number; target_precision?: number; jepa_epochs?: number; include_feedback?: boolean }) =>
+    req<Job>("/train", { method: "POST", ...body(b) }),
+  jobs: () => req<Job[]>("/jobs"),
+  feedback: () => req<Record<string, unknown>[]>("/feedback"),
+  audit: (id: string) => req<AuditEvent[]>(`/encounters/${id}/audit`),
+  reviewReasons: () => req<{ reasons: Record<string, string>; trainable: string[] }>("/review-reasons"),
+  autolearn: () => req<AutoLearn>("/autolearn"),
+  runAutolearn: () => req<Job>("/autolearn/run", { method: "POST" }),
+  llm: () => req<LlmSettings>("/settings/llm"),
+  draftQuery: (id: string, issues?: string[]) =>
+    req<{ query: string; issues: string[] }>(`/encounters/${id}/query`, { method: "POST", ...body({ issues }) }),
+};
+
+export const pct = (x: number | null | undefined, d = 1) => (x == null ? "–" : `${(x * 100).toFixed(d)}%`);

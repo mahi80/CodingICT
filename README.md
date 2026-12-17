@@ -1,0 +1,144 @@
+# CodingICT
+
+**Autonomous outpatient medical coding you can see inside.** CodingICT reads a
+clinical note and produces the claim: ICD-10-CM diagnosis codes and the
+office E/M level. Every code links to the words that support it. An AutoML
+router auto-codes a claim only when it can meet a precision target; anything
+uncertain or conflicting goes to a human coder. Coder reviews then train the
+model further through reinforcement learning (GRPO), behind a gate that blocks
+regressions.
+
+![landing](docs/img/landing.png)
+
+* **Neuro-symbolic pipeline**: a label-wise-attention transformer (PyTorch, optional JEPA pretraining) and a TF-IDF model extract clinical concepts; ICD-10-CM guideline rules and MDM rules turn them into billable codes and the E/M level.
+* **AutoML everywhere**: the extractor blend, decision threshold, router model family (logistic regression, random forest, extra trees, HistGradientBoosting, LightGBM, MLP) and router threshold are all chosen on held-out data.
+* **Human in the loop**: drag-and-drop flows compile to **LangGraph** graphs that pause at a review node and resume when a coder approves or corrects the claim.
+* **Cognitive checks**: an optional LLM second opinion (OpenRouter or local **Ollama**) and a transformer/TF-IDF discrepancy gate; the LLM also drafts compliant clinician queries.
+* **Learns from feedback**: GRPO fine-tunes the concept model on reviewed claims; a new version replaces the champion only if it is no worse on held-out data.
+* **Bring your data**: upload labeled notes (CSV / JSON / JSONL) on the Data page and train. No code.
+* **Decision safety** (from the platform blueprint): graded hard/soft validation findings, ConText-style assertion checks (negated, historical, family, uncertain), out-of-distribution and prompt-injection stops, calibrated router (ECE, Brier, selective risk), versions recorded with every decision, an append-only audit log, governed feedback and idempotent claim hand-off. See [docs/BLUEPRINT.md](docs/BLUEPRINT.md) for the section-by-section traceability matrix.
+* **Approval-only access**: Google or Microsoft sign-in; an admin approves each person. Deploys to Render with one Blueprint.
+
+> The bundled model is trained on **synthetic** notes from `ml/codingict/synth.py`, and the gold codes come from the same rule engine the pipeline uses. Numbers below show the system works end to end; they are not a claim about accuracy on real clinical notes. Do not put real PHI into a demo deployment.
+
+## Results on the synthetic test set
+
+Held-out test set: 2,000 synthetic encounters (7 specialties, 56 ICD-10-CM codes). Nothing was tuned on it.
+
+| Approach | Claim codes micro-F1 | Claim exact match |
+|---|---|---|
+| TF-IDF predicting final codes directly | 96.1% | 81.9% |
+| Transformer concepts + guideline rules | 98.8% | 94.8% |
+| TF-IDF concepts + guideline rules | 99.1% | 96.2% |
+| **AutoML ensemble + guideline rules** (shipped) | **99.6%** | **98.1%** |
+
+| Pipeline | |
+|---|---|
+| E/M level accuracy | 99.1% |
+| Whole-claim accuracy (codes and E/M) | 97.2% |
+| Auto-coded without a human (target precision 98.0%) | **45.6%** |
+| Accuracy of auto-coded claims | **98.7%** |
+| Wrong claims that were sent to review | 78.9% |
+| Selective risk (wrong among auto-coded) | 1.3% |
+| Router calibration | ECE 1.5%, Brier 0.022 |
+| Router model chosen by AutoML | lightgbm (from 6 candidates) |
+
+What these show: guideline rules on top of concept extraction beat predicting billing codes directly (exact match 81.9% → 98.1%), and the router meets its precision target on unseen data. On these templated synthetic notes the TF-IDF extractor is slightly better than the from-scratch transformer, so AutoML gave the transformer a blend weight of 0; the transformer still provides the evidence highlighting. Real notes, which are longer and less regular, are where a pretrained transformer encoder is expected to win; `models/transformer.py` is written so that swapping in one changes a single class.
+
+Full report: `artifacts/models/synthetic-v1/report.json`, or the **Model metrics** page.
+
+Other experiments (also synthetic):
+
+| Experiment | Result |
+|---|---|
+| LLM second opinion, Llama 3.3 70B via OpenRouter, 20 claims (`experiments/llm_audit.py`) | Caught 10 / 10 claims with an added undocumented code, but rejected 5 / 10 correct claims. Useful as a strict audit on a sampled or high-risk path; too conservative to sit on every claim |
+| GRPO on 600 simulated coder reviews of unseen notes (`experiments/grpo_feedback.py`, 3 epochs) | Promotion gate passed. Whole-claim accuracy unchanged at 97.2 % (test) and 96.6 % (held-out feedback); automation rose from 45.6 % to 58.2 % with auto-coded accuracy 98.3 % (target 98 %). The fine-tuned transformer gives the router cleaner agreement signals, so more claims clear the bar |
+
+## Run it locally
+
+```bash
+# backend (Python 3.11+)
+python -m venv .venv && . .venv/bin/activate
+pip install -e "ml[dev]"
+cd ml && uvicorn codingict.api:app --port 8000      # serves artifacts/models/synthetic-v1
+
+# frontend (Node 22)
+cd web && cp .env.example .env.local                  # AUTH_DISABLED=1 for local development
+npm install && npm run dev                            # http://localhost:3000
+```
+
+Or `docker compose up` (set `AUTH_SECRET`, and the sign-in variables below, in your shell or a `.env` file).
+
+Tests: `cd ml && pytest` (49 tests: rules, MDM, pipeline, LangGraph pause/resume, flow validation, GRPO, LLM routing with a fake model, sign-in approval, backend token, and the blueprint's Appendix B safety scenarios). `cd web && npm run typecheck && npm run build`.
+
+## Train on your own data
+
+Upload on **Data & training**, or:
+
+```bash
+cd ml
+python -m codingict.train --data my_notes.jsonl --out ../artifacts/models/my-v1 \
+    [--jepa-epochs 5 --unlabeled more_notes.jsonl] [--feedback ../artifacts/feedback.jsonl]
+```
+
+Each record needs `text` and `codes` (ICD-10-CM list, or a `;`/`,` separated string in CSV). Optional: `em` (99202–99215), `concepts` (pre-rule labels), `specialty`, `id`. Splits are 2/3 train, 1/6 dev (all AutoML choices), 1/6 test (every reported number). At least 60 usable records are required; a few thousand are needed for useful numbers.
+
+## Learning from coder feedback
+
+Every claim a coder approves or corrects is appended to `artifacts/feedback.jsonl`. Start a GRPO run from the **Learning (RL)** page, or set `CODINGICT_AUTOLEARN_EVERY=50` to start one after every 50 new reviews. Manual run:
+
+```bash
+python -m codingict.rl --base ../artifacts/models/synthetic-v1 --feedback ../artifacts/feedback.jsonl \
+    --out ../artifacts/models/synthetic-v1-rl1 --champion ../artifacts/champion.json
+```
+
+## LLM providers
+
+| Variable | Meaning |
+|---|---|
+| `CODINGICT_LLM_PROVIDER` | `openrouter`, `ollama` or `none` (default) |
+| `OPENROUTER_API_KEY`, `OPENROUTER_MODEL` | OpenRouter key (environment only, never in the repo) and model, default `meta-llama/llama-3.3-70b-instruct` |
+| `OLLAMA_BASE_URL`, `OLLAMA_MODEL` | Local Ollama, default `http://127.0.0.1:11434` and `llama3.1:8b` |
+
+OpenRouter sends note text to a third party; use Ollama (or a provider under a BAA) for real notes.
+
+## Deploy on Render
+
+1. Push this repository to GitHub.
+2. Create OAuth apps:
+   * **Google**: Google Cloud console → APIs & Services → Credentials → OAuth client ID (Web). Redirect URI `https://<your-web-service>.onrender.com/api/auth/callback/google`.
+   * **Microsoft**: Azure portal → Microsoft Entra ID → App registrations → New registration, "Accounts in any organizational directory and personal Microsoft accounts". Redirect URI (Web) `https://<your-web-service>.onrender.com/api/auth/callback/microsoft-entra-id`. Create a client secret.
+3. Render dashboard → **New → Blueprint** → choose the repository. `render.yaml` creates:
+   * `codingict-api`: private Docker service (FastAPI, models, LangGraph) with a 5 GB disk for models, flows, reviews, feedback and users.
+   * `codingict-web`: Next.js web service with sign-in and the authenticated proxy.
+4. Render asks for the values marked `sync: false`:
+
+   | Variable | Service | Value |
+   |---|---|---|
+   | `ADMIN_EMAILS` | api | the administrator who approves sign-ins |
+   | `APPROVED_EMAILS` | api | people approved on first sign-in, e.g. a reviewer (comma separated) |
+   | `OPENROUTER_API_KEY` | api | your OpenRouter key |
+   | `AUTH_GOOGLE_ID`, `AUTH_GOOGLE_SECRET` | web | from step 2 |
+   | `AUTH_MICROSOFT_ENTRA_ID_ID`, `AUTH_MICROSOFT_ENTRA_ID_SECRET` | web | from step 2 |
+
+   `APPROVED_DOMAINS` is set to `xpertdox.com` in `render.yaml`. `AUTH_SECRET` and `BACKEND_TOKEN` are generated by Render.
+5. Open the web service URL. Anyone can sign in with Google or Microsoft, but only approved people get past the landing page. Admins see **Access approvals** in the sidebar with the number of people waiting.
+
+Plans: the API uses `standard` (2 GB RAM) because PyTorch, the models and RL fine-tuning need it; private services and disks need a paid plan. The first API deploy builds a large image (CPU PyTorch) and takes several minutes.
+
+## Repository
+
+```
+ml/codingict/     Python package: models, rules, MDM, AutoML, router, LangGraph flows, API, RL, LLM, users
+ml/tests/         pytest suite
+web/              Next.js 16 app: landing, workbench, flow editor, review queue, data, metrics, learning, admin
+artifacts/models/ trained demo model (synthetic-v1)
+experiments/      LLM audit and GRPO feedback experiments
+video/            narration script, frame renderer and ffmpeg assembly for the landing-page video
+docs/             ARCHITECTURE.md, SCALING.md
+render.yaml       Render Blueprint
+```
+
+The landing-page video is generated: `node video/frames.js video/build/frames` renders slides and app screenshots, `python video/tts.py --out video/build/vo` narrates `video/script.json` with OpenRouter text-to-speech (`openai/gpt-audio`), and `python video/build.py --frames video/build/frames --vo video/build/vo --out web/public` assembles `intro.mp4` with captions.
+
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how it works, [docs/BLUEPRINT.md](docs/BLUEPRINT.md) for what is built against the platform blueprint, and [docs/SCALING.md](docs/SCALING.md) for the path to production.

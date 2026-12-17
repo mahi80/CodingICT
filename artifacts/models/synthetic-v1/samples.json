@@ -1,0 +1,429 @@
+[
+  {
+    "id": "enc-11760",
+    "specialty": "Behavioral health",
+    "text": "VISIT TYPE: Established patient office visit\nSPECIALTY: Behavioral health\nCHIEF COMPLAINT: follow-up of geenralized anxiety disorder\nHPI: 36-year-old female presents for evaluation. She reports follow-up of generalized anxiety disorder. No chest pain, cough.\nPAST MEDICAL HISTORY: generalized anxiety disorder\nMEDICATIONS: escitalopram as directed\nFAMILY HISTORY: Mother with right knee osteoarthritis.\nVITALS: BP 151/88, HR 82, BMI 34.2\nASSESSMENT AND PLAN:\n1. GAD - progressing despite treatment. Recheck at next visit.\n2. Suspected underactive thyroid; workup as above.",
+    "gold_codes": [
+      "F41.1"
+    ],
+    "gold_em": "99212"
+  },
+  {
+    "id": "enc-11452",
+    "specialty": "Primary care",
+    "text": "VISIT TYPE: Established patient office visit\nSPECIALTY: Primary care\nCHIEF COMPLAINT: follow-up of prediabetes, depression\nHPI: 81-year-old female presents for evaluation. She reports follow-up of prediabetes. She reports follow-up of depression. She reports ongoing CKD stage 3b. She reports ongoing dyslipidemia. Negative for chest pain.\nPAST MEDICAL HISTORY: prediabetes; depression; CKD 3b; hyperlipidemia; remote history of COPD\nMEDICATIONS: atorvastatin as directed\nFAMILY HISTORY: Father with DM1.\nVITALS: BP 164/92, HR 76, BMI 20.0\nDATA: Reviewed BMP. Ordered renal panel. Reviewed lipid panel.\nASSESSMENT AND PLAN:\n1. Prediabetes - not worsening. Continue metformin.\n2. Depression - progressing despite treatment. Monitor.\n3. CKD stage 3b - unchanged and stable. Recheck at next visit.\n4. Hyperlipidemia - well controlled. Refill atorvastatin.",
+    "gold_codes": [
+      "E78.5",
+      "F32.A",
+      "N18.32",
+      "R73.03"
+    ],
+    "gold_em": "99214"
+  },
+  {
+    "id": "enc-10077",
+    "specialty": "Primary care",
+    "text": "VISIT TYPE: Established patient office visit\nSPECIALTY: Primary care\nCHIEF COMPLAINT: follow-up of chronic kidney disease stage 3a, LBP\nHPI: 66-year-old female presents for evaluation. She reports ongoing CKD 3a. She reports ongoing LBP. She reports follow-up of HLD. No dysuria, shortness of breath, cough.\nPAST MEDICAL HISTORY: CKD 3a; HLD\nMEDICATIONS: none\nFAMILY HISTORY: Mother with atherosclerotic heart disease.\nVITALS: BP 122/85, HR 91, BMI 24.7\nDATA: Ordered BMP. Ordered renal panel.\nASSESSMENT AND PLAN:\n1. Chronic kidney disease stage 3a - exacerbation noted. Monitor.\n2. LBP - acute, uncomplicated. Refill cyclobenzaprine.\n3. Hyperlipidemia - not at goal. No changes today.\n4. Rule out knee osteoarthritis; workup as above.\n5. Pneumococcal vaccine administered.",
+    "gold_codes": [
+      "E78.5",
+      "M54.50",
+      "N18.31",
+      "Z23"
+    ],
+    "gold_em": "99214"
+  },
+  {
+    "id": "enc-10945",
+    "specialty": "Behavioral health",
+    "text": "VISIT TYPE: Established patient office visit\nSPECIALTY: Behavioral health\nCHIEF COMPLAINT: follow-up of nicotine dependence, cigarettes, post-traumatic stress disorder\nHPI: 27-year-old male presents for evaluation. He reports continued nicotine dependence, cigarettes. He reports follow-up of post-traumatic stress disorder. Denies palpitations.\nPAST MEDICAL HISTORY: PTSD; depression - resolved; tobacco use disorder, cigarettes\nMEDICATIONS: sertraline as directed\nFAMILY HISTORY: Sibling with COPD.\nVITALS: BP 150/76, HR 64, BMI 20.3\nASSESSMENT AND PLAN:\n1. Tobacco use disorder, cigarettes - doing well on current regimen. Contniue varenicline.\n2. PTSD - worsening. Start sertraline.",
+    "gold_codes": [
+      "F17.210",
+      "F43.10"
+    ],
+    "gold_em": "99214"
+  },
+  {
+    "id": "enc-10465",
+    "specialty": "Primary care",
+    "text": "VISIT TYPE: Annual preventive exam\nSPECIALTY: Primary care\nCHIEF COMPLAINT: routine physical\nHPI: 72-year-old male presents for an annual physical. Negative for dysuria, chest pain.\nPAST MEDICAL HISTORY: none\nMEDICATIONS: none\nVITALS: BP 142/75, HR 78, BMI 28.0\nASSESSMENT AND PLAN:\n1. Annual preventive examination completed. Age-appropriate screening reviewed.\nNo abnormal findings on today's exam.\n2. Influenza vaccine administered today.",
+    "gold_codes": [
+      "Z00.00",
+      "Z23"
+    ],
+    "gold_em": null
+  },
+  {
+    "id": "enc-10895",
+    "specialty": "Urgent care",
+    "text": "VISIT TYPE: Established patient office visit\nSPECIALTY: Urgent care\nCHIEF COMPLAINT: follow-up of upper respiratory infection, cough\nHPI: 45-year-old female presents for evaluation. She reports continued URI. She reports ongoing cough. She reports ongoing left knee pain. Negative for chest pain, shortness of breath, palpitations.\nPAST MEDICAL HISTORY: history of chronic kidney disease stage 3b, resolved\nMEDICATIONS: benzonatate as directed; meloxicam as directed\nVITALS: BP 108/91, HR 72, BMI 24.0\nASSESSMENT AND PLAN:\n1. Upper respiratory infection - new problem, uncomplicated. Recommend OTC acetaminophen.\n2. Cough - acute, uncomplicated. Increase benzonatate.\n3. Pain in left knee - new problem, uncomplicated. Recheck at next visit.",
+    "gold_codes": [
+      "J06.9",
+      "M25.562"
+    ],
+    "gold_em": "99213"
+  },
+  {
+    "id": "enc-10833",
+    "specialty": "Behavioral health",
+    "text": "VISIT TYPE: Established patient office visit\nSPECIALTY: Behavioral health\nCHIEF COMPLAINT: follow-up of PTSD, GAD\nHPI: 32-year-old female presents for evaluation. She reports continued post-traumatic stress disorder. She reports ongoing GAD. She reports follow-up of depressive disorder. Denies chest pain, palpitations.\nPAST MEDICAL HISTORY: remote history of chronic kidney disease stage 3b; post-traumatic stress disorder; depression; GAD\nMEDICATIONS: escitalopram as directed\nFAMILY HISTORY: Mother with generalized anxiety disorder.\nVITALS: BP 117/66, HR 103, BMI 20.1\nASSESSMENT AND PLAN:\n1. Post-traumatic stress disorder - severe exacerbation. Discussed hosptial admission; patient prefers close outpatient follow-up.\n2. GAD - at goal. Continue escitalopram.\n3. Depression - unchanged and stable. Refill escitalopram.",
+    "gold_codes": [
+      "F32.A",
+      "F41.1",
+      "F43.10"
+    ],
+    "gold_em": "99215"
+  },
+  {
+    "id": "enc-10343",
+    "specialty": "Primary care",
+    "text": "VISIT TYPE: Annual preventive exam\nSPECIALTY: Primary care\nCHIEF COMPLAINT: chronic kidney disease stage 3a, LBP\nHPI: 58-year-old male presents for an annual physical. He reports continued CKD 3a. He reports continued lumbago. Deneis chest pain.\nPAST MEDICAL HISTORY: chest pain - resolved; chronic kidney disease stage 3a\nMEDICATIONS: cyclobenzaprine as directed\nVITALS: BP 129/66, HR 69, BMI 29.2\nDATA: Ordered lumbar x-ray. Reviewed hospital discharge summary.\nASSESSMENT AND PLAN:\n1. Chronic kidney disease stage 3a - not worsening. Monitor.\n2. Lumbago - acute, uncomplicated. Start cyclobenzaprine.\n3. Annual preventive examination completed. Age-appropriate screeinng reviewed.\nAbnormal findings identified on today's exam and screening; addressed above.\n4. Tdap vaccine given today.",
+    "gold_codes": [
+      "Z00.01",
+      "M54.50",
+      "N18.31",
+      "Z23"
+    ],
+    "gold_em": null
+  },
+  {
+    "id": "enc-10775",
+    "specialty": "Primary care",
+    "text": "VISIT TYPE: Established patient office visit\nSPECIALTY: Primary care\nCHIEF COMPLAINT: follow-up of HLD\nHPI: 80-year-old male presents for evaluation. He reports ongoing HLD. No dysuria.\nPAST MEDICAL HISTORY: dyslipidemia; pain in right knee - resolved; remote history of attention deficit hyperactivity disorder\nMEDICATIONS: rosuvastatin as directed\nVITALS: BP 137/79, HR 65, BMI 22.3\nDATA: History obtained from caregiver as independent historian.\nASSESSMENT AND PLAN:\n1. Dyslipidemia - well controlled. Refill rosuvastatin.\n2. Suspected HTN; workup as above.",
+    "gold_codes": [
+      "E78.5"
+    ],
+    "gold_em": "99213"
+  },
+  {
+    "id": "enc-11506",
+    "specialty": "Cardiology",
+    "text": "VISIT TYPE: Established patient office visit\nSPECIALTY: Cardiology\nCHIEF COMPLAINT: follow-up of heart failure\nHPI: 52-year-old male presents for evaluation. He reports follow-up of heart failure. Denies fever, headache, abdominal pain.\nPAST MEDICAL HISTORY: history of pain in right knee, resolved; CHF\nMEDICATIONS: none\nVITALS: BP 117/95, HR 74, BMI 22.1\nDATA: Ordered BNP.\nASSESSMENT AND PLAN:\n1. CHF - worsening. Start furosemide.",
+    "gold_codes": [
+      "I50.9"
+    ],
+    "gold_em": "99214"
+  },
+  {
+    "id": "enc-10585",
+    "specialty": "Behavioral health",
+    "text": "VISIT TYPE: Established patient office visit\nSPECIALTY: Behavioral health\nCHIEF COMPLAINT: follow-up of nicotine dependence, cigarettes, GAD\nHPI: 87-year-old male presents for evaluation. He reports ongoing tobacco use disorder, cigarettes. He reports ongoing GAD. Negative for fever, shortness of breath.\nPAST MEDICAL HISTORY: history of CKD stage 4, resolved; nicotine dependence, cigarettes; generalized anxiety disorder\nMEDICATIONS: nicotine patch as directed\nFAMILY HISTORY: Sibling with CKD 4.\nVITALS: BP 114/81, HR 83, BMI 22.6\nASSESSMENT AND PLAN:\n1. Cigarette smoker with nicotine dependence - markedly worse with severe exacerbation. Discussed hospital admission; patient prefers close outpatient follow-up.\n2. GAD - stable. Monitor.",
+    "gold_codes": [
+      "F17.210",
+      "F41.1"
+    ],
+    "gold_em": "99215"
+  },
+  {
+    "id": "enc-11025",
+    "specialty": "Primary care",
+    "text": "VISIT TYPE: Established patient office visit\nSPECIALTY: Primary care\nCHIEF COMPLAINT: follow-up of cephalgia, HTN\nHPI: 57-year-old female presnets for evaluation. She reports follow-up of cephalgia. She reports follow-up of essential hypertension. She reports follow-up of obesity. Denies chest pain, palpitations, abdominal pain.\nPAST MEDICAL HISTORY: history of chronic obstructive pulmonary disease, resolved; obesity, unspecified; high blood pressure; remote history of ADHD\nMEDICATIONS: lisinopril as directed; phentermine as directed\nVITALS: BP 119/70, HR 61, BMI 35.0\nDATA: Reviewed BMP.\nASSESSMENT AND PLAN:\n1. Headache - new problem, uncomplicated. No changes today.\n2. High blood pressure - severe exacerbation. Discussed hospital admission; patient prefers close outpatient follow-up.\n3. Obesity - doing well on current regimen. Continue phentermine.",
+    "gold_codes": [
+      "E66.9",
+      "I10",
+      "R51.9",
+      "Z68.35"
+    ],
+    "gold_em": "99215"
+  },
+  {
+    "id": "enc-11324",
+    "specialty": "Orthopedics",
+    "text": "VISIT TYPE: Established patient office visit\nSPECIALTY: Orthopedics\nCHIEF COMPLAINT: follow-up of osteoarthritis of both knees, pain in left knee\nHPI: 39-year-old male presents for evaluation. He reports continued bilateral knee osteoarthritis. He reports follow-up of left knee pain. He reports continued lumbago. He reports continued obesity. Denies chest pain, headache.\nPAST MEDICAL HISTORY: obesity, unspecified; bilateral knee osteoarthritis\nMEDICATIONS: meloxicam as directed; meloxicam as directed; cyclobenzaprine as directed; phentermine as directed\nFAMILY HISTORY: Father with diabetes mellitus type 2.\nVITALS: BP 108/90, HR 86, BMI 33.2\nASSESSMENT AND PLAN:\n1. Osteoarthritis of both knees - severe exacerbation. Discussed hospital admission; patient prefers close outpatient follow-up.\n2. Pain in left knee - new problem, uncomplicated. Continue meloxicam.\n3. Low back pain - new problem, uncomplicated. Monitor.\n4. Obesity - worsening. Refill phentermine.",
+    "gold_codes": [
+      "E66.9",
+      "M17.0",
+      "M54.50",
+      "Z68.33"
+    ],
+    "gold_em": "99215"
+  },
+  {
+    "id": "enc-10064",
+    "specialty": "Cardiology",
+    "text": "VISIT TYPE: Established patient office visit\nSPECIALTY: Cardiology\nCHIEF COMPLAINT: follow-up of chronic kidney disease stage 3, heart failure\nHPI: 36-year-old female presents for evaluation. She reports continued CKD stage 3. She reports follow-up of congestive heart failure. She reports ongoing chest pain. She reports follow-up of T2DM. Denies chest pain.\nPAST MEDICAL HISTORY: CHF; type II diabetes; chronic kidney disease stage 3\nMEDICATIONS: metformin 1000 mg twice daily; insulin glargine 20 units nightly; furosemide as directed\nVITALS: BP 142/98, HR 86, BMI 21.2\nDATA: Ordered renal panel. Reviewed BNP. Reviewed echocardiogram. Ordered troponin. Reviewed A1c.\nASSESSMENT AND PLAN:\n1. CKD stage 3 - at goal. No changes today.\n2. Heart failure - progressing despite treatment. Refill carvedilol.\n3. Chest pain - new problem, uncomplicated. Recommend OTC acetaminophen.\n4. T2DM - well controlled. Refill empagliflozin.\nLong-term use of oral hypoglycemic noted.",
+    "gold_codes": [
+      "E11.22",
+      "I50.9",
+      "N18.30",
+      "R07.9",
+      "Z79.4",
+      "Z79.84"
+    ],
+    "gold_em": "99214"
+  },
+  {
+    "id": "enc-10315",
+    "specialty": "Urgent care",
+    "text": "VISIT TYPE: Established patient office visit\nSPECIALTY: Urgent care\nCHIEF COMPLAINT: follow-up of LBP\nHPI: 21-year-old male presents for evaluation. He reports ongoing lumbago. Negative for chest pain, dysuria.\nPAST MEDICAL HISTORY: history of obesity, resolved; CKD stage 3a - resolved\nMEDICATIONS: cyclobenzaprine as directed\nFAMILY HISTORY: Father with atherosclerotic heart disease.\nVITALS: BP 148/69, HR 66, BMI 29.8\nDATA: Rveiewed lumbar x-ray.\nASSESSMENT AND PLAN:\n1. LBP - new onset, uncomplicated. Increase cyclobenzaprine.",
+    "gold_codes": [
+      "M54.50"
+    ],
+    "gold_em": "99213"
+  },
+  {
+    "id": "enc-10185",
+    "specialty": "Primary care",
+    "text": "VISIT TYPE: Established patient office visit\nSPECIALTY: Primary care\nCHIEF COMPLAINT: follow-up of HTN, chronic kidney disease stage 3a\nHPI: 74-year-old male presents for evaluation. He reports continued essential hypertension. He reports ongoing CKD 3a. He reports follow-up of T2DM with hyperglycemia. Denies chest pain.\nPAST MEDICAL HISTORY: chronic kidney disease stage 3a; remote history of cough; high blood pressure; type 2 diabetes mellitus with hyperglycemia\nMEDICATIONS: insulin glargine 20 units nighlty\nFAMILY HISTORY: Sibling with prediabetes.\nVITALS: BP 144/98, HR 76, BMI 27.1\nDATA: Ordered BMP. Reviewed A1c.\nASSESSMENT AND PLAN:\n1. Essential hypertension - not at goal. Refill lisinopril.\n2. Chronic kidney disease stage 3a - doing well on current regimen. Recheck at next visit.\n3. Type 2 diabetes mellitus with hyperglycemia - at goal. Refill metformin.",
+    "gold_codes": [
+      "E11.22",
+      "E11.65",
+      "I12.9",
+      "N18.31",
+      "Z79.4"
+    ],
+    "gold_em": "99214"
+  },
+  {
+    "id": "enc-11904",
+    "specialty": "Behavioral health",
+    "text": "VISIT TYPE: New patient office visit\nSPECIALTY: Behavioral health\nCHIEF COMPLAINT: recurrent MDD, moderate, PTSD\nHPI: 34-year-old female presents for evaluation. She reports continued major depressive disorder, recurrent, moderate. She reports follow-up of post-traumatic stress disorder. She reports ongoing obstructive sleep apnea. No abdominal pain, cough.\nPAST MEDICAL HISTORY: recurrent MDD, moderate; post-traumatic stress disorder; obstructive sleep apnea\nMEDICATIONS: sertraline as directed\nFAMILY HISTORY: Mother with depression.\nVITALS: BP 151/95, HR 64, BMI 25.7\nDATA: Reviewed sleep study.\nASSESSMENT AND PLAN:\n1. MDD, recurrent episode, moderate severity - well controlled. Continue bupropion.\n2. PTSD - stable. Refill sertraline.\n3. OSA - well controlled. No changes today.\n4. Suspected T1DM; workup as above.",
+    "gold_codes": [
+      "F33.1",
+      "F43.10",
+      "G47.33"
+    ],
+    "gold_em": "99204"
+  },
+  {
+    "id": "enc-10855",
+    "specialty": "Pulmonology",
+    "text": "VISIT TYPE: Established patient office visit\nSPECIALTY: Pulmonology\nCHIEF COMPLAINT: follow-up of cough, reactive airway disease\nHPI: 36-year-old female presents for evaluation. She reports continued cough. She repotrs ongoing asthma. She reports follow-up of tobacco use disorder, cigarettes. Negative for fever, palpitations.\nPAST MEDICAL HISTORY: remote history of obesity; reactive airway disease; nicotine dependence, cigarettes\nMEDICATIONS: benzonatate as directed; fluticasone inhaler as directed; nicotine patch as directed\nFAMILY HISTORY: Sibling with CKD stage 3b.\nVITALS: BP 125/73, HR 88, BMI 33.9\nASSESSMENT AND PLAN:\n1. Cough - acute, uncomplicated. Increase benzonatate.\n2. Asthma - markedly worse with severe exacerbation. Discussed hospital admission; patient prefers close outpatient follow-up.\n3. Nicotine dependence, cigarettes - well controlled. Continue varenicline.",
+    "gold_codes": [
+      "F17.210",
+      "J45.909"
+    ],
+    "gold_em": "99215"
+  },
+  {
+    "id": "enc-11145",
+    "specialty": "Urgent care",
+    "text": "VISIT TYPE: Established patient office visit\nSPECIALTY: Urgent care\nCHIEF COMPLAINT: follow-up of lumbago, upper respiratory infection\nHPI: 30-year-old male presents for evaluation. He reports ognoing low back pain. He reports follow-up of URI. He reports ongoing UTI. He reports ongoing pain in right knee. No chest pain.\nPAST MEDICAL HISTORY: none\nMEDICATIONS: nitrofurantoin as directed; meloxicam as directed\nFAMILY HISTORY: Mother with coronary artery disease.\nVITALS: BP 152/91, HR 58, BMI 22.1\nASSESSMENT AND PLAN:\n1. Lumbago - new problem, uncomplicated. Increase cyclobenzaprine.\n2. URI - acute, uncomplicated. Recheck at next visit.\n3. UTI - new problem, uncomplicated. Refill nitrofurantoin.\n4. Pain in right knee - new problem, uncomplicated. Recommend OTC acetaminophen.",
+    "gold_codes": [
+      "J06.9",
+      "M25.561",
+      "M54.50",
+      "N39.0"
+    ],
+    "gold_em": "99213"
+  },
+  {
+    "id": "enc-11566",
+    "specialty": "Pulmonology",
+    "text": "VISIT TYPE: Established patient office visit\nSPECIALTY: Pulmonology\nCHIEF COMPLAINT: follow-up of acid reflux\nHPI: 45-year-old female presents for evaluation. She reports ongoing GERD. No fever, shortness of breath, headache.\nPAST MEDICAL HISTORY: acid reflux\nMEDICATIONS: none\nVITALS: BP 152/78, HR 100, BMI 21.4\nDATA: Reviewed records from prior PCP.\nASSESSMENT AND PLAN:\n1. GERD - doing well on current regimen. Recheck at next visit.",
+    "gold_codes": [
+      "K21.9"
+    ],
+    "gold_em": "99212"
+  },
+  {
+    "id": "enc-10522",
+    "specialty": "Orthopedics",
+    "text": "VISIT TYPE: New patient office visit\nSPECIALTY: Orthopedics\nCHIEF COMPLAINT: left knee pain\nHPI: 86-year-old female presents for evaluation. She reports continued left knee pain. Denies cough, fever.\nPAST MEDICAL HISTORY: underactive thyroid - resolved; remote history of cough\nMEDICATIONS: meloxicam as directed\nVITALS: BP 118/92, HR 79, BMI 23.6\nDATA: Reviewed knee x-ray.\nASSESSMENT AND PLAN:\n1. Left knee pain - new onset, uncomplicated. Increase meloxicam.",
+    "gold_codes": [
+      "M25.562"
+    ],
+    "gold_em": "99203"
+  },
+  {
+    "id": "enc-11575",
+    "specialty": "Urgent care",
+    "text": "VISIT TYPE: Established patient office visit\nSPECIALTY: Urgent care\nCHIEF COMPLAINT: follow-up of cough, upper respiratory infection\nHPI: 69-year-old male presents for evaluation. He reports ongoing cough. He reports ongoing viral upper respiratory infection. He reports ongoing right knee pain. Denies chest pain, fever.\nPAST MEDICAL HISTORY: history of obstructive sleep apnea, resolved\nMEDICATIONS: benzonatate as directed\nFAMILY HISTORY: Father with recurrent MDD, moderate.\nVITALS: BP 108/86, HR 81, BMI 22.6\nDATA: Ordered chest x-ray. Reviewed knee x-ray. Reviewed outside cardiology notes.\nASSESSMENT AND PLAN:\n1. Cough - new problem, uncomplicated. Continue benzonatate.\n2. URI - new onset, uncomplicated. Recommend OTC acetaminophen.\n3. Pain in right knee - acute, uncomplicated. Recheck at next visit.\n4. Rule out gastroesophageal reflux disease; workup as above.\n5. Pneumococcal vaccine administered.",
+    "gold_codes": [
+      "J06.9",
+      "M25.561",
+      "Z23"
+    ],
+    "gold_em": "99214"
+  },
+  {
+    "id": "enc-11737",
+    "specialty": "Endocrinology",
+    "text": "VISIT TYPE: Established patient office visit\nSPECIALTY: Endocrinology\nCHIEF COMPLAINT: follow-up of obesity, dyslipidemia\nHPI: 23-year-old male presents for evaluation. He reports follow-up of obesity, unspecified. He reports continued HLD. He reports ongoing chronic kidney disease stage 4. Negative for palpitations.\nPAST MEDICAL HISTORY: HLD; chronic kidney disease stage 4; obesity; remote history of lumbago\nMEDICATIONS: phentermine as directed\nVITALS: BP 141/75, HR 103, BMI 31.8\nDATA: Ordered BMP. Ordered renal panel.\nASSESSMENT AND PLAN:\n1. Obesity - worsening. Increase phentermine.\n2. Hyperlipidemia - at goal. Continue atorvastatin.\n3. CKD 4 - progressing despite treatment. No changes today.\n4. Probable right knee pain; workup as above.",
+    "gold_codes": [
+      "E66.9",
+      "E78.5",
+      "N18.4",
+      "Z68.31"
+    ],
+    "gold_em": "99214"
+  },
+  {
+    "id": "enc-10854",
+    "specialty": "Primary care",
+    "text": "VISIT TYPE: Established patient office visit\nSPECIALTY: Primary care\nCHIEF COMPLAINT: follow-up of hypothyroidism, obesity, unspecified\nHPI: 32-year-old female presents for evaluation. She reports follow-up of hypothyroid. She reports follow-up of obesity, unspecified. She reports follow-up of dyslipidemia. Denies fever, chest pain.\nPAST MEDICAL HISTORY: obesity, unspecified; dyslipidemia; underactive thyroid\nMEDICATIONS: levothyroxine as directed; phentermine as directed; rosuvastatin as directed\nVITALS: BP 160/70, HR 69, BMI 34.8\nDATA: Reviewed TSH. Reviewed lipid panel. Reviewed outside cardiology notes.\nASSESSMENT AND PLAN:\n1. Hypothyroidism - at goal. Refill levothyroxine.\n2. Obesity - stable. Continue phentermine.\n3. Hyperlipidemia - not worsening. Refill rosuvastatin.",
+    "gold_codes": [
+      "E03.9",
+      "E66.9",
+      "E78.5",
+      "Z68.34"
+    ],
+    "gold_em": "99214"
+  },
+  {
+    "id": "enc-11468",
+    "specialty": "Cardiology",
+    "text": "VISIT TYPE: Established patient office visit\nSPECIALTY: Cardiology\nCHIEF COMPLAINT: follow-up of hyperlipidemia, CHF\nHPI: 31-year-old male presents for evaluation. He reports follow-up of hyperlipidemia. He reports cnotinued congestive heart failure. No dysuria.\nPAST MEDICAL HISTORY: hyperlipidemia; post-traumatic stress disorder - resolved; heart failure\nMEDICATIONS: atorvastatin as directed; carvedilol as directed\nVITALS: BP 115/92, HR 85, BMI 27.5\nDATA: Ordered lipid panel. Reveiwed outside cardiology notes.\nASSESSMENT AND PLAN:\n1. Hyperlipidemia - well controlled. Continue atorvastatin.\n2. Congestive heart failure - well controlled. Continue carvedilol.\n3. Tdap vaccine given today.",
+    "gold_codes": [
+      "E78.5",
+      "I50.9",
+      "Z23"
+    ],
+    "gold_em": "99214"
+  },
+  {
+    "id": "enc-11294",
+    "specialty": "Primary care",
+    "text": "VISIT TYPE: Established patient office visit\nSPECIALTY: Primary care\nCHIEF COMPLAINT: follow-up of tobacco use disorder, cigarettes\nHPI: 65-year-old female presents for evaluation. She reports follow-up of cigarette smoker with nicotine dependence. Negative for palpitations, abdominal pain.\nPAST MEDICAL HISTORY: remote history of generalized anxiety disorder; tobacco use disorder, cigarettes; attention deficit hyperactivity disorder - resolved\nMEDICATIONS: none\nFAMILY HISTORY: Sibling with osteoarthritis of both knees.\nVITALS: BP 111/82, HR 86, BMI 21.5\nASSESSMENT AND PLAN:\n1. Nicotine dependence, cigarettes - well controlled. Monitor.",
+    "gold_codes": [
+      "F17.210"
+    ],
+    "gold_em": "99212"
+  },
+  {
+    "id": "enc-11225",
+    "specialty": "Orthopedics",
+    "text": "VISIT TYPE: Established patient office visit\nSPECIALTY: Orthopedics\nCHIEF COMPLAINT: follow-up of obesity, lumbago\nHPI: 23-year-old female presents for evaluation. She reports continued obesity. She reports continued lumbago. Negative for dysuria, cough, shortness of breath.\nPAST MEDICAL HISTORY: history of URI, resolved; remote history of reactive airway disease; obesity\nMEDICATIONS: phentermine as directed; cyclobenzaprine as directed\nVITALS: BP 113/98, HR 101, BMI 33.3\nDATA: Ordered lumbar x-ray.\nASSESSMENT AND PLAN:\n1. Obesity, unspecified - stable. Continue phentermine.\n2. Lumbago - acute, uncomplicated. Continue cyclobenzaprine.",
+    "gold_codes": [
+      "E66.9",
+      "M54.50",
+      "Z68.33"
+    ],
+    "gold_em": "99213"
+  },
+  {
+    "id": "enc-11709",
+    "specialty": "Endocrinology",
+    "text": "VISIT TYPE: New patient office visit\nSPECIALTY: Endocrinology\nCHIEF COMPLAINT: obesity, unspecified, CKD 3a\nHPI: 36-year-old female presents for evaluation. She reports ongoing obesity, unspecified. She reports continued CKD stage 3a. Negative for dysuria.\nPAST MEDICAL HISTORY: history of OA left knee, resolved; chest pain - resolved; CKD 3a; obesity\nMEDICATIONS: pehntermine as directed\nVITALS: BP 156/70, HR 102, BMI 37.8\nDATA: Ordered BMP. Reviewed renal panel.\nASSESSMENT AND PLAN:\n1. Obesity - not worsening. Refill phentermine.\n2. CKD 3a - doing well on current regimen. No changes today.",
+    "gold_codes": [
+      "E66.9",
+      "N18.31",
+      "Z68.37"
+    ],
+    "gold_em": "99204"
+  },
+  {
+    "id": "enc-11366",
+    "specialty": "Orthopedics",
+    "text": "VISIT TYPE: Established patient office visit\nSPECIALTY: Orthopedics\nCHIEF COMPLAINT: follow-up of osteoarthritis of the knee, low back pain\nHPI: 25-year-old male presents for evaluation. He reports continued degenerative joint disease of the knee. He reports continued low back pain. He reports follow-up of pain in right knee. Negative for shortness of breath, chest pain, dysuria.\nPAST MEDICAL HISTORY: osteoarthritis of the knee\nMEDICATIONS: meloxicam as directed; cyclobenzaprine as directed; meloxicam as directed\nVITALS: BP 154/86, HR 97, BMI 28.7\nDATA: Reviewed lumbar x-ray. Ordered knee x-ray.\nASSESSMENT AND PLAN:\n1. Knee osteoarthritis - markedly worse with severe exacerbation. Discussed hospital admission; patient prefers close outpatient follow-up.\n2. Low back pain - acute, uncomplicated. Recheck at next visit.\n3. Pain in right knee - new onset, uncomplicated. Monitor.\n4. Rule out underactive thyroid; workup as above.",
+    "gold_codes": [
+      "M17.10",
+      "M25.561",
+      "M54.50"
+    ],
+    "gold_em": "99215"
+  },
+  {
+    "id": "enc-10225",
+    "specialty": "Behavioral health",
+    "text": "VISIT TYPE: New patient office visit\nSPECIALTY: Behavioral health\nCHIEF COMPLAINT: depressive disorder, OSA\nHPI: 67-year-old male presents for evaluation. He reports continued depressive disorder. He reports ongoing OSA. He reports ongoing post-traumatic stress disorder. He reports ongoing generalized anxiety disorder. Denies shortness of breath.\nPAST MEDICAL HISTORY: post-traumatic stress disorder; history of type II diabetes, resolved; depressive disorder; generalized anxiety disorder; OSA\nMEDICATIONS: sertraline as directed; sertraline as directed\nFAMILY HISTORY: Sibling with depressive disorder.\nVITALS: BP 160/98, HR 79, BMI 35.2\nDATA: Reviewed sleep study.\nASSESSMENT AND PLAN:\n1. Depressive disorder - doing well on current regimen. Recheck at next visit.\n2. OSA - not at goal. Recheck at next visit.\n3. PTSD - stable. Refill prazosin.\n4. Generalized anxiety disorder - severe exacerbation. Discussed hospital admission; patient prefers close outpatient follow-up.",
+    "gold_codes": [
+      "F32.A",
+      "F41.1",
+      "F43.10",
+      "G47.33"
+    ],
+    "gold_em": "99205"
+  },
+  {
+    "id": "enc-11166",
+    "specialty": "Cardiology",
+    "text": "VISIT TYPE: New patient office visit\nSPECIALTY: Cardiology\nCHIEF COMPLAINT: chest pain\nHPI: 43-year-old female presents for evaluation. She reports continued chest pain. No cough, dysuria, headache.\nPAST MEDICAL HISTORY: none\nMEDICATIONS: none\nVITALS: BP 108/84, HR 81, BMI 21.8\nASSESSMENT AND PLAN:\n1. Chest pain - acute, uncomplicated. Recheck at next visit.",
+    "gold_codes": [
+      "R07.9"
+    ],
+    "gold_em": "99202"
+  },
+  {
+    "id": "enc-10168",
+    "specialty": "Cardiology",
+    "text": "VISIT TYPE: Established patient office visit\nSPECIALTY: Cardiology\nCHIEF COMPLAINT: follow-up of essential hypertension, CAD\nHPI: 59-year-old female presents for evaluation. She reports continued hypertension. She reports follow-up of atherosclerotic heart disease. She reports ongoing nicotine dependence, cigarettes. Negative for cough, chest pain, headache.\nPAST MEDICAL HISTORY: cigarette smoker with nicotine dependence; CAD; hypertension\nMEDICATIONS: losartan as directed; aspirin as directed; nicotine patch as directed\nFAMILY HISTORY: Father with major depressive disorder, recurrent, moderate.\nVITALS: BP 152/69, HR 93, BMI 23.2\nASSESSMENT AND PLAN:\n1. Hypertension - at goal. No changes today.\n2. Coronary artery disease - progressing despite treatment. Start atorvastatin.\n3. Tobacco use disorder, cigarettes - progrsesing despite treatment. Increase varenicline.",
+    "gold_codes": [
+      "F17.210",
+      "I10",
+      "I25.10"
+    ],
+    "gold_em": "99214"
+  },
+  {
+    "id": "enc-10638",
+    "specialty": "Primary care",
+    "text": "VISIT TYPE: Established patient office visit\nSPECIALTY: Primary care\nCHIEF COMPLAINT: follow-up of obesity, unspecified, depression\nHPI: 81-year-old male presents for evaluation. He reports ongoing obesity, unspecified. He reports continued depression. He reports ongoing underactive thyroid. He reports ongoing prediabetes. No dysuria, chest pain, shortness of breath.\nPAST MEDICAL HISTORY: pre-diabetes; hypothyroid; remote history of asthma; obesity, unspecified; depression\nMEDICATIONS: phentermine as directed; escitalopram as directed\nVITALS: BP 165/81, HR 71, BMI 36.4\nDATA: Ordered A1c.\nASSESSMENT AND PLAN:\n1. Obesity, unspecified - exacerbation noted. Recheck at next visit.\n2. Depression - well controlled. No changes today.\n3. Underactive thyroid - worsening. Continue levothyroxine.\n4. Pre-diabetes - exacerbation noted. Continue metformin.",
+    "gold_codes": [
+      "E03.9",
+      "E66.9",
+      "F32.A",
+      "R73.03",
+      "Z68.36"
+    ],
+    "gold_em": "99214"
+  },
+  {
+    "id": "enc-10356",
+    "specialty": "Cardiology",
+    "text": "VISIT TYPE: Established patient office visit\nSPECIALTY: Cardiology\nCHIEF COMPLAINT: follow-up of CAD\nHPI: 83-year-old male presents for evaluation. He reports ongoing coronary artery disease. Denies shortness of breath.\nPAST MEDICAL HISTORY: atherosclerotic heart disease\nMEDICATIONS: atorvastatin as directed\nFAMILY HISTORY: Father with osteoarthritis of the knee.\nVITALS: BP 108/77, HR 75, BMI 25.8\nASSESSMENT AND PLAN:\n1. Coronary artery disease - not at goal. Refill aspirin.",
+    "gold_codes": [
+      "I25.10"
+    ],
+    "gold_em": "99214"
+  },
+  {
+    "id": "enc-10654",
+    "specialty": "Pulmonology",
+    "text": "VISIT TYPE: New patient office visit\nSPECIALTY: Pulmonology\nCHIEF COMPLAINT: OSA, obesity\nHPI: 80-year-old male presents for evaluation. He reports continued OSA. He reports follow-up of obesity, unspecified. He reports continued chronic obstructive pulmonary disease. No palpitations, cough, shortness of breath.\nPAST MEDICAL HISTORY: obesity, unspecified; OSA; chronic obstructive pulmonary disease\nMEDICATIONS: phentermine as directed; tiotropium as directed\nVITALS: BP 138/72, HR 100, BMI 36.1\nDATA: Ordered sleep study. Ordered spirometry.\nASSESSMENT AND PLAN:\n1. Obstructive sleep apnea - at goal. Monitor.\n2. Obesity, unspecified - exacerbation noted. Monitor.\n3. COPD - unchanged and stable. Continue tiotropium.",
+    "gold_codes": [
+      "E66.9",
+      "G47.33",
+      "J44.9",
+      "Z68.36"
+    ],
+    "gold_em": "99204"
+  },
+  {
+    "id": "enc-10566",
+    "specialty": "Primary care",
+    "text": "VISIT TYPE: Established patient office visit\nSPECIALTY: Primary care\nCHIEF COMPLAINT: follow-up of upper respiratory infection\nHPI: 88-year-old female presents for evaluation. She reports follow-up of upper respiratory infection. Negative for abdominal pain.\nPAST MEDICAL HISTORY: none\nMEDICATIONS: none\nVITALS: BP 114/93, HR 82, BMI 29.3\nASSESSMENT AND PLAN:\n1. Upper respiratory infcetion - new problem, uncomplicated. No changes today.",
+    "gold_codes": [
+      "J06.9"
+    ],
+    "gold_em": "99212"
+  },
+  {
+    "id": "enc-11298",
+    "specialty": "Urgent care",
+    "text": "VISIT TYPE: Established patient office visit\nSPECIALTY: Urgent care\nCHIEF COMPLAINT: follow-up of cephalgia\nHPI: 43-year-old female presents for evaluation. She reports continued cephalgia. Negative for dysuria.\nPAST MEDICAL HISTORY: none\nMEDICATIONS: none\nVITALS: BP 114/65, HR 90, BMI 29.2\nASSESSMENT AND PLAN:\n1. Cephalgia - new problem, uncomplicated. Recommend OTC acetaminophen.\n2. Probable hypothyroidism; workup as above.",
+    "gold_codes": [
+      "R51.9"
+    ],
+    "gold_em": "99213"
+  },
+  {
+    "id": "enc-10352",
+    "specialty": "Primary care",
+    "text": "VISIT TYPE: Established patient office visit\nSPECIALTY: Primary care\nCHIEF COMPLAINT: follow-up of hypertension, viral upper respiratory infection\nHPI: 78-year-old female presents for evaluation. She reports follow-up of essential hypertension. She reports continued URI. She reports continued HLD. Denies cough, chest pain.\nPAST MEDICAL HISTORY: remote history of prediabetes; HTN; dyslipidemia\nMEDICATIONS: amlodipine as directed; atorvastatin as directed\nVITALS: BP 121/89, HR 79, BMI 27.5\nDATA: Ordered BMP. Ordered lipid panel.\nASSESSMENT AND PLAN:\n1. HTN - well controlled. Refill amlodipine.\n2. URI - new problem, uncomplicated. No changes today.\n3. HLD - not worsening. Monitor.",
+    "gold_codes": [
+      "E78.5",
+      "I10",
+      "J06.9"
+    ],
+    "gold_em": "99214"
+  },
+  {
+    "id": "enc-11591",
+    "specialty": "Behavioral health",
+    "text": "VISIT TYPE: Established patient office visit\nSPECIALTY: Behavioral health\nCHIEF COMPLAINT: follow-up of post-traumatic stress disorder\nHPI: 76-year-old male presents for evaluation. He reports ongoing post-traumatic stress disorder. Negative for cough, headache.\nPAST MEDICAL HISTORY: PTSD; remote history of type II diabetes\nMEDICATIONS: none\nFAMILY HISTORY: Father with T1DM.\nVITALS: BP 142/87, HR 68, BMI 29.7\nDATA: Reviewed outside cardioolgy notes.\nASSESSMENT AND PLAN:\n1. PTSD - progressing despite treatment. Continue prazosin.\n2. Possible chronic obstructive pulmonary disease; workup as above.",
+    "gold_codes": [
+      "F43.10"
+    ],
+    "gold_em": "99214"
+  },
+  {
+    "id": "enc-11391",
+    "specialty": "Endocrinology",
+    "text": "VISIT TYPE: New patient office visit\nSPECIALTY: Endocrinology\nCHIEF COMPLAINT: HLD\nHPI: 25-year-old male presents for evaluation. He reports follow-up of HLD. No cough.\nPAST MEDICAL HISTORY: HLD; remote history of T2DM\nMEDICATIONS: none\nVITALS: BP 124/66, HR 68, BMI 20.3\nASSESSMENT AND PLAN:\n1. Dyslipidemia - worsening. Increase rosuvastatin.\n2. Rule out AFib; workup as above.\n3. Pneumococcal vaccine administered.",
+    "gold_codes": [
+      "E78.5",
+      "Z23"
+    ],
+    "gold_em": "99204"
+  }
+]

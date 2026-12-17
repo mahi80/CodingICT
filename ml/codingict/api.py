@@ -1,0 +1,511 @@
+"""FastAPI backend for CodingICT.
+
+    uvicorn codingict.api:app --port 8000
+
+Areas:
+  /palette, /flows ...      drag-and-drop flow builder (flows compile to LangGraph graphs)
+  /encounters ...           run a note through a flow, review queue, resume paused threads
+  /datasets, /train, /jobs  upload labeled data and train a model version
+  /models, /report          trained model versions and their evaluation reports
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+import time
+import uuid
+from functools import lru_cache
+from pathlib import Path
+
+from fastapi import FastAPI, Header, HTTPException, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field
+
+from .codes import EM_LEVELS, ICD10
+from .data import parse_records, to_encounters
+from .flow import FlowError, palette, validate_flow
+from .graph import Workspace, slug
+from .llm import LLMSettings, draft_query
+from .users import UserStore, admin_emails
+
+ARTIFACTS = Path(os.environ.get("CODINGICT_ARTIFACTS", Path(__file__).resolve().parents[2] / "artifacts"))
+DEFAULT_MODEL = os.environ.get("CODINGICT_MODEL", "synthetic-v1")
+BACKEND_TOKEN = os.environ.get("BACKEND_TOKEN", "")
+AUTOLEARN_EVERY = int(os.environ.get("CODINGICT_AUTOLEARN_EVERY", "0") or 0)
+
+app = FastAPI(title="CodingICT", version="0.2.0",
+              description="Autonomous outpatient coding flows: transformer concepts, guideline rules, "
+                          "gradient-boosted routing and human review, orchestrated with LangGraph.")
+if not BACKEND_TOKEN:
+    # Local development only: with BACKEND_TOKEN set, the API is reachable only through the
+    # authenticated Next.js proxy, so cross-origin browser access is not needed.
+    app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
+
+
+@app.middleware("http")
+async def require_backend_token(request: Request, call_next):
+    """When BACKEND_TOKEN is set, every call except /health must carry it.
+
+    Only the Next.js server knows the token, and it forwards a request only for a signed-in,
+    approved user, so the API never trusts a browser directly."""
+    if BACKEND_TOKEN and request.url.path != "/health":
+        if request.headers.get("x-backend-token") != BACKEND_TOKEN:
+            return JSONResponse({"detail": "missing or invalid backend token"}, status_code=401)
+    return await call_next(request)
+
+
+@lru_cache(maxsize=1)
+def ws() -> Workspace:
+    return Workspace(ARTIFACTS, DEFAULT_MODEL)
+
+
+def _guard(fn, *a, **kw):
+    try:
+        return fn(*a, **kw)
+    except FileNotFoundError as e:
+        raise HTTPException(404, str(e)) from e
+    except FlowError as e:
+        raise HTTPException(422, {"message": str(e), "problems": e.errors}) from e
+    except KeyError as e:
+        raise HTTPException(404, f"unknown id {e}") from e
+    except ValueError as e:
+        raise HTTPException(409, str(e)) from e
+
+
+# --------------------------------------------------------------------------- basics
+@app.get("/health")
+def health() -> dict:
+    return {"ok": True, "models": [m["name"] for m in ws().models()], "default_model": DEFAULT_MODEL}
+
+
+@app.get("/catalog")
+def catalog() -> dict:
+    return {"icd10": [{"code": c.code, "title": c.title, "category": c.category} for c in ICD10.values()],
+            "em": [{"code": k, "title": v} for k, v in EM_LEVELS.items()]}
+
+
+# --------------------------------------------------------------------------- models / reports
+@app.get("/models")
+def models() -> list[dict]:
+    return ws().models()
+
+
+def _model_file(model: str | None, name: str):
+    d = _guard(ws().model_dir, model or DEFAULT_MODEL)
+    p = d / name
+    if not p.exists():
+        raise HTTPException(404, f"{name} not found for model {model}")
+    return json.loads(p.read_text())
+
+
+@app.get("/report")
+def report(model: str | None = None) -> dict:
+    return _model_file(model, "report.json")
+
+
+@app.get("/samples")
+def samples(model: str | None = None) -> list[dict]:
+    return _model_file(model, "samples.json")
+
+
+# --------------------------------------------------------------------------- flows
+class FlowBody(BaseModel):
+    id: str | None = None
+    name: str
+    description: str = ""
+    settings: dict = Field(default_factory=dict)
+    nodes: list[dict]
+    edges: list[dict]
+
+
+@app.get("/palette")
+def get_palette() -> list[dict]:
+    return palette()
+
+
+@app.get("/flows")
+def flows() -> list[dict]:
+    return ws().flows()
+
+
+@app.get("/flows/{fid}")
+def get_flow(fid: str) -> dict:
+    flow = _guard(ws().get_flow, fid)
+    return {"flow": flow, "problems": validate_flow(flow)}
+
+
+@app.put("/flows/{fid}")
+def put_flow(fid: str, body: FlowBody) -> dict:
+    data = body.model_dump()
+    data["id"] = fid
+    return ws().save_flow(data)
+
+
+@app.post("/flows")
+def create_flow(body: FlowBody) -> dict:
+    data = body.model_dump()
+    data["id"] = slug(body.id or body.name)
+    if (ws().flows_dir / f"{data['id']}.json").exists():
+        data["id"] = f"{data['id']}-{uuid.uuid4().hex[:4]}"
+    return ws().save_flow(data)
+
+
+@app.delete("/flows/{fid}")
+def delete_flow(fid: str) -> dict:
+    ws().delete_flow(fid)
+    return {"deleted": fid}
+
+
+@app.post("/flows/validate")
+def validate(body: FlowBody) -> dict:
+    return {"problems": validate_flow(body.model_dump())}
+
+
+@app.get("/flows/{fid}/mermaid")
+def flow_mermaid(fid: str) -> dict:
+    return {"mermaid": _guard(ws().mermaid, fid)}
+
+
+# --------------------------------------------------------------------------- encounters
+class RunRequest(BaseModel):
+    text: str = Field(min_length=20, max_length=50000)
+    flow_id: str = "autonomous-coding"
+
+
+class ReviewRequest(BaseModel):
+    action: str = Field(pattern="^(approve|edit|reject|escalate)$")
+    reason: str | None = Field(default=None, max_length=40)
+    to_queue: str | None = Field(default=None, max_length=60)
+    codes: list[str] | None = None
+    em: str | None = None
+    note: str | None = Field(default=None, max_length=2000)
+
+
+@app.post("/encounters")
+def run_encounter(req: RunRequest, x_user_email: str | None = Header(default=None)) -> dict:
+    t = time.perf_counter()
+    out = _guard(ws().submit, req.text, req.flow_id, None, x_user_email)
+    out["latency_ms"] = round((time.perf_counter() - t) * 1000, 1)
+    return out
+
+
+@app.get("/encounters")
+def list_encounters(status: str | None = None, queue: str | None = None, limit: int = 200) -> dict:
+    return {"items": ws().encounters(status, queue, limit), "stats": ws().stats()}
+
+
+@app.get("/encounters/{eid}")
+def get_encounter(eid: str) -> dict:
+    v = _guard(ws().view, eid)
+    if v is None:
+        raise HTTPException(404, "unknown encounter")
+    return v
+
+
+@app.post("/encounters/{eid}/review")
+def review(eid: str, req: ReviewRequest, x_user_email: str | None = Header(default=None)) -> dict:
+    out = _guard(ws().review, eid, req.action, req.codes, req.em, req.note, req.reason, x_user_email, req.to_queue)
+    out["autolearn"] = maybe_autolearn()
+    return out
+
+
+class QueryRequest(BaseModel):
+    issues: list[str] | None = None
+    provider: str | None = Field(default=None, pattern="^(ollama|openrouter)$")
+
+
+@app.post("/encounters/{eid}/query")
+def provider_query(eid: str, req: QueryRequest) -> dict:
+    """Draft a compliant clinician query (CDI) for an encounter the system could not code safely."""
+    v = _guard(ws().view, eid)
+    if v is None:
+        raise HTTPException(404, "unknown encounter")
+    st = v.get("state", v)
+    issues = req.issues or [*(st.get("routing") or {}).get("reasons", []),
+                            *((st.get("rules") or {}).get("flags", []) if isinstance(st.get("rules"), dict) else [])]
+    settings = LLMSettings.from_env(req.provider)
+    if not settings.ready:
+        raise HTTPException(409, "No LLM configured: set OPENROUTER_API_KEY or run Ollama (see /settings/llm)")
+    try:
+        text = draft_query(st.get("text", ""), issues or ["documentation is ambiguous"], settings)
+    except Exception as e:
+        raise HTTPException(502, f"LLM call failed: {e}") from e
+    return {"query": text, "issues": issues, "llm": settings.public()}
+
+
+@app.get("/settings/llm")
+def llm_settings() -> dict:
+    """Which LLM providers are configured. Keys live in environment variables only and are never returned."""
+    return {"default": LLMSettings.from_env().public(),
+            "ollama": LLMSettings.from_env("ollama").public(),
+            "openrouter": LLMSettings.from_env("openrouter").public(),
+            "privacy": "OpenRouter sends note text to a third-party API; use Ollama to keep notes on your own servers."}
+
+
+@app.get("/encounters/{eid}/audit")
+def encounter_audit(eid: str) -> list[dict]:
+    """Every event for one encounter, with the model, rule and code-set versions it ran under."""
+    return ws().audit(eid)
+
+
+@app.get("/review-reasons")
+def review_reasons() -> dict:
+    from .flow import REVIEW_REASONS, TRAINABLE_REASONS
+    return {"reasons": REVIEW_REASONS, "trainable": sorted(TRAINABLE_REASONS)}
+
+
+@app.get("/feedback")
+def feedback(limit: int = 100) -> list[dict]:
+    p = ws().feedback_path
+    if not p.exists():
+        return []
+    return [json.loads(l) for l in reversed(p.read_text().splitlines()[-limit:])]
+
+
+# --------------------------------------------------------------------------- data + training
+DATASETS = ARTIFACTS / "datasets"
+JOBS = ARTIFACTS / "jobs"
+
+
+class DatasetBody(BaseModel):
+    name: str
+    format: str = Field(pattern="^(csv|jsonl|json)$")
+    content: str = Field(max_length=200_000_000)
+
+
+class TrainBody(BaseModel):
+    dataset: str = "synthetic"
+    model_name: str
+    epochs: int = Field(default=10, ge=1, le=100)
+    n: int = Field(default=12000, ge=300, le=200000, description="synthetic only")
+    target_precision: float = Field(default=0.98, ge=0.5, le=0.999)
+    jepa_epochs: int = Field(default=0, ge=0, le=50, description="self-supervised JEPA pretraining epochs")
+    include_feedback: bool = Field(default=False, description="add reviewed encounters to the training set")
+
+
+@app.post("/datasets")
+def upload_dataset(body: DatasetBody) -> dict:
+    try:
+        encs, summary = to_encounters(parse_records(body.content, body.format))
+    except Exception as e:
+        raise HTTPException(400, f"Could not parse {body.format}: {e}") from e
+    if not encs:
+        raise HTTPException(400, f"No usable rows (need 'text' and 'codes'): {summary}")
+    DATASETS.mkdir(parents=True, exist_ok=True)
+    name = slug(body.name)
+    for old in DATASETS.glob(f"{name}.*"):
+        old.unlink()
+    (DATASETS / f"{name}.{body.format}").write_text(body.content)
+    (DATASETS / f"{name}.summary.json").write_text(json.dumps(summary))
+    return {"name": name, "summary": summary, "preview": [
+        {"text": e.text[:300], "codes": e.codes, "em": e.em, "specialty": e.specialty} for e in encs[:5]]}
+
+
+@app.get("/datasets")
+def datasets() -> list[dict]:
+    out = [{"name": "synthetic", "format": "generator", "summary": {"usable": "any (generated)"}, "builtin": True}]
+    for p in sorted(DATASETS.glob("*")) if DATASETS.exists() else []:
+        if p.name.endswith(".summary.json"):
+            continue
+        s = DATASETS / f"{p.stem}.summary.json"
+        out.append({"name": p.stem, "format": p.suffix.lstrip("."), "size": p.stat().st_size,
+                    "summary": json.loads(s.read_text()) if s.exists() else None})
+    return out
+
+
+def _job_state(jid: str) -> dict:
+    meta = json.loads((JOBS / f"{jid}.json").read_text())
+    log = (JOBS / f"{jid}.log").read_text() if (JOBS / f"{jid}.log").exists() else ""
+    pid = meta.get("pid")
+    rc_file = JOBS / f"{jid}.rc"
+    if rc_file.exists():
+        rc = int(rc_file.read_text() or 1)
+        meta["status"] = "succeeded" if rc == 0 else "failed"
+    else:
+        alive = pid and Path(f"/proc/{pid}").exists()
+        meta["status"] = "running" if alive else "failed"
+    meta["log_tail"] = log.splitlines()[-25:]
+    return meta
+
+
+@app.post("/train")
+def train(body: TrainBody) -> dict:
+    name = slug(body.model_name)
+    out_dir = ws().models_dir / name
+    cmd = [sys.executable, "-m", "codingict.train", "--out", str(out_dir), "--epochs", str(body.epochs),
+           "--target-precision", str(body.target_precision)]
+    if body.dataset == "synthetic":
+        cmd += ["--n", str(body.n)]
+    else:
+        files = [p for p in DATASETS.glob(f"{slug(body.dataset)}.*") if not p.name.endswith(".summary.json")]
+        if not files:
+            raise HTTPException(404, f"dataset {body.dataset} not found")
+        cmd += ["--data", str(files[0])]
+    if body.jepa_epochs:
+        cmd += ["--jepa-epochs", str(body.jepa_epochs)]
+    if body.include_feedback and ws().feedback_path.exists():
+        cmd += ["--feedback", str(ws().feedback_path)]
+    return _launch(cmd, name, {"kind": "train", "dataset": body.dataset, "epochs": body.epochs})
+
+
+def _launch(cmd: list[str], name: str, extra: dict) -> dict:
+    JOBS.mkdir(parents=True, exist_ok=True)
+    jid = f"job-{uuid.uuid4().hex[:8]}"
+    log = (JOBS / f"{jid}.log").open("w")
+    rc = JOBS / f"{jid}.rc"
+    shell = " ".join(f"'{c}'" for c in cmd) + f"; echo $? > '{rc}'"
+    proc = subprocess.Popen(["/bin/sh", "-c", shell], stdout=log, stderr=subprocess.STDOUT,
+                            cwd=str(Path(__file__).resolve().parents[1]))
+    meta = {"id": jid, "model": name, "started": time.time(), "pid": proc.pid, **extra}
+    (JOBS / f"{jid}.json").write_text(json.dumps(meta))
+    ws().forget_model(name)
+    return _job_state(jid)
+
+
+@app.get("/jobs")
+def jobs() -> list[dict]:
+    if not JOBS.exists():
+        return []
+    items = [_job_state(p.stem) for p in JOBS.glob("*.json")]
+    return sorted(items, key=lambda j: -j["started"])
+
+
+@app.get("/jobs/{jid}")
+def job(jid: str) -> dict:
+    if not (JOBS / f"{jid}.json").exists():
+        raise HTTPException(404, "unknown job")
+    st = _job_state(jid)
+    if st["status"] == "succeeded":
+        ws().forget_model(st["model"])
+    return st
+
+
+# --------------------------------------------------------------------------- reinforcement learning from feedback
+AUTOLEARN_STATE = ARTIFACTS / "autolearn.json"
+
+
+def _feedback_count() -> int:
+    p = ws().feedback_path
+    return sum(1 for l in p.read_text().splitlines() if l.strip()) if p.exists() else 0
+
+
+def _autolearn_state() -> dict:
+    st = json.loads(AUTOLEARN_STATE.read_text()) if AUTOLEARN_STATE.exists() else {"runs": [], "feedback_at_last_run": 0}
+    st["every"] = AUTOLEARN_EVERY
+    st["feedback"] = _feedback_count()
+    st["champion"] = ws().champion()
+    st["running"] = None
+    for r in st["runs"]:
+        if (JOBS / f"{r['job']}.json").exists():
+            js = _job_state(r["job"])
+            r["status"] = js["status"]
+            if js["status"] == "running":
+                st["running"] = r["job"]
+    return st
+
+
+def start_autolearn(reason: str) -> dict:
+    st = _autolearn_state()
+    if st["running"]:
+        raise ValueError(f"an RL run is already in progress ({st['running']})")
+    if st["feedback"] < 10:
+        raise ValueError(f"need at least 10 reviewed encounters, have {st['feedback']}")
+    base = st["champion"]
+    k = len(st["runs"]) + 1
+    name = slug(f"{base.split('-rl')[0]}-rl{k}")
+    cmd = [sys.executable, "-m", "codingict.rl", "--base", str(ws().models_dir / base),
+           "--feedback", str(ws().feedback_path), "--out", str(ws().models_dir / name),
+           "--champion", str(ws().champion_path)]
+    job = _launch(cmd, name, {"kind": "rl", "base": base, "reason": reason})
+    runs = st["runs"] + [{"job": job["id"], "model": name, "base": base, "reason": reason,
+                          "feedback": st["feedback"], "started": time.time()}]
+    AUTOLEARN_STATE.write_text(json.dumps({"runs": runs, "feedback_at_last_run": st["feedback"]}))
+    return job
+
+
+def maybe_autolearn() -> dict | None:
+    """Start a GRPO run on its own once CODINGICT_AUTOLEARN_EVERY new reviews have arrived."""
+    if AUTOLEARN_EVERY <= 0:
+        return None
+    st = _autolearn_state()
+    new = st["feedback"] - st.get("feedback_at_last_run", 0)
+    if st["running"] or new < AUTOLEARN_EVERY:
+        return {"started": False, "new_feedback": new, "every": AUTOLEARN_EVERY}
+    try:
+        job = start_autolearn(f"{new} new reviews")
+    except ValueError as e:
+        return {"started": False, "reason": str(e)}
+    return {"started": True, "job": job["id"]}
+
+
+@app.get("/autolearn")
+def autolearn_status() -> dict:
+    return _autolearn_state()
+
+
+@app.post("/autolearn/run")
+def autolearn_run() -> dict:
+    return _guard(start_autolearn, "manual")
+
+
+# --------------------------------------------------------------------------- sign-in approval
+@lru_cache(maxsize=1)
+def users() -> UserStore:
+    return UserStore(ARTIFACTS / "users.sqlite")
+
+
+class LoginBody(BaseModel):
+    email: str = Field(max_length=320)
+    name: str | None = Field(default=None, max_length=200)
+    provider: str | None = Field(default=None, max_length=40)
+    email_verified: bool = False
+
+
+class DecisionBody(BaseModel):
+    status: str = Field(pattern="^(pending|approved|denied)$")
+
+
+def _require_admin(x_user_email: str | None) -> str:
+    email = (x_user_email or "").lower()
+    if email not in admin_emails():
+        raise HTTPException(403, "admin only")
+    u = users().get(email)
+    if not u or u["status"] != "approved":
+        raise HTTPException(403, "admin only")
+    return email
+
+
+@app.post("/auth/users/login")
+def user_login(body: LoginBody) -> dict:
+    """Record a sign-in; new people wait as `pending` until an admin approves them."""
+    return _guard(users().login, body.email, body.name, body.provider, body.email_verified)
+
+
+@app.get("/auth/users/{email}")
+def user_status(email: str) -> dict:
+    u = users().get(email)
+    if u is None:
+        raise HTTPException(404, "unknown user")
+    return u
+
+
+@app.get("/auth/pending-count")
+def user_pending_count(x_user_email: str | None = Header(default=None)) -> dict:
+    _require_admin(x_user_email)
+    return {"pending": users().pending_count()}
+
+
+@app.get("/auth/users")
+def user_list(x_user_email: str | None = Header(default=None)) -> list[dict]:
+    _require_admin(x_user_email)
+    return users().all()
+
+
+@app.post("/auth/users/{email}")
+def user_decide(email: str, body: DecisionBody, x_user_email: str | None = Header(default=None)) -> dict:
+    admin = _require_admin(x_user_email)
+    return _guard(users().decide, email, body.status, admin)

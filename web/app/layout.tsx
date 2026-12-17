@@ -1,0 +1,46 @@
+import type { Metadata } from "next";
+import "@xyflow/react/dist/style.css";
+import "./globals.css";
+import Nav from "@/components/Nav";
+import { auth, AUTH_DISABLED, signOut } from "@/auth";
+
+export const metadata: Metadata = {
+  title: "CodingICT - autonomous medical coding flows",
+  description: "Build, run and review autonomous ICD-10-CM / E/M coding flows.",
+};
+
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  const session = AUTH_DISABLED ? null : await auth();
+  const inside = AUTH_DISABLED || session?.access === "approved";
+  return (
+    <html lang="en">
+      <body>
+        {inside ? (
+          <div className="shell">
+            <aside className="side">
+              <div className="brand">CodingICT</div>
+              <div className="brand-sub">Autonomous coding flows</div>
+              <Nav admin={!!session?.admin} />
+              {session?.user && (
+                <div className="who">
+                  {session.user.email}
+                  <form
+                    action={async () => {
+                      "use server";
+                      await signOut({ redirectTo: "/welcome" });
+                    }}
+                  >
+                    <button type="submit">Sign out</button>
+                  </form>
+                </div>
+              )}
+            </aside>
+            <main className="main">{children}</main>
+          </div>
+        ) : (
+          <main className="main">{children}</main>
+        )}
+      </body>
+    </html>
+  );
+}

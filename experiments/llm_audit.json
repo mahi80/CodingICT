@@ -1,0 +1,7 @@
+{
+  "model": "meta-llama/llama-3.3-70b-instruct",
+  "n": 20,
+  "clean_claims_accepted": 0.5,
+  "corrupted_claims_caught": 1.0,
+  "errors": 0
+}

@@ -1,0 +1,316 @@
+"""Workspace: model registry, saved flows and LangGraph execution with human review.
+
+* Models live in   artifacts/models/<name>/   (written by `python -m codingict.train`).
+* Flows live in    artifacts/flows/<id>.json  (written by the drag-and-drop editor).
+* Every encounter is a LangGraph thread (thread_id = encounter id), checkpointed
+  to SQLite, so a claim paused at a `review.human` node survives API restarts.
+  A coder's answer resumes the thread with `Command(resume=...)`.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import sqlite3
+import threading
+import time
+import uuid
+from pathlib import Path
+from typing import Any
+
+from langgraph.checkpoint.sqlite import SqliteSaver
+from langgraph.types import Command
+
+from .codes import EM_LEVELS
+from .flow import Ctx, FlowError, compile_flow, default_flows, validate_flow
+from .pipeline import CodingPipeline, specialty_of
+
+_SLUG = re.compile(r"[^a-z0-9-]+")
+_ICD_FORMAT = re.compile(r"^[A-Z][0-9][0-9A-Z](\.[0-9A-Z]{1,4})?$")
+
+
+def slug(s: str) -> str:
+    return _SLUG.sub("-", s.lower()).strip("-")[:60] or f"flow-{uuid.uuid4().hex[:6]}"
+
+
+class Workspace:
+    def __init__(self, root: Path, default_model: str = "synthetic-v1"):
+        self.root = Path(root)
+        self.models_dir = self.root / "models"
+        self.flows_dir = self.root / "flows"
+        self.feedback_path = self.root / "feedback.jsonl"
+        self.default_model = default_model
+        self.flows_dir.mkdir(parents=True, exist_ok=True)
+        self.models_dir.mkdir(parents=True, exist_ok=True)
+        self._lock = threading.RLock()
+        self._pipes: dict[str, CodingPipeline] = {}
+        self._graphs: dict[str, tuple[float, Any]] = {}
+        self.conn = sqlite3.connect(str(self.root / "workflow.sqlite"), check_same_thread=False)
+        self.conn.execute("""CREATE TABLE IF NOT EXISTS encounters (
+            id TEXT PRIMARY KEY, created REAL, flow_id TEXT, specialty TEXT, status TEXT,
+            decision TEXT, router_score REAL, n_codes INTEGER, queue TEXT, preview TEXT)""")
+        # Append-only decision log (blueprint EventEnvelope): what happened, who did it, under which versions.
+        self.conn.execute("""CREATE TABLE IF NOT EXISTS events (
+            event_id TEXT PRIMARY KEY, encounter_id TEXT, event_type TEXT, occurred_at REAL,
+            producer TEXT, actor TEXT, payload TEXT, versions TEXT)""")
+        self.conn.execute("CREATE INDEX IF NOT EXISTS events_enc ON events(encounter_id, occurred_at)")
+        self.conn.commit()
+        self.saver = SqliteSaver(self.conn)
+        if not any(self.flows_dir.glob("*.json")):
+            for f in default_flows("champion"):
+                self.save_flow(f)
+
+    # ------------------------------------------------------------------ models
+    def models(self) -> list[dict]:
+        out = []
+        for d in sorted(self.models_dir.iterdir()) if self.models_dir.exists() else []:
+            if (d / "model" / "pipeline.json").exists():
+                rep = json.loads((d / "report.json").read_text()) if (d / "report.json").exists() else {}
+                out.append({"name": d.name, "dataset": rep.get("dataset"),
+                            "claim_accuracy": rep.get("pipeline_claim_accuracy"),
+                            "automation_rate": (rep.get("routing") or {}).get("automation_rate"),
+                            "auto_accuracy": (rep.get("routing") or {}).get("auto_accuracy"),
+                            "trained_at": (d / "model" / "pipeline.json").stat().st_mtime,
+                            "champion": d.name == self.champion(),
+                            "router_model": ((rep.get("automl") or {}).get("router") or {}).get("selected"),
+                            "rl": ((rep.get("automl") or {}).get("rl") or {}).get("decision")})
+        return out
+
+    def model_dir(self, name: str | None) -> Path:
+        name = self.resolve(name)
+        d = self.models_dir / name
+        if not (d / "model" / "pipeline.json").exists():
+            raise FileNotFoundError(f"Model '{name}' not found. Train it first: python -m codingict.train --out {d}")
+        return d
+
+    @property
+    def champion_path(self) -> Path:
+        return self.root / "champion.json"
+
+    def champion(self) -> str:
+        """The model version flows use when their model is 'champion' (moved by the RL promotion gate)."""
+        if self.champion_path.exists():
+            name = json.loads(self.champion_path.read_text()).get("model")
+            if name and (self.models_dir / name / "model" / "pipeline.json").exists():
+                return name
+        return self.default_model
+
+    def resolve(self, name: str | None) -> str:
+        return self.champion() if name in (None, "", "champion") else name
+
+    def pipeline(self, name: str | None = None) -> CodingPipeline:
+        name = self.resolve(name)
+        with self._lock:
+            if name not in self._pipes:
+                self._pipes[name] = CodingPipeline.load(self.model_dir(name) / "model")
+            return self._pipes[name]
+
+    def forget_model(self, name: str) -> None:
+        with self._lock:
+            self._pipes.pop(name, None)
+            self._graphs.clear()
+
+    # ------------------------------------------------------------------ flows
+    def _flow_path(self, fid: str) -> Path:
+        return self.flows_dir / f"{slug(fid)}.json"
+
+    def flows(self) -> list[dict]:
+        out = []
+        for p in sorted(self.flows_dir.glob("*.json")):
+            f = json.loads(p.read_text())
+            out.append({"id": f["id"], "name": f.get("name", f["id"]), "description": f.get("description", ""),
+                        "model": (f.get("settings") or {}).get("model"), "nodes": len(f.get("nodes", [])),
+                        "updated": p.stat().st_mtime,
+                        "valid": not [e for e in validate_flow(f) if e["level"] == "error"]})
+        return out
+
+    def get_flow(self, fid: str) -> dict:
+        p = self._flow_path(fid)
+        if not p.exists():
+            raise FileNotFoundError(f"Flow '{fid}' not found")
+        return json.loads(p.read_text())
+
+    def save_flow(self, flow: dict) -> dict:
+        flow = dict(flow)
+        flow["id"] = slug(flow.get("id") or flow.get("name") or "")
+        flow.setdefault("settings", {}).setdefault("model", "champion")
+        self._flow_path(flow["id"]).write_text(json.dumps(flow, indent=2))
+        with self._lock:
+            self._graphs.pop(flow["id"], None)
+        return {"flow": flow, "problems": validate_flow(flow)}
+
+    def delete_flow(self, fid: str) -> None:
+        self._flow_path(fid).unlink(missing_ok=True)
+        with self._lock:
+            self._graphs.pop(slug(fid), None)
+
+    def graph(self, fid: str):
+        p = self._flow_path(fid)
+        mtime = p.stat().st_mtime if p.exists() else 0
+        with self._lock:
+            cached = self._graphs.get(fid)
+            if cached and cached[0] == mtime and cached[2] == self.resolve(self._flow_model(fid)):
+                return cached[1]
+            flow = self.get_flow(fid)
+            model = self.resolve(flow["settings"].get("model"))
+            ctx = Ctx(self.pipeline(model), self.feedback_path, mtime)
+            g = compile_flow(flow, ctx, self.saver)
+            self._graphs[fid] = (mtime, g, model)
+            return g
+
+    def _flow_model(self, fid: str) -> str | None:
+        try:
+            return self.get_flow(fid)["settings"].get("model")
+        except FileNotFoundError:
+            return None
+
+    def mermaid(self, fid: str) -> str:
+        return self.graph(fid).get_graph().draw_mermaid()
+
+    # ------------------------------------------------------------------ encounters
+    @staticmethod
+    def _cfg(eid: str) -> dict:
+        return {"configurable": {"thread_id": eid}}
+
+    def _flow_of(self, eid: str) -> str | None:
+        row = self.conn.execute("SELECT flow_id FROM encounters WHERE id=?", (eid,)).fetchone()
+        return row[0] if row else None
+
+    def view(self, eid: str) -> dict | None:
+        fid = self._flow_of(eid)
+        if fid is None:
+            return None
+        snap = self.graph(fid).get_state(self._cfg(eid))
+        if not snap.values:
+            return None
+        v = snap.values
+        pending = [i.value for t in snap.tasks for i in (t.interrupts or [])]
+        status = "pending_review" if pending else v.get("status")
+        return {
+            "encounter_id": eid, "flow_id": fid, "status": status,
+            "waiting_on": list(snap.next), "pending": pending[0] if pending else None,
+            "text": v.get("text"), "result": v.get("result"), "review": v.get("review"),
+            "claim": v.get("claim"), "outputs": v.get("outputs"), "trace": v.get("trace", []),
+        }
+
+    def _index(self, eid: str, fid: str, created: float) -> dict:
+        view = self.view_raw(eid, fid)
+        r = view.get("result") or {}
+        self.conn.execute(
+            "INSERT OR REPLACE INTO encounters VALUES (?,?,?,?,?,?,?,?,?,?)",
+            (eid, created, fid, specialty_of(view.get("text") or ""), view["status"], r.get("decision"),
+             r.get("router_score"), len((view.get("claim") or {}).get("icd10") or r.get("codes") or []),
+             (view.get("pending") or {}).get("queue"), (view.get("text") or "")[:180]))
+        self.conn.commit()
+        return self.view(eid)
+
+    def view_raw(self, eid: str, fid: str) -> dict:
+        snap = self.graph(fid).get_state(self._cfg(eid))
+        v = snap.values
+        pending = [i.value for t in snap.tasks for i in (t.interrupts or [])]
+        return {"status": "pending_review" if pending else v.get("status"), "pending": pending[0] if pending else None,
+                "text": v.get("text"), "result": v.get("result"), "claim": v.get("claim")}
+
+    # ------------------------------------------------------------------ audit
+    def _event(self, eid: str, event_type: str, payload: dict, actor: str | None = None,
+               versions: dict | None = None) -> None:
+        self.conn.execute("INSERT INTO events VALUES (?,?,?,?,?,?,?,?)",
+                          (f"evt-{uuid.uuid4().hex}", eid, event_type, time.time(), "codingict-api", actor,
+                           json.dumps(payload, default=str), json.dumps(versions or {}, default=str)))
+        self.conn.commit()
+
+    def audit(self, eid: str) -> list[dict]:
+        rows = self.conn.execute("SELECT event_id, event_type, occurred_at, producer, actor, payload, versions "
+                                 "FROM events WHERE encounter_id=? ORDER BY occurred_at", (eid,)).fetchall()
+        return [{"event_id": r[0], "event_type": r[1], "occurred_at": r[2], "producer": r[3], "actor": r[4],
+                 "payload": json.loads(r[5]), "versions": json.loads(r[6])} for r in rows]
+
+    def _log_outcome(self, eid: str, view: dict, actor: str | None) -> None:
+        r = view.get("result") or {}
+        prov = r.get("provenance") or {}
+        if r:
+            self._event(eid, "CodingValidationCompleted",
+                        {"decision": r.get("decision"), "codes": [c["code"] for c in r.get("codes", [])],
+                         "em": (r.get("em") or {}).get("code"), "router_score": r.get("router_score"),
+                         "findings": r.get("validation", []), "reasons": r.get("reasons", [])}, actor, prov)
+        if view["status"] == "pending_review":
+            self._event(eid, "HumanReviewRequested", {"queue": (view.get("pending") or {}).get("queue")}, actor, prov)
+        elif view["status"] == "finalized" and view.get("claim"):
+            self._event(eid, "ClaimPrepared", {"claim": view["claim"],
+                                               "webhook": ((view.get("outputs") or {}).get("webhook") or {}).get("state")},
+                        actor, prov)
+        elif view["status"] == "query_sent":
+            self._event(eid, "ProviderQueryRequested", {"note": (view.get("review") or {}).get("note")}, actor, prov)
+
+    def submit(self, text: str, flow_id: str = "autonomous-coding", encounter_id: str | None = None,
+               actor: str | None = None) -> dict:
+        eid = encounter_id or f"enc-{uuid.uuid4().hex[:10]}"
+        g = self.graph(flow_id)
+        created = time.time()
+        self._event(eid, "EncounterReceived", {"flow_id": flow_id, "chars": len(text)}, actor)
+        g.invoke({"encounter_id": eid, "flow_id": flow_id, "text": text, "trace": [], "ports": {}, "outputs": {}},
+                 self._cfg(eid))
+        out = self._index(eid, flow_id, created)
+        self._log_outcome(eid, out, actor)
+        return out
+
+    def review(self, eid: str, action: str, codes: list[str] | None = None, em: str | None = None,
+               note: str | None = None, reason: str | None = None, reviewer: str | None = None,
+               to_queue: str | None = None) -> dict:
+        fid = self._flow_of(eid)
+        if fid is None:
+            raise KeyError(eid)
+        view = self.view(eid)
+        if view["status"] != "pending_review":
+            raise ValueError(f"{eid} is not waiting for review (status: {view['status']})")
+        bad = [c for c in (codes or []) if not _ICD_FORMAT.match(c)]
+        if bad:
+            raise ValueError(f"Not valid ICD-10-CM code format: {bad}")
+        if em is not None and em not in EM_LEVELS:
+            raise ValueError(f"Unknown E/M level: {em}")
+        from .flow import REVIEW_REASONS
+        if reason is not None and reason not in REVIEW_REASONS:
+            raise ValueError(f"Unknown reason '{reason}'; use one of {sorted(REVIEW_REASONS)}")
+        if action == "edit" and not reason:
+            raise ValueError("A correction needs a reason (it decides whether the edit may train the model)")
+        if action == "reject" and not note:
+            raise ValueError("Rejecting sends a provider query: add a note saying what needs clarifying")
+        payload: dict[str, Any] = {"action": action, "note": note, "reason": reason, "reviewer": reviewer}
+        if action == "edit":
+            payload.update(codes=codes or [], em=em)
+        if action == "escalate":
+            payload["to_queue"] = to_queue or "supervisor"
+        before = (view.get("result") or {})
+        self.graph(fid).invoke(Command(resume=payload), self._cfg(eid))
+        created = self.conn.execute("SELECT created FROM encounters WHERE id=?", (eid,)).fetchone()[0]
+        out = self._index(eid, fid, created)
+        self._event(eid, "HumanReviewCompleted" if action != "escalate" else "HumanReviewEscalated",
+                    {"action": action, "reason": reason, "note": note, "to_queue": payload.get("to_queue"),
+                     "proposed_codes": [c["code"] for c in before.get("codes", [])],
+                     "final_codes": codes if action == "edit" else None,
+                     "proposed_em": (before.get("em") or {}).get("code"), "final_em": em if action == "edit" else None},
+                    reviewer, before.get("provenance"))
+        if action != "escalate":
+            self._log_outcome(eid, out, reviewer)
+        return out
+
+    def encounters(self, status: str | None = None, queue: str | None = None, limit: int = 200) -> list[dict]:
+        q, args = "SELECT * FROM encounters WHERE 1=1", []
+        if status:
+            q += " AND status=?"
+            args.append(status)
+        if queue:
+            q += " AND queue=?"
+            args.append(queue)
+        q += " ORDER BY created DESC LIMIT ?"
+        args.append(limit)
+        keys = ["encounter_id", "created", "flow_id", "specialty", "status", "decision", "router_score",
+                "n_codes", "queue", "preview"]
+        return [dict(zip(keys, r)) for r in self.conn.execute(q, args).fetchall()]
+
+    def stats(self) -> dict:
+        rows = self.conn.execute("SELECT status, COUNT(*) FROM encounters GROUP BY status").fetchall()
+        return dict(rows)
+
+
+__all__ = ["Workspace", "FlowError"]

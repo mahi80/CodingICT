@@ -1,0 +1,30 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+*.egg-info/
+
+# Runtime state (the trained demo model under artifacts/models/ is committed)
+artifacts/workflow.sqlite*
+artifacts/feedback.jsonl
+artifacts/jobs/
+artifacts/datasets/
+artifacts/flows/
+
+# Web
+web/node_modules/
+web/.next/
+web/next-env.d.ts
+web/*.tsbuildinfo
+web/AGENTS.md
+
+# experiment scratch (summaries are kept)
+experiments/out/*/*-rl-demo/
+experiments/out/*/feedback.jsonl
+video/build/
+artifacts/users.sqlite*
+artifacts/champion.json
+artifacts/autolearn.json
+web/.env*
+!web/.env.example

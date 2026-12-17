@@ -1,0 +1,65 @@
+# Render Blueprint: Dashboard -> New -> Blueprint -> pick this repository.
+# Render asks for every `sync: false` value when the Blueprint is first applied; nothing secret
+# (and no personal email address) is stored in this public file.
+services:
+  # FastAPI + LangGraph + models. Private: reachable only from the web service on Render's network.
+  - type: pserv
+    name: codingict-api
+    runtime: docker
+    dockerfilePath: ./ml/Dockerfile
+    dockerContext: .
+    plan: standard            # 2 GB RAM: PyTorch + models + RL fine-tuning. A private service needs a paid plan.
+    disk:
+      name: artifacts
+      mountPath: /app/artifacts   # models, flows, review threads, feedback, users, training jobs
+      sizeGB: 5
+    envVars:
+      - key: PORT
+        value: "8000"
+      - key: CODINGICT_ARTIFACTS
+        value: /app/artifacts
+      - key: BACKEND_TOKEN
+        fromService: { type: web, name: codingict-web, envVarKey: BACKEND_TOKEN }
+      - key: ADMIN_EMAILS        # who approves sign-ins, comma separated
+        sync: false
+      - key: APPROVED_EMAILS     # people approved on first sign-in (e.g. a reviewer), comma separated
+        sync: false
+      - key: APPROVED_DOMAINS    # Google-verified addresses in these domains are approved on first sign-in
+        value: xpertdox.com
+      - key: CODINGICT_LLM_PROVIDER
+        value: openrouter        # or "ollama" with OLLAMA_BASE_URL, or "none"
+      - key: OPENROUTER_API_KEY
+        sync: false
+      - key: OPENROUTER_MODEL
+        value: meta-llama/llama-3.3-70b-instruct
+      - key: CODINGICT_AUTOLEARN_EVERY   # start a GRPO run after this many new reviews (0 = manual only)
+        value: "50"
+
+  # Next.js UI + Google / Microsoft sign-in + authenticated proxy to the API.
+  - type: web
+    name: codingict-web
+    runtime: node
+    rootDir: web
+    plan: starter
+    buildCommand: npm ci && npm run build
+    startCommand: npx next start -p $PORT
+    healthCheckPath: /welcome
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: CODINGICT_API_HOSTPORT
+        fromService: { type: pserv, name: codingict-api, property: hostport }
+      - key: BACKEND_TOKEN
+        generateValue: true
+      - key: AUTH_SECRET
+        generateValue: true
+      - key: AUTH_TRUST_HOST
+        value: "true"
+      - key: AUTH_GOOGLE_ID
+        sync: false
+      - key: AUTH_GOOGLE_SECRET
+        sync: false
+      - key: AUTH_MICROSOFT_ENTRA_ID_ID
+        sync: false
+      - key: AUTH_MICROSOFT_ENTRA_ID_SECRET
+        sync: false
