@@ -35,3 +35,34 @@ def configured(claims):
     if name == "sandbox":
         return SandboxAdapter(claims)
     return None
+
+
+class FhirEhrAdapter:
+    """POSTs the transaction Bundle to EHR_FHIR_URL with a bearer token from EHR_FHIR_TOKEN. A timeout counts as
+    'unknown' (a person checks the EHR before any resend)."""
+    name = "ehr-fhir"
+
+    def __init__(self, url: str, token: str | None):
+        self.url, self.token = url.rstrip("/"), token
+
+    def send(self, text: str) -> list[str]:
+        import socket
+        import urllib.error
+        import urllib.request
+        req = urllib.request.Request(self.url, data=text.encode(), method="POST",
+                                     headers={"Content-Type": "application/fhir+json",
+                                              **({"Authorization": f"Bearer {self.token}"} if self.token else {})})
+        try:
+            with urllib.request.urlopen(req, timeout=20) as r:
+                if r.status >= 300:
+                    raise RuntimeError(f"EHR answered {r.status}")
+        except (socket.timeout, TimeoutError) as e:
+            raise TimeoutError(str(e))
+        except urllib.error.HTTPError as e:
+            raise RuntimeError(f"EHR answered {e.code}")
+        return []
+
+
+def ehr():
+    url = os.environ.get("EHR_FHIR_URL")
+    return FhirEhrAdapter(url, os.environ.get("EHR_FHIR_TOKEN")) if url else None

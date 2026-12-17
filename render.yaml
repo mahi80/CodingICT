@@ -65,6 +65,12 @@ services:
         sync: false
       - key: ALERT_EVERY_SECONDS         # check for alerts every N seconds (needs SMTP_HOST)
         value: "300"
+      - key: RCM_CLEARINGHOUSE           # US claims: "sandbox" (labelled simulator) until a real clearinghouse is connected
+        value: "sandbox"
+      - key: EHR_FHIR_URL                # US claims: FHIR endpoint of the EHR billing module for write-back
+        sync: false
+      - key: EHR_FHIR_TOKEN
+        sync: false
       - key: CODINGICT_OCR_LLM           # vision-model OCR: off | ollama | openrouter
         value: "off"
       - key: OCR_LLM_MODEL               # vision model id for that provider

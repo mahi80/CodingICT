@@ -196,3 +196,27 @@ def test_silent_claims_and_status_inquiry(s):
     assert c["last_status"]["statuses"][0]["group"] == "pending" and {"276", "277"} <= {f["kind"] for f in c["files"]}
     c = s.status_inquiry(c["id"], "ar@x", "paid")
     assert c["last_status"]["statuses"][0]["category"] == "F1" and c["last_status"]["statuses"][0]["paid"] > 0
+
+
+def test_fhir_writeback_bundle_and_queue(s):
+    from codingict.rcm import fhir
+    c = s.create("coder@x", data(), ENC)
+    b = fhir.bundle(c)
+    types = [e["resource"]["resourceType"] for e in b["entry"]]
+    assert b["type"] == "transaction" and types == ["Patient", "Organization", "Organization", "Coverage", "Claim"]
+    claim = b["entry"][-1]["resource"]
+    assert claim["diagnosis"][0]["diagnosisCodeableConcept"]["coding"][0]["code"] == "E11.9"
+    assert claim["item"][0]["net"]["value"] == 150.0 and claim["total"]["value"] == 150.0
+    c = s.writeback(c["id"], "biller@x")
+    q = [m for m in s.outbox("queued") if m["kind"] == "ehr_fhir"]
+    assert len(q) == 1 and "FHIR" in {f["kind"] for f in c["files"]}
+    s.writeback(c["id"], "biller@x")
+    assert len([m for m in s.outbox() if m["kind"] == "ehr_fhir"]) == 1          # same bundle queued once
+    assert s.dispatch(None)["skipped"] == 1                                        # no EHR adapter: waits
+    sent = []
+
+    class Ehr:
+        def send(self, text):
+            sent.append(text)
+            return []
+    assert s.dispatch(None, ehr=Ehr())["sent"] == 1 and '"Claim"' in sent[0]

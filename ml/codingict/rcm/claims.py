@@ -177,19 +177,20 @@ class UsClaims:
         return [{**dict(zip(keys, r)), "payload": json.loads(r[3])} for r in
                 self.db.execute(q + (" WHERE status=?" if status else "") + " ORDER BY created", (status,) if status else ()).fetchall()]
 
-    def dispatch(self, adapter, max_attempts: int = 5) -> dict:
+    def dispatch(self, adapter, max_attempts: int = 5, ehr=None) -> dict:
         """adapter.send(text) -> list of response texts (may be empty: answers come later through `receive`).
         TimeoutError = outcome unknown (a person checks before any resend); other errors are retried with backoff."""
         done = {"sent": 0, "retry": 0, "failed": 0, "unknown": 0, "skipped": 0}
-        if adapter is None:
-            done["skipped"] = len(self.outbox("queued"))
-            return done
         for m in self.outbox("queued"):
             if m["next_at"] > self.now():
                 continue
+            use = adapter if m["kind"] == "837P" else ehr if m["kind"] == "ehr_fhir" else None
+            if use is None:
+                done["skipped"] += 1
+                continue
             text = self.file_text(m["payload"]["file"])
             try:
-                answers = adapter.send(text) or []
+                answers = use.send(text) or []
                 status, err = "sent", None
             except TimeoutError as e:
                 answers, status, err = [], "unknown", f"no answer: {e}"
@@ -201,7 +202,7 @@ class UsClaims:
                 self._event(m["claim"], {"sent": "SentToClearinghouse", "unknown": "SendOutcomeUnknown", "failed": "SendFailed"}
                             .get(status, "SendRetry"), "system", {"message": m["id"], "error": err})
                 self.db.commit()
-            for a in answers:
+            for a in answers if m["kind"] == "837P" else []:
                 self.receive(a, "clearinghouse")
             done["sent" if status == "sent" else "retry" if status == "queued" else status] += 1
         return done
@@ -360,6 +361,25 @@ class UsClaims:
         c["closure"] = {"outcome": outcome, "note": note, "by": actor, "approver": approver, "at": self.now()}
         with self.lock:
             self._save(c); self._event(cid, "Closed", actor, {"outcome": outcome, "note": note, "approver": approver}); self.db.commit()
+        return self.get(cid)
+
+    # -------------------------------------------------------------- EHR write-back
+    def writeback(self, cid: str, actor: str) -> dict:
+        """Queue a FHIR transaction Bundle for the EHR, in the same transaction as the event. It goes out through the EHR
+        adapter (EHR_FHIR_URL) when one is configured, and waits in the outbox until then."""
+        from . import fhir
+        c = self.get(cid)
+        if c["state"] in ("incomplete",):
+            raise RcmError("complete the claim before writing it back to the EHR")
+        b = fhir.bundle(c)
+        digest = hashlib.sha256(json.dumps(b, sort_keys=True).encode()).hexdigest()
+        key = f"{cid}:fhir:{digest[:16]}"
+        with self.lock:
+            fid = self._file(cid, "out", "FHIR", json.dumps(b, indent=1))
+            self.db.execute("INSERT OR IGNORE INTO us_outbox VALUES (?,?,?,?,?,?,?,?,?,?)",
+                            (key, cid, "ehr_fhir", json.dumps({"file": fid}), "queued", 0, self.now(), None, self.now(), None))
+            self._event(cid, "QueuedForEhr", actor, {"sha256": digest})
+            self.db.commit()
         return self.get(cid)
 
     # -------------------------------------------------------------- eligibility and claim status

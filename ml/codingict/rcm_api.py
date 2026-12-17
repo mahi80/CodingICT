@@ -127,7 +127,7 @@ def submit(cid: str, body: Submit, x_user_email: str | None = Header(default=Non
         with s.lock:
             s._save(c); s.db.commit()
     out = _call(s.submit, cid, _who(x_user_email))
-    out["dispatch"] = s.dispatch(adapters.configured(s))
+    out["dispatch"] = s.dispatch(adapters.configured(s), ehr=adapters.ehr())
     return {**s.get(cid), "dispatch": out["dispatch"]}
 
 
@@ -213,7 +213,7 @@ def outbox(status: str | None = None) -> list[dict]:
 def dispatch() -> dict:
     from .rcm import adapters
     s = store()
-    return s.dispatch(adapters.configured(s))
+    return s.dispatch(adapters.configured(s), ehr=adapters.ehr())
 
 
 class Resolve(BaseModel):
@@ -264,6 +264,15 @@ def status(cid: str, body: Submit, x_user_email: str | None = Header(default=Non
 def inquiry_scenarios() -> dict:
     from .rcm import inquiry
     return {"eligibility": inquiry.ELIGIBILITY_SCENARIOS, "status": inquiry.STATUS_SCENARIOS}
+
+
+@router.post("/claims/{cid}/ehr")
+def writeback(cid: str, x_user_email: str | None = Header(default=None)) -> dict:
+    from .rcm import adapters
+    s = store()
+    _call(s.writeback, cid, _who(x_user_email))
+    d = s.dispatch(None, ehr=adapters.ehr())
+    return {**s.get(cid), "dispatch": d, "ehr_configured": adapters.ehr() is not None}
 
 
 @router.get("/metrics")

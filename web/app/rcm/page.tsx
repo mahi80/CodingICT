@@ -33,7 +33,7 @@ const EVENT: Record<string, string> = {
   ClaimCreated: "Claim built", ClaimEdited: "Claim edited", Submitted: "Queued for the clearinghouse", SentToClearinghouse: "Sent to the clearinghouse",
   SendOutcomeUnknown: "No answer from the clearinghouse", SendRetry: "Will retry", SendFailed: "Sending failed", SendResolved: "Resolved by a person",
   Ack999: "999 received", Ack277CA: "277CA received", Remittance835: "835 remittance received", Corrected: "Replaced by a corrected claim",
-  Appealed: "Appeal sent", Closed: "Closed", EligibilityChecked: "Eligibility checked", StatusChecked: "Claim status asked",
+  Appealed: "Appeal sent", Closed: "Closed", EligibilityChecked: "Eligibility checked", QueuedForEhr: "Queued for the EHR (FHIR)", StatusChecked: "Claim status asked",
 };
 
 async function call<T>(path: string, body?: unknown, method?: string): Promise<T> {
@@ -78,6 +78,8 @@ export default function RcmPage() {
     call<Record<string, string>>("/rcm/sandbox/scenarios").then(setScen).catch(() => {});
     call<typeof iq>("/rcm/inquiry-scenarios").then(setIq).catch(() => {});
     call<{ items: Encounter[] }>("/encounters?status=finalized&limit=50").then((r) => setEncs(r.items ?? [])).catch(() => {});
+    const pre = new URLSearchParams(window.location.search).get("encounter");
+    if (pre) setF((x) => ({ ...x, encounter_id: pre }));
   }, [load]);
 
   async function act(fn: () => Promise<Claim>) {
@@ -274,6 +276,13 @@ export default function RcmPage() {
               </div>
             )}
 
+            {!["incomplete"].includes(sel.state) && (
+              <div className="row small"><button className="ghost" disabled={busy} onClick={async () => {
+                setBusy(true); setErr(null);
+                try { const r = await call<Claim & { ehr_configured: boolean }>(`/rcm/claims/${sel.id}/ehr`, {}); setSel(r); if (!r.ehr_configured) setErr("Queued: no EHR connection is set up yet (EHR_FHIR_URL). It will go out once it is."); await load(); }
+                catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
+              }}>Write back to the EHR (FHIR)</button></div>
+            )}
             {!!sel.files?.length && (
               <div className="small">Files: {sel.files.map((x) => (
                 <button key={x.id} className="ghost" style={{ padding: "1px 8px", marginRight: 6 }} onClick={async () => setView({ title: `${x.direction === "out" ? "Sent" : "Received"}: ${x.kind}`, text: (await call<{ text: string }>(`/rcm/files/${x.id}`)).text })}>{x.direction === "out" ? "→" : "←"} {x.kind}</button>))}</div>
