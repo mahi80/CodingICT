@@ -2,6 +2,7 @@
 
 import { useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState } from "react";
+import ClaimExport from "@/components/ClaimExport";
 import Guidance from "@/components/Guidance";
 import ResultView from "@/components/ResultView";
 import { api, pct, type AuditEvent, type EncounterRow, type EncounterView, type ReviewAction } from "@/lib/api";
@@ -177,6 +178,7 @@ function Queue() {
           )}
           {view && <Guidance view={view} codes={view.status === "pending_review" && pick?.id === view.encounter_id ? pick.codes : undefined} em={view.status === "pending_review" && pick?.id === view.encounter_id ? pick.em : undefined} />}
           {view && <ResultView view={view} />}
+          {view && <ClaimExport view={view} />}
           {view && <AuditTrail id={view.encounter_id} key={`${view.encounter_id}-${view.status}`} />}
         </div>
       </div>

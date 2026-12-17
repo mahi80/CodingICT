@@ -19,3 +19,14 @@ def test_guidance_covers_path_output_and_edits():
     t2 = [r["title"] for r in b["recommendations"]]
     assert "I10 is your addition" in t2 and "E/M differs from the proposal" in t2
     assert advise(VIEW, codes=[])["recommendations"][0]["title"] == "No diagnosis code selected"
+
+
+def test_nuclei_gives_advice_for_an_encounter():
+    from codingict import assistant
+
+    class WS:
+        def view(self, eid):
+            return VIEW
+
+    out = assistant.reply(WS(), "what should I check before approving enc-abc?")
+    assert out["intent"] == "advise" and "What I'd check" in out["text"] and "Consider adding I10" in out["text"]

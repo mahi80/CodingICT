@@ -37,6 +37,7 @@ CAPABILITIES = [
     "Run a note you paste here, after you confirm",
     "List your flows and say which are valid",
     "Look up an ICD-10-CM code or search by diagnosis",
+    "Suggest what to check on an encounter before approving it",
     "Explain how to upload a PDF, scan or CSV and what the red, amber and green lamp means",
     "Take you to any screen",
 ]
@@ -61,6 +62,8 @@ def _intent(msg: str, ctx_eid: str | None) -> tuple[str, dict]:
         return "code_lookup", {"q": cf.group(1).strip(" ?.")}
     if re.search(r"\b(hi|hello|hey|help|what can you)\b", m) and len(m) < 40:
         return "help", {}
+    if (eid or ctx_eid) and re.search(r"\b(recommend|suggest|advice|advise|what should i|anything (to|i should) (check|fix)|before (i )?approv)", m):
+        return "advise", {"eid": eid or ctx_eid}
     if eid or (ctx_eid and re.search(r"\b(why|explain|this|that|how was|what happened|codes?|reason)\b", m)):
         return "explain", {"eid": eid or ctx_eid}
     for k, (path, label) in PAGES.items():
@@ -154,6 +157,20 @@ def _t_explain(ws, eid: str, show_evidence: bool = True) -> tuple[str, list[dict
     return "\n".join(lines), acts
 
 
+def _t_advise(ws, eid: str) -> tuple[str, list[dict]]:
+    from .advisor import advise
+    try:
+        v = ws.view(eid)
+    except Exception:  # noqa: BLE001
+        v = None
+    if not v:
+        return f"I can't find an encounter called {eid}.", [_link("/queue", "Open the review queue")]
+    adv = advise(v)
+    recs = adv["recommendations"][:5]
+    lines = [adv["journey"]["output"]["summary"], "What I'd check:"] + [f"- {r['title']}: {r['why']}" for r in recs]
+    return "\n".join(lines), [_link("/queue", "Open the review queue")]
+
+
 def _t_code_lookup(q: str) -> tuple[str, list[dict]]:
     st = refdata.status()["icd10cm"]
     if not st["codes"]:
@@ -226,6 +243,8 @@ def reply(ws, message: str, encounter_id: str | None = None) -> dict:
         t, a = _t_flows(ws)
     elif intent == "explain":
         t, a = _t_explain(ws, args["eid"], show_evidence=not hosted)
+    elif intent == "advise":
+        t, a = _t_advise(ws, args["eid"])
     elif intent == "intake_help":
         t, a = _t_intake_help()
     elif intent == "code_lookup":
