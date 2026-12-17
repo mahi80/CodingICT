@@ -65,5 +65,6 @@ def process(data: bytes, filename: str, store_root: Path | None = None, engine=N
     if cross and cross["agreement"] < min_agreement:
         reasons.append(f"the two OCR readings agree on only {cross['agreement']:.0%} of words")
     blocking = [r for r in reasons if not r.startswith("no malware scanner")]
-    return {"file": meta, "stored": stored, "text": lay["text"], "layout": {"engine": lay["engine"], "limits": lay["limits"], "quality": q, "fields": lay.get("fields", [])},
+    return {"file": meta, "stored": stored, "text": lay["text"], "layout": {"engine": lay["engine"], "limits": lay["limits"], "quality": q, "fields": lay.get("fields", []),
+                                                        "pages": lay.get("pages", []), "blocks": [{k: b[k] for k in ("page", "start", "end", "bbox", "confidence")} for b in lay["blocks"]]},
             "class": cls, "record": rec, "cross_check": cross, "route": "human_review" if blocking else "auto", "reasons": reasons}

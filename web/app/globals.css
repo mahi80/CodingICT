@@ -599,3 +599,13 @@ html[data-side="rail"] .side-toggle { margin-top: auto; }
 /* hero: video on the right, Ira beside the heading */
 .hero-film .intro-video { width: 100%; }
 .hero-ira { float: right; margin: -6px 0 0 12px; }
+
+/* where each value came from */
+.source-view { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.source-page { margin: 0; border: 1px solid var(--line, #d9e2df); border-radius: 10px; overflow: hidden; background: #fff; }
+.source-page figcaption { padding: 6px 10px; }
+.src-box { fill: rgba(31, 111, 106, .06); stroke: rgba(31, 111, 106, .55); stroke-width: 2; cursor: pointer; vector-effect: non-scaling-stroke; }
+.src-box.low { fill: rgba(232, 176, 75, .14); stroke: #c98a12; }
+.src-box.on { fill: rgba(246, 211, 74, .38); stroke: #b8860b; stroke-width: 3; }
+.source-items tr.sel td { background: rgba(246, 211, 74, .28); }
+@media (max-width: 900px) { .source-view { grid-template-columns: 1fr; } }

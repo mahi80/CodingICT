@@ -9,6 +9,9 @@ type Case = {
   key: string; title: string; story: string; expect: string; encounter_id: string; got: string; ok: boolean;
   status: string | null; reply?: string; payable?: number | null;
 };
+type Check = { check: string; level: "green" | "amber" | "red"; detail: string; ms: number };
+type Preflight = { overall: "green" | "amber" | "red"; checks: Check[] };
+const DOT: Record<string, string> = { green: "#1f7a4d", amber: "#c98a12", red: "#b42318" };
 type Showcase = { created: number | null; cases: Case[]; all_as_expected?: boolean };
 
 const DO: Record<string, (c: Case) => string> = {
@@ -26,6 +29,18 @@ export default function ShowcasePage() {
   const [data, setData] = useState<Showcase | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const [pre, setPre] = useState<Preflight | null>(null);
+  const [checking, setChecking] = useState(false);
+
+  async function checkAll() {
+    setChecking(true); setErr(null);
+    try {
+      const r = await fetch("/api/preflight", { cache: "no-store" });
+      if (!r.ok) throw new Error(`The check could not run (${r.status}).`);
+      setPre(await r.json());
+    } catch (e) { setErr((e as Error).message); setPre(null); }
+    finally { setChecking(false); }
+  }
 
   const load = useCallback(async () => {
     const r = await fetch("/api/showcase", { cache: "no-store" });
@@ -45,7 +60,8 @@ export default function ShowcasePage() {
 
   const open = (c: Case) => (c.expect === "e2e" ? "/run" : `/queue?id=${encodeURIComponent(c.encounter_id)}`);
 
-  const mood: Mood = err || data?.all_as_expected === false ? "angry" : busy ? "thinking" : data?.cases.length ? "happy" : "idle";
+  const mood: Mood = err || data?.all_as_expected === false || pre?.overall === "red" ? "angry" : busy || checking ? "thinking"
+    : pre?.overall === "amber" ? "worried" : data?.cases.length ? "happy" : "idle";
 
   return (
     <div className="grid" style={{ maxWidth: 980 }}>
@@ -59,9 +75,25 @@ export default function ShowcasePage() {
       {err && <div className="err" role="alert">{err}</div>}
       <div className="row">
         <button className="primary" disabled={busy} onClick={reset}>{busy ? "Preparing" : data?.cases.length ? "Reset showcase" : "Prepare showcase"}</button>
+        <button disabled={checking} onClick={checkAll}>{checking ? "Checking" : "Check everything"}</button>
         <a href="/demo/synthetic-scanned-bill.png" download>Download the synthetic scanned bill</a>
         {data?.created && <span className="muted">Prepared {new Date(data.created * 1000).toLocaleString()}</span>}
       </div>
+      {pre && (
+        <section className="card grid" aria-live="polite">
+          <h2 style={{ margin: 0, color: DOT[pre.overall] }}>
+            {pre.overall === "green" ? "Ready to present" : pre.overall === "amber" ? "Ready, with notes" : "Fix before presenting"}
+          </h2>
+          <table className="t">
+            <tbody>{pre.checks.map((c) => (
+              <tr key={c.check}>
+                <td style={{ width: 18 }}><span aria-label={c.level} style={{ display: "inline-block", width: 11, height: 11, borderRadius: 6, background: DOT[c.level] }} /></td>
+                <td style={{ whiteSpace: "nowrap" }}>{c.check}</td><td className="muted">{c.detail}</td>
+              </tr>))}
+            </tbody>
+          </table>
+        </section>
+      )}
       {data?.all_as_expected === false && (
         <div className="err" role="status">Some cases did not come out as the story expects (see below). The model may have changed; check before presenting.</div>
       )}

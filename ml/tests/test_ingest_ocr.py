@@ -39,3 +39,15 @@ def test_sideways_scan_is_turned_upright_before_reading():
     lay = TesseractEngine().analyse(_scan(BILL, rotate=90), "bill.png")
     assert lay["quality"]["rotated_pages"] == {1: 90} or lay["quality"]["rotated_pages"] == {1: 270}
     assert "Room Rent" in lay["text"]
+
+
+def test_scan_returns_page_previews_and_boxes_that_fit_them(tmp_path):
+    r = process(_scan(BILL), "bill.png", store_root=tmp_path, expect="invoice")
+    pages, blocks = r["layout"]["pages"], r["layout"]["blocks"]
+    assert len(pages) == 1 and pages[0]["image"].startswith("data:image/jpeg;base64,")
+    w, h = pages[0]["width"], pages[0]["height"]
+    assert blocks and all(0 <= b["bbox"][0] < b["bbox"][2] <= w and 0 <= b["bbox"][1] < b["bbox"][3] <= h for b in blocks)
+    # every bill line's source range falls inside some OCR block, so the UI can point at it
+    for it in r["record"]["bill"]["items"]:
+        s = it["source"]["start"]
+        assert any(b["start"] <= s < b["end"] for b in blocks)

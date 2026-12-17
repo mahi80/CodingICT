@@ -75,6 +75,22 @@ def _ocr_lines(png: _P) -> list[dict]:
     return out
 
 
+def _preview(page: int, png: _P, width: int = 900) -> dict:
+    """The upright page as a small JPEG, so a reviewer can see each OCR box on the page it came from.
+    Boxes stay in the full-size pixel frame; width/height here are that frame, the image is only scaled."""
+    import base64
+    import io
+    from PIL import Image
+    with Image.open(png) as im:
+        w, h = im.size
+        small = im.convert("L")
+        if w > width:
+            small = small.resize((width, round(h * width / w)))
+        b = io.BytesIO()
+        small.save(b, "JPEG", quality=70)
+    return {"page": page, "width": w, "height": h, "image": "data:image/jpeg;base64," + base64.b64encode(b.getvalue()).decode()}
+
+
 class TesseractEngine:
     """Scans and images: upright the page (orientation detection), OCR it, and keep a box and confidence per line,
     plus 'Label: value' fields. Text PDFs and Word files still use the exact text layer (BasicEngine)."""
@@ -92,7 +108,7 @@ class TesseractEngine:
             images = _render_pdf_pages(data, [b["page"] for b in base["blocks"]])
         else:
             return BasicEngine().analyse(data, filename)
-        blocks, fields, text, rotations = [], [], "", {}
+        blocks, fields, text, rotations, pages = [], [], "", {}, []
         with _tf.TemporaryDirectory() as d:
             for page, im in images:
                 p = _P(d) / f"p{page}.png"
@@ -101,6 +117,7 @@ class TesseractEngine:
                 if rot:
                     im.convert("L").rotate(-rot, expand=True).save(p)
                     rotations[page] = rot
+                pages.append(_preview(page, p))
                 for ln in _ocr_lines(p):
                     if text:
                         text += "\n"
@@ -117,6 +134,7 @@ class TesseractEngine:
                    "mean_confidence": round(sum(confs) / len(confs), 3) if confs else None, "low_confidence_lines": low,
                    "rotated_pages": rotations}
         return {"engine": self.name, "text": text, "blocks": blocks, "fields": fields, "quality": quality, "ocr_available": True,
+                "pages": pages,
                 "limits": ["boxes are per line, not per word", "no table structure", "small skew is left to the OCR engine"]}
 
 

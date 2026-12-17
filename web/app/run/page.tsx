@@ -5,6 +5,7 @@
 // after the coder finalises it in the review queue, "Check again" finishes the remaining steps without retyping.
 import { useEffect, useState } from "react";
 import Avatar, { type Mood } from "@/components/Avatar";
+import SourceView, { type Block, type Item, type Page } from "@/components/SourceView";
 
 type Step = { step: string; status: string; detail: string; codes?: string[]; em?: { code: string } | null; warnings?: string[] };
 type Totals = { billed: number; allowed_before_copay: number; copay: number; payable: number; patient_share: number };
@@ -53,6 +54,7 @@ export default function RunPage() {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [reader, setReader] = useState("auto");
+  const [scan, setScan] = useState<{ text: string; pages: Page[]; blocks: Block[]; items: Item[] } | null>(null);
   const [llmOcr, setLlmOcr] = useState<{ ready: boolean; sends_images_off_site: boolean; model: string | null } | null>(null);
 
   useEffect(() => {
@@ -65,9 +67,11 @@ export default function RunPage() {
     if (!f) return;
     setErr(null); setBusy(true);
     try {
-      const r = await call<{ text: string; route: string; reasons: string[]; class: { label: string } }>(
+      const r = await call<{ text: string; route: string; reasons: string[]; class: { label: string };
+        layout: { pages?: Page[]; blocks?: Block[] }; record: { bill?: { items: Item[] } } }>(
         `/ingest/document?filename=${encodeURIComponent(f.name)}&expect=${expect}&engine=${reader}`, { method: "POST", body: await f.arrayBuffer() });
       put(r.text);
+      if (expect === "invoice") setScan(r.layout.pages?.length ? { text: r.text, pages: r.layout.pages, blocks: r.layout.blocks ?? [], items: r.record.bill?.items ?? [] } : null);
       const shown = r.reasons.filter((x) => !x.startsWith("no malware scanner"));
       if (r.route !== "auto") setErr(`Check the text before running: ${shown.join("; ")}.`);
     } catch (e) { setErr((e as Error).message); }
@@ -142,6 +146,12 @@ export default function RunPage() {
             </select>
           </label>
         </div>
+        {scan && (
+          <details open>
+            <summary>Where each value came from on the scanned bill</summary>
+            <SourceView pages={scan.pages} blocks={scan.blocks} text={scan.text} items={scan.items} />
+          </details>
+        )}
         <div className="row"><button className="primary" disabled={busy || note.trim().length < 10} onClick={start}>{busy ? "Running" : "Run end to end"}</button></div>
       </section>
 
