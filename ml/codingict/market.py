@@ -79,3 +79,19 @@ def set_market(root: Path, market: str, actor: str | None) -> dict:
         raise ValueError("market must be US, IN or ALL")
     _path(root).write_text(json.dumps({"market": m, "set_by": actor or "local-user", "at": time.time()}))
     return get(root)
+
+
+# API prefixes that belong to one market. Hiding a screen is not enough: an organisation set to one market must not be
+# able to call the other market's claim endpoints either, by URL or by script.
+MARKET_ONLY = {"/rcm": "US", "/tpa": "IN"}
+
+
+def blocks(root: Path, path: str) -> str | None:
+    """A refusal message when `path` belongs to a market this organisation has not chosen, else None."""
+    for prefix, owner in MARKET_ONLY.items():
+        if path == prefix or path.startswith(prefix + "/"):
+            chosen = get(root)["market"]
+            if chosen not in ("ALL", owner):
+                return (f"{PROFILES[owner]['name']} claims are off for this organisation (market: "
+                        f"{PROFILES[chosen]['name']}); an admin can change the market")
+    return None
