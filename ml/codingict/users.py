@@ -64,8 +64,19 @@ def role_for(email: str, stored: str | None = None) -> str:
     return "coder"
 
 
+CODER_PERMISSIONS = {"encounters:write", "review:write", "flows:edit"}
+
+
+def admins_can_code() -> bool:
+    """Small teams: the platform admin also codes and reviews. Set ADMINS_CAN_CODE=0 for strict separation of duties."""
+    return os.environ.get("ADMINS_CAN_CODE", "1") != "0"
+
+
 def permissions_for(role: str | None) -> set[str]:
-    return set(ROLE_PERMISSIONS.get(role or "", set()))
+    perms = set(ROLE_PERMISSIONS.get(role or "", set()))
+    if role == "platform_admin" and admins_can_code():
+        perms |= CODER_PERMISSIONS
+    return perms
 
 
 def auto_approve(email: str, provider: str | None, verified: bool) -> bool:

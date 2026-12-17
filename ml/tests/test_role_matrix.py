@@ -34,6 +34,7 @@ def secured(tmp_path, monkeypatch):
     api.users.cache_clear()
     boss = _email("boss")
     monkeypatch.setenv("ADMIN_EMAILS", boss)
+    monkeypatch.setenv("ADMINS_CAN_CODE", "0")      # strict separation of duties for these tests
     monkeypatch.setenv("APPROVED_EMAILS", ",".join(_email(n) for n in
                                                     ("coder", "auditor", "supervisor", "tenant_admin")))
     monkeypatch.setenv("USER_ROLES", ",".join(_email(n) + ":" + role for n, role in
@@ -190,3 +191,15 @@ def test_user_store_migrates_old_roleless_table_and_guards_admin_role(tmp_path, 
         us.set_role(_email("boss"), "coder", _email("boss"))
     assert "roles:write" not in ROLE_PERMISSIONS["tenant_admin"]
     assert time.time() >= us.get(_email("legacy"))["created"]
+
+
+def test_by_default_the_owner_can_code_and_review(secured, monkeypatch):
+    """ADMINS_CAN_CODE defaults on, so a small team's admin (the owner) is not locked out of the workbench."""
+    monkeypatch.delenv("ADMINS_CAN_CODE")
+    c = secured
+    assert c.post("/encounters", json={"text": "x" * 40}, headers=hdr("boss")).status_code != 403
+    assert c.post("/ingest/document?filename=n.txt", content=b"CHIEF COMPLAINT: follow-up", headers=hdr("boss")).status_code != 403
+    assert c.post("/encounters/missing/review", json={"action": "approve"}, headers=hdr("boss")).status_code == 404
+    assert c.post("/flows", json=FLOW, headers=hdr("boss")).status_code == 200
+    # other roles are unchanged
+    assert c.post("/encounters", json={"text": "x" * 40}, headers=hdr("auditor")).status_code == 403

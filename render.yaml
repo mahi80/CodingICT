@@ -31,6 +31,8 @@ services:
         value: codingict
       - key: ADMIN_EMAILS        # who approves sign-ins, comma separated
         sync: false
+      - key: ADMINS_CAN_CODE     # 1 = the admin can also code and review (small teams); 0 = strict separation of duties
+        value: "1"
       - key: APPROVED_EMAILS     # people approved on first sign-in (e.g. a reviewer), comma separated
         sync: false
       - key: APPROVED_DOMAINS    # leave empty: everyone waits for an admin. A domain here lets Google-verified
