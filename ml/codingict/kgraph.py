@@ -120,15 +120,22 @@ def specific_children(g: nx.DiGraph, code: str, limit: int = 6) -> list[dict]:
 _CODE_TOKEN = re.compile(r"[A-Z][0-9][0-9A-Z](?:\.[0-9A-Z]*)?")
 
 
+def _excludes1_notes(g: nx.DiGraph, code: str) -> list[str]:
+    """Excludes1 notes on the code and on every ancestor: a note on E11 applies to E11.9 and everything below it."""
+    nodes = [code] + [n for n in nx.ancestors(g, code) if not str(n).startswith("ch:")] if code in g else []
+    return [n for c in nodes for n in g.nodes[c].get("notes", {}).get("EXCLUDES1", [])]
+
+
 def conflicts(g: nx.DiGraph, selected: list[str]) -> list[dict]:
-    """Pairs of selected codes where an Excludes1 note on one names the other (as a code, a prefix like E10.-,
-    or a category)."""
-    found = []
+    """Pairs of selected codes where an Excludes1 note (on either code or a parent) names the other, as a code,
+    a prefix like E10.-, or a category. Reported once per pair."""
+    found, seen = [], set()
     for a in selected:
-        for note in (g.nodes[a].get("notes", {}).get("EXCLUDES1", []) if a in g else []):
+        for note in _excludes1_notes(g, a):
             named = [t.rstrip(".") for t in _CODE_TOKEN.findall(note)]
             for b in selected:
-                if b != a and any(b.startswith(t) for t in named):
+                if b != a and any(b.startswith(t) for t in named) and frozenset((a, b)) not in seen:
+                    seen.add(frozenset((a, b)))
                     found.append({"a": a, "b": b, "note": note})
     return found
 

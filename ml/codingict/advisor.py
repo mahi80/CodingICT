@@ -90,7 +90,7 @@ def recommend(view: dict, codes: list[str], em: str | None) -> list[dict]:
                 add("check", f"{code} has more specific codes", "Options: " + ", ".join(k["code"] for k in kids[:4])
                     + ". Use one if the note gives the detail.", code)
         for cf in kgraph.conflicts(g, sel):
-            add("act", f"{cf['a']} and {cf['b']} cannot be reported together", "ICD-10-CM Excludes1 note: " + cf["note"], cf["a"])
+            add("act", f"{cf['a']} and {cf['b']} cannot be reported together", "ICD-10-CM Excludes1 note: " + cf["note"] + ". Report both only if the two conditions are unrelated and the note allows it.", cf["a"])
     # 4. Negated, historical or family-history mentions
     for a in r.get("assertions") or []:
         if a["code"] in sel and a.get("status") not in (None, "affirmed"):

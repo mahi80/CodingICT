@@ -41,3 +41,15 @@ def test_evidence_graph_and_advice_use_the_tree(monkeypatch):
     titles = [r["title"] for r in advise(view, codes=["E11", "E10.9"])["recommendations"]]
     assert "E11 and E10.9 cannot be reported together" in titles
     assert any("has more specific codes" in t for t in titles)
+
+
+def test_excludes1_from_the_real_cms_tabular_file():
+    import pytest
+    from codingict import refdata
+    year, _ = refdata.icd10cm()
+    if not year or not list((refdata.ROOT / "icd10cm" / year).glob("*tabular*.xml")):
+        pytest.skip("CMS tabular XML not loaded")
+    g = kgraph.icd_graph()
+    pair = lambda *c: bool(kgraph.conflicts(g, list(c)))  # noqa: E731
+    assert pair("E11.9", "E10.9") and pair("E11.22", "E13.9")   # note sits on the E11 category, applies to children
+    assert not pair("E11.9", "I10")
