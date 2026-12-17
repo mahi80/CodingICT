@@ -401,7 +401,7 @@ export default function TpaPage() {
                 {(sel.grievances ?? []).map((g, i) => <div key={i} className="muted small">{new Date(g.at * 1000).toLocaleDateString()}: {g.text} ({g.channel})</div>)}
               </div>
             )}
-            {sel.payment && (
+            {sel.payment && sel.payment.utr && (
               <div className="small">
                 Paid {money(sel.payment.net)} to {sel.payment.payee} on {sel.payment.paid_on} (UTR {sel.payment.utr}; TDS {money(sel.payment.tds)}).{" "}
                 <span style={{ color: sel.payment.reconciled ? "#1f7a4d" : "#a86200", fontWeight: 600 }}>{sel.payment.reconciled ? `Matched in the bank statement (by ${sel.payment.reconciled_by})` : "Not yet matched in a bank statement"}</span>
@@ -440,7 +440,7 @@ export default function TpaPage() {
               </div>
             )}
 
-            {(sel.investigation || sel.investigation_suggested || sel.final_bill?.risk.length) && !["paid", "denied_final"].includes(sel.state) && (
+            {!!(sel.investigation || sel.investigation_suggested || sel.final_bill?.risk.length) && !["paid", "denied_final"].includes(sel.state) && (
               <div className={sel.investigation && sel.investigation.status !== "closed" ? "err" : "card"} style={{ padding: 10 }}>
                 <strong>Investigation.</strong>{" "}
                 {!sel.investigation && <>
