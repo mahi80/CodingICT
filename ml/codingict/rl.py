@@ -137,7 +137,7 @@ def _claim_acc(pipe: CodingPipeline, encs: list[Encounter], synthetic: bool) -> 
 
 
 def main() -> None:
-    from .train import evaluate_claims, write_samples
+    from .train import evaluate_claims, staged_output, write_samples
 
     ap = argparse.ArgumentParser(description="GRPO from coder feedback, then AutoML recalibration and gated promotion")
     ap.add_argument("--base", type=Path, required=True, help="base model version dir (artifacts/models/<name>)")
@@ -151,6 +151,8 @@ def main() -> None:
     ap.add_argument("--tolerance", type=float, default=0.005, help="max allowed drop in test claim accuracy")
     ap.add_argument("--champion", type=Path, default=None, help="champion.json to update when promoted")
     args = ap.parse_args()
+    if args.out.resolve() == args.base.resolve():
+        raise SystemExit("--out must differ from --base: refusing to overwrite the base (live) model in place")
     t0 = time.time()
 
     base = CodingPipeline.load(args.base / "model")
@@ -200,26 +202,25 @@ def main() -> None:
         print(f"  {k:34s} base {v['base']:.4f}  ->  new {v['new']:.4f}")
     print(f"promotion gate: {decision}")
 
-    out = args.out
-    out.mkdir(parents=True, exist_ok=True)
-    new.automl = {**(base.automl or {}), "blend": blend,
-                  "router": {"selected": new.router.name, "leaderboard": new.router.leaderboard},
-                  "rl": {**rl_log, "base": args.base.name, "comparison": cmp, "decision": decision}}
-    new.save(out / "model")
-    shutil.copytree(args.base / "data", out / "data", dirs_exist_ok=True)
-    write_samples(test, out)
-    from .train import prf
-    report = {"claim_codes": {"automl_ensemble_plus_rules": prf([set(e.codes) for e in test],
-                                                                [set(a["rules"].codes) for a in test_a])},
-              "dataset": {**base_report.get("dataset", {}), "rl_feedback": len(fb)},
-              **ev, "transformer_threshold": new.threshold, "automl": new.automl,
-              "train_seconds": round(time.time() - t0, 1)}
-    (out / "report.json").write_text(json.dumps(report, indent=2))
+    with staged_output(args.out) as out:
+        new.automl = {**(base.automl or {}), "blend": blend,
+                      "router": {"selected": new.router.name, "leaderboard": new.router.leaderboard},
+                      "rl": {**rl_log, "base": args.base.name, "comparison": cmp, "decision": decision}}
+        new.save(out / "model")
+        shutil.copytree(args.base / "data", out / "data", dirs_exist_ok=True)
+        write_samples(test, out)
+        from .train import prf
+        report = {"claim_codes": {"automl_ensemble_plus_rules": prf([set(e.codes) for e in test],
+                                                                    [set(a["rules"].codes) for a in test_a])},
+                  "dataset": {**base_report.get("dataset", {}), "rl_feedback": len(fb)},
+                  **ev, "transformer_threshold": new.threshold, "automl": new.automl,
+                  "train_seconds": round(time.time() - t0, 1)}
+        (out / "report.json").write_text(json.dumps(report, indent=2))
     if promoted and args.champion:
-        args.champion.write_text(json.dumps({"model": out.name, "previous": args.base.name, "promoted_at": time.time(),
+        args.champion.write_text(json.dumps({"model": args.out.name, "previous": args.base.name, "promoted_at": time.time(),
                                              "reason": "GRPO feedback update passed the promotion gate"}))
-        print(f"champion -> {out.name}")
-    print(f"done in {report['train_seconds']}s -> {out}")
+        print(f"champion -> {args.out.name}")
+    print(f"done in {report['train_seconds']}s -> {args.out}")
 
 
 if __name__ == "__main__":

@@ -377,10 +377,29 @@ def _job_state(jid: str) -> dict:
     return meta
 
 
+def _running_job_for(name: str) -> str | None:
+    if not JOBS.exists():
+        return None
+    for p in JOBS.glob("*.json"):
+        try:
+            meta = json.loads(p.read_text())
+        except (OSError, json.JSONDecodeError):
+            continue
+        if meta.get("model") == name and _job_state(p.stem)["status"] == "running":
+            return p.stem
+    return None
+
+
 @app.post("/train")
 def train(body: TrainBody, x_user_email: str | None = Header(default=None)) -> dict:
     _admin_gate(x_user_email)
     name = slug(body.model_name)
+    if (ws().models_dir / name).exists():
+        raise HTTPException(409, f"model version '{name}' already exists; choose a new model_name - "
+                                 "existing and live versions are never overwritten by training")
+    running = _running_job_for(name)
+    if running:
+        raise HTTPException(409, f"a training job for '{name}' is already running ({running})")
     out_dir = ws().models_dir / name
     cmd = [sys.executable, "-m", "codingict.train", "--out", str(out_dir), "--epochs", str(body.epochs),
            "--target-precision", str(body.target_precision)]
@@ -408,7 +427,6 @@ def _launch(cmd: list[str], name: str, extra: dict) -> dict:
                             cwd=str(Path(__file__).resolve().parents[1]))
     meta = {"id": jid, "model": name, "started": time.time(), "pid": proc.pid, **extra}
     (JOBS / f"{jid}.json").write_text(json.dumps(meta))
-    ws().forget_model(name)
     return _job_state(jid)
 
 

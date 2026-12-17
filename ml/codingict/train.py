@@ -10,8 +10,12 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import shutil
 import time
+import uuid
 from collections import defaultdict
+from contextlib import contextmanager
 from pathlib import Path
 
 import numpy as np
@@ -218,24 +222,39 @@ def reevaluate(model_dir: Path, target_precision: float | None = None) -> dict:
     return report
 
 
+# --------------------------------------------------------------------------- atomic output
+@contextmanager
+def staged_output(out: Path):
+    """Build a model version in a hidden sibling dir and swap it into place only when complete.
+
+    A failed or interrupted run leaves any existing version directory untouched, and a server
+    reading the live model never sees a half-written one."""
+    out = Path(out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    tag = f"{os.getpid()}-{uuid.uuid4().hex[:6]}"
+    stage = out.parent / f".{out.name}.staging-{tag}"
+    backup = out.parent / f".{out.name}.old-{tag}"
+    stage.mkdir()
+    try:
+        yield stage
+    except BaseException:
+        shutil.rmtree(stage, ignore_errors=True)
+        raise
+    if not out.exists():
+        stage.rename(out)
+        return
+    out.rename(backup)
+    try:
+        stage.rename(out)
+    except BaseException:
+        backup.rename(out)
+        shutil.rmtree(stage, ignore_errors=True)
+        raise
+    shutil.rmtree(backup, ignore_errors=True)
+
+
 # --------------------------------------------------------------------------- main
-def main() -> None:
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--out", type=Path, default=DEFAULT_OUT, help="model version directory")
-    ap.add_argument("--data", type=Path, default=None, help="labeled JSONL/JSON/CSV (see codingict/data.py); default: synthetic")
-    ap.add_argument("--n", type=int, default=12000)
-    ap.add_argument("--epochs", type=int, default=25)
-    ap.add_argument("--target-precision", type=float, default=0.98)
-    ap.add_argument("--seed", type=int, default=7)
-    ap.add_argument("--jepa-epochs", type=int, default=0,
-                    help="self-supervised JEPA pretraining epochs before supervised training (0 = off)")
-    ap.add_argument("--unlabeled", type=Path, default=None,
-                    help="extra unlabeled notes for JEPA (JSONL/CSV with a 'text' field, or .txt with one note per blank-line block)")
-    ap.add_argument("--feedback", type=Path, default=None,
-                    help="coder corrections (artifacts/feedback.jsonl) to add to the training split")
-    args = ap.parse_args()
-    out: Path = args.out
-    out.mkdir(parents=True, exist_ok=True)
+def _train(args, out: Path) -> None:
     t0 = time.time()
 
     if args.data:
@@ -354,6 +373,25 @@ def main() -> None:
     print(f"automation {r['automation_rate']:.1%} at auto-coded accuracy {acc}; "
           f"errors caught by review {r['errors_caught_by_review']:.1%}")
     print(f"done in {report['train_seconds']}s -> {out}")
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--out", type=Path, default=DEFAULT_OUT, help="model version directory")
+    ap.add_argument("--data", type=Path, default=None, help="labeled JSONL/JSON/CSV (see codingict/data.py); default: synthetic")
+    ap.add_argument("--n", type=int, default=12000)
+    ap.add_argument("--epochs", type=int, default=25)
+    ap.add_argument("--target-precision", type=float, default=0.98)
+    ap.add_argument("--seed", type=int, default=7)
+    ap.add_argument("--jepa-epochs", type=int, default=0,
+                    help="self-supervised JEPA pretraining epochs before supervised training (0 = off)")
+    ap.add_argument("--unlabeled", type=Path, default=None,
+                    help="extra unlabeled notes for JEPA (JSONL/CSV with a 'text' field, or .txt with one note per blank-line block)")
+    ap.add_argument("--feedback", type=Path, default=None,
+                    help="coder corrections (artifacts/feedback.jsonl) to add to the training split")
+    args = ap.parse_args()
+    with staged_output(args.out) as out:
+        _train(args, out)
 
 
 if __name__ == "__main__":

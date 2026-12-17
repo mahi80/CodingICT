@@ -72,6 +72,8 @@ class Workspace:
     def models(self) -> list[dict]:
         out = []
         for d in sorted(self.models_dir.iterdir()) if self.models_dir.exists() else []:
+            if d.name.startswith("."):
+                continue  # staging / backup directories from in-progress training runs
             if (d / "model" / "pipeline.json").exists():
                 rep = json.loads((d / "report.json").read_text()) if (d / "report.json").exists() else {}
                 out.append({"name": d.name, "dataset": rep.get("dataset"),
