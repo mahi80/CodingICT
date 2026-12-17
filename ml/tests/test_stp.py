@@ -62,10 +62,17 @@ def test_endpoint_computes_and_stores(pipe, tmp_path, monkeypatch):  # noqa: F81
     api.ws.cache_clear()
     try:
         c = TestClient(api.app)
-        assert c.get("/stp/test").json() == {"stp": None}
-        r = c.post("/stp/test").json()["stp"]
+        assert c.get("/stp/test").json() == {"stp": None, "job": None}
+        assert c.post("/stp/test").status_code == 202
+        import time
+        for _ in range(120):
+            g = c.get("/stp/test").json()
+            if (g["job"] or {}).get("status") != "running":
+                break
+            time.sleep(0.5)
+        assert g["job"]["status"] == "done", g
+        r = g["stp"]
         assert set(r["tiers"]) <= {"low", "medium", "high"} and r["overall"]["n"] == 60
-        assert c.get("/stp/test").json()["stp"]["overall"]["n"] == 60     # stored for next time
         assert c.post("/stp/test?target=5").status_code == 422
         assert c.post("/stp/nope").status_code == 404
     finally:

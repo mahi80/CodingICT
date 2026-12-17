@@ -23,18 +23,32 @@ export default function StpPanel({ model }: { model: string }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
-  const load = useCallback(() => {
-    setStp(undefined);
-    fetch(`/api/stp/${encodeURIComponent(model)}`, { cache: "no-store" }).then((r) => r.json()).then((j) => setStp(j.stp ?? null)).catch(() => setStp(null));
+  const poll = useCallback(async (): Promise<boolean> => {
+    const j = await fetch(`/api/stp/${encodeURIComponent(model)}`, { cache: "no-store" }).then((r) => r.json());
+    setStp(j.stp ?? null);
+    if (j.job?.status === "error") setErr(j.job.error ?? "The report could not be computed.");
+    return j.job?.status === "running";
   }, [model]);
-  useEffect(() => { load(); }, [load]);
+
+  useEffect(() => {
+    let alive = true;
+    setStp(undefined); setErr(null); setBusy(false);
+    (async () => {
+      try { if (await poll() && alive) { setBusy(true); await waitDone(); } } catch { if (alive) setStp(null); }
+    })();
+    async function waitDone() {
+      while (alive && (await poll())) await new Promise((r) => setTimeout(r, 4000));
+      if (alive) setBusy(false);
+    }
+    return () => { alive = false; };
+  }, [poll]);
 
   async function compute() {
     setBusy(true); setErr(null);
     try {
       const r = await fetch(`/api/stp/${encodeURIComponent(model)}`, { method: "POST", cache: "no-store" });
-      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail ?? "Could not compute the report.");
-      setStp((await r.json()).stp);
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail ?? "Could not start the report.");
+      while (await poll()) await new Promise((x) => setTimeout(x, 4000));
     } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
   }
 
@@ -44,7 +58,7 @@ export default function StpPanel({ model }: { model: string }) {
     <div className="card" style={{ marginBottom: 16 }}>
       <div className="row" style={{ justifyContent: "space-between" }}>
         <h3 style={{ margin: 0 }}>Straight-through processing by risk tier</h3>
-        <button disabled={busy} onClick={compute}>{stp ? "Recompute" : "Compute report"}</button>
+        <button disabled={busy} onClick={compute}>{busy ? "Computing… (a few minutes)" : stp ? "Recompute" : "Compute report"}</button>
       </div>
       {err && <div className="err" role="alert" style={{ marginTop: 8 }}>{err}</div>}
       {!stp && <p className="muted">Not computed for this model yet. It uses the model&apos;s held-out test set and takes a few seconds.</p>}
