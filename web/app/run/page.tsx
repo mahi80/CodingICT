@@ -4,6 +4,7 @@
 // The server decides; this page shows each step's status. A claim the system is unsure about stops at a coder;
 // after the coder finalises it in the review queue, "Check again" finishes the remaining steps without retyping.
 import { useEffect, useState } from "react";
+import Avatar, { type Mood } from "@/components/Avatar";
 
 type Step = { step: string; status: string; detail: string; codes?: string[]; em?: { code: string } | null; warnings?: string[] };
 type Totals = { billed: number; allowed_before_copay: number; copay: number; payable: number; patient_share: number };
@@ -90,11 +91,16 @@ export default function RunPage() {
     finally { setBusy(false); }
   }
 
+  const mood: Mood = err ? "angry" : busy ? "thinking" : run?.stage === "complete" ? "happy" : run?.stage === "needs_coder" ? "worried" : "idle";
+
   return (
     <div className="grid" style={{ maxWidth: 980 }}>
-      <div>
+      <div className="row" style={{ alignItems: "center", gap: 18, flexWrap: "nowrap" }}>
+        <Avatar mood={mood} size={92} />
+        <div>
         <h1>End-to-end run</h1>
         <p className="muted">From a clinical note, and a hospital bill if you have one, to a coded claim and a policy estimate. The run stops at a coder only when the system is unsure.</p>
+        </div>
       </div>
       {err && <div className="err" role="alert">{err}</div>}
 

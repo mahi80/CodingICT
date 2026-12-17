@@ -1,0 +1,56 @@
+{
+ "_note": "SYNTHETIC showcase cases taken from the synthetic test set; not real patients",
+ "date_of_service": "2027-01-15",
+ "cases": [
+  {
+   "key": "auto-endocrine",
+   "source_id": "enc-11575",
+   "expect": "auto",
+   "title": "Straight-through coding",
+   "story": "A diabetic CKD follow-up with seven diagnoses. Every check passes, so the claim is finalized with no person involved. Open it to show the evidence highlighted for each code.",
+   "text": "VISIT TYPE: Established patient office visit\nSPECIALTY: Endocrinology\nCHIEF COMPLAINT: follow-up of vitamin D deficiency, CKD 3a\nHPI: 80-year-old male presents for evaluation. He reports continued low vitamin D. He reports continued CKD 3a. He reports ongoing other diabetic kidney complication in type 2 diabetes. He reports follow-up of severe obesity due to excess calories. No cough, abdominal pain.\nPAST MEDICAL HISTORY: severe obesity due to excess calories; other diabetic kidney complication in type 2 diabetes; chronic kidney disease stage 3a; low vitamin D\nMEDICATIONS: metofrmin 1000 mg twice daily; insulin glargine 20 units nightly; cholecalciferol as directed; phentermine as directed\nVITALS: BP 160/72, HR 104, BMI 41.4\nDATA: Reviewed vitamin D level. Ordered renal panel. Reviewed A1c.\nASSESSMENT AND PLAN:\n1. Vitamin D deficiency - progressing despite treatment. Refill cholecalciferol.\n2. CKD 3a - not at goal. No changes today.\n3. Type 2 diabetes with other diabetic kidney complication - well controlled. No changes today.\n4. Severe obesity due to excess calories - exacerbation noted. Monitor."
+  },
+  {
+   "key": "auto-cardiology",
+   "source_id": "enc-11566",
+   "expect": "auto",
+   "title": "Cardiology, straight through",
+   "story": "Angina, heart failure and an abnormal ECG coded with their evidence; shows a second specialty.",
+   "text": "VISIT TYPE: Established patient office visit\nSPECIALTY: Cardiology\nCHIEF COMPLAINT: follow-up of unstable angina, combined heart failure\nHPI: 87-year-old female presents for evaluation. She reports continued unstable angina. She reports ongoing combined heart failure. She reports follow-up of abnormal electrocardiogram. Negative for dysuria.\nPAST MEDICAL HISTORY: remote history of impingement syndrome of right shoulder; chronic combined systolic and diastolic heart failure\nMEDICATIONS: nitroglycerin as directed; furosemide as directed\nVITALS: BP 165/87, HR 60, BMI 20.0\nDATA: Reviewed ECG. Reviewed troponin. Reviewed echocardiogram.\nASSESSMENT AND PLAN:\n1. Unstable angina - new onset, uncomplicated. Start nitroglycerin.\n2. Combined heart failure - uncontrolled. Increase furosemide.\n3. Abnormal electrocardiogram - new problem, uncomplicated. Recheck at next visit."
+  },
+  {
+   "key": "coder-catches",
+   "source_id": "enc-10833",
+   "expect": "review",
+   "title": "The system knows when it is unsure",
+   "story": "The router's confidence is low, so it stops for a coder. One proposed code (R09.02) is not supported; the coder removes it and approves. That correction becomes training feedback.",
+   "text": "VISIT TYPE: New patient office visit\nSPECIALTY: Primary care\nCHIEF COMPLAINT: CKD stage 2, diarrhea, unspecified\nHPI: 75-year-old male presents for evaluation. He reports continued CKD 2. He reports continued diarrhea. He reports ongoing cephalgia. No headache, fever, palpitations.\nPAST MEDICAL HISTORY: remote history of contact dermatitis; history of low oxygen saturation, resolved; CKD 2\nMEDICATIONS: none\nVITALS: BP 152/96, HR 92, BMI 28.4\nDATA: Ordered stool studies.\nASSESSMENT AND PLAN:\n1. CKD stage 2 - worsening. Recheck at next visit.\n2. Diarrhea, unspecified - acute, uncomplicated. Recommend OTC acetaminophen.\n3. Cephalgia - new onset, uncomplicated. Recommend OTC acetaminophen."
+  },
+  {
+   "key": "documentation-query",
+   "source_id": "enc-11225",
+   "expect": "query",
+   "title": "Documentation query to the provider",
+   "story": "Knee osteoarthritis with no side documented. The coder sends a query; the provider's reply becomes a dated addendum and a new linked encounter.",
+   "text": "VISIT TYPE: Established patient office visit\nSPECIALTY: Orthopedics\nCHIEF COMPLAINT: follow-up of knee osteoarthritis, radiculopathy, cervical region\nHPI: 26-year-old female presents for evaluation. She reports continued degenerative joint disease of the knee. She reports continued radiculopathy, cervical region. Denies abdominal pain, headache, palpitations.\nPAST MEDICAL HISTORY: degenerative joint disease of the knee\nMEDICATIONS: meloxicam as directed\nFAMILY HISTORY: Father with type 2 diabetes with other diabetic kidney complication.\nVITALS: BP 109/79, HR 85, BMI 31.8\nDATA: Ordered cervical MRI.\nASSESSMENT AND PLAN:\n1. Osteoarthritis of the knee - not worsening. Continue meloxicam.\n2. Radiculopathy, cervical region - new problem, uncomplicated. No changes today."
+  },
+  {
+   "key": "bill-estimate",
+   "source_id": "enc-11452",
+   "expect": "e2e",
+   "title": "Note and bill to claim and estimate",
+   "story": "One end-to-end run: the note is coded straight through, the hospital bill is read, and the demo policy gives a step-by-step payable estimate.",
+   "text": "VISIT TYPE: Established patient office visit\nSPECIALTY: Primary care\nCHIEF COMPLAINT: follow-up of pure hypercholesterolemia, type 2 diabetes with diabetic nephropathy\nHPI: 32-year-old male presents for evaluation. He reports ongoing elevated cholesterol. He reports follow-up of diabetic nephropathy due to type 2 diabetes. No shortness of breath.\nPAST MEDICAL HISTORY: remote history of OA left knee; diabetic nephropathy due to type 2 diabetes; history of pulmonary embolism, resolved; pure hypercholesterolemia\nMEDICATIONS: atorvastatin as directed; dapagliflozin as directed\nVITALS: BP 165/79, HR 58, BMI 27.4\nDATA: Reviewed lipid panel. Ordered A1c. Reviewed outside cardiology notes.\nASSESSMENT AND PLAN:\n1. Familial hypercholesterolemia - uncontrolled. No changes today.\n2. Diabetic nephropathy due to type 2 diabetes - unchanged and stable. Recheck at next visit.\n3. Probable high blood pressure; workup as above."
+  }
+ ],
+ "query": {
+  "case": "documentation-query",
+  "question": "Please document which knee (left, right or both) has osteoarthritis.",
+  "reply": "Right knee osteoarthritis, primary, unilateral."
+ },
+ "bill": {
+  "case": "bill-estimate",
+  "policy_id": "demo-policy-1",
+  "bill_file": "data/demo/bills/bill_1.txt"
+ }
+}

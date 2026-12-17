@@ -1,0 +1,86 @@
+"use client";
+
+// The showcase: five synthetic cases in the order a demo tells them, each with what to do and say.
+// "Reset showcase" runs them through the live flow again; nothing earlier is deleted.
+import { useCallback, useEffect, useState } from "react";
+import Avatar, { type Mood } from "@/components/Avatar";
+
+type Case = {
+  key: string; title: string; story: string; expect: string; encounter_id: string; got: string; ok: boolean;
+  status: string | null; reply?: string; payable?: number | null;
+};
+type Showcase = { created: number | null; cases: Case[]; all_as_expected?: boolean };
+
+const DO: Record<string, (c: Case) => string> = {
+  auto: () => "Open it. Click each code to highlight the words in the note that support it, then show the path it took and the audit trail.",
+  review: () => "Open it in the review queue. Point at why it stopped, remove the unsupported code, and approve. Say: every correction is recorded and feeds learning.",
+  query: (c) => `Open the Queries tab. Show the question sent to the provider, then paste the reply: "${c.reply ?? ""}" and answer. A dated addendum creates a linked follow-up encounter.`,
+  e2e: () => "Open the End-to-end run page and show a finished run: codes, bill lines and the payable estimate. Then upload the synthetic scanned bill to show the scan being read.",
+};
+const BADGE: Record<string, [string, string]> = {
+  finalized: ["Auto-coded", "#1f7a4d"], pending_review: ["Waiting for a coder", "#a86200"],
+  query_sent: ["Query sent to provider", "#3b5bdb"],
+};
+
+export default function ShowcasePage() {
+  const [data, setData] = useState<Showcase | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    const r = await fetch("/api/showcase", { cache: "no-store" });
+    if (r.ok) setData(await r.json()); else setErr(`The server answered ${r.status}.`);
+  }, []);
+  useEffect(() => { load(); }, [load]);
+
+  async function reset() {
+    setBusy(true); setErr(null);
+    try {
+      const r = await fetch("/api/showcase/reset", { method: "POST", cache: "no-store" });
+      if (!r.ok) throw new Error((await r.json().catch(() => ({})))?.detail ?? `The server answered ${r.status}.`);
+      setData(await r.json());
+    } catch (e) { setErr((e as Error).message); }
+    finally { setBusy(false); }
+  }
+
+  const open = (c: Case) => (c.expect === "e2e" ? "/run" : `/queue?id=${encodeURIComponent(c.encounter_id)}`);
+
+  const mood: Mood = err || data?.all_as_expected === false ? "angry" : busy ? "thinking" : data?.cases.length ? "happy" : "idle";
+
+  return (
+    <div className="grid" style={{ maxWidth: 980 }}>
+      <div className="row" style={{ alignItems: "center", gap: 18, flexWrap: "nowrap" }}>
+        <Avatar mood={mood} size={92} />
+        <div>
+        <h1>Showcase</h1>
+        <p className="muted">Five synthetic cases that walk through the product in order, about ten minutes in all. Every note and bill here is invented; nothing is a real patient, and the numbers say nothing about accuracy on real charts.</p>
+        </div>
+      </div>
+      {err && <div className="err" role="alert">{err}</div>}
+      <div className="row">
+        <button className="primary" disabled={busy} onClick={reset}>{busy ? "Preparing" : data?.cases.length ? "Reset showcase" : "Prepare showcase"}</button>
+        <a href="/demo/synthetic-scanned-bill.png" download>Download the synthetic scanned bill</a>
+        {data?.created && <span className="muted">Prepared {new Date(data.created * 1000).toLocaleString()}</span>}
+      </div>
+      {data?.all_as_expected === false && (
+        <div className="err" role="status">Some cases did not come out as the story expects (see below). The model may have changed; check before presenting.</div>
+      )}
+      {data?.cases.map((c, i) => {
+        const [label, tone] = BADGE[c.status ?? ""] ?? [c.status ?? "unknown", "#6b7280"];
+        return (
+          <section key={c.key} className="card grid">
+            <div className="row" style={{ justifyContent: "space-between" }}>
+              <h2 style={{ margin: 0 }}>{i + 1}. {c.title}</h2>
+              <span style={{ color: tone, fontWeight: 600 }}>{label}</span>
+            </div>
+            <p style={{ margin: 0 }}>{c.story}</p>
+            <p className="muted" style={{ margin: 0 }}><strong>Do:</strong> {DO[c.expect]?.(c)}</p>
+            {c.payable != null && <p className="muted" style={{ margin: 0 }}>Estimated payable in this run: {c.payable.toLocaleString("en-IN", { minimumFractionDigits: 2 })}</p>}
+            {!c.ok && <div className="err" role="status">Expected {c.expect}, got {c.got}.</div>}
+            <div className="row"><a className="primary" href={open(c)}>Open</a><span className="muted">{c.encounter_id}</span></div>
+          </section>
+        );
+      })}
+    </div>
+  );
+}

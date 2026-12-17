@@ -18,6 +18,7 @@ const LINKS = [
   { href: "/metrics", label: "Model metrics", icon: I(<><path d="M4 20V10M10 20V4M16 20v-7M22 20H2" /></>) },
   { href: "/billing", label: "Bill and policy", icon: I(<><path d="M6 3h12v18l-3-2-3 2-3-2-3 2z" /><path d="M9 8h6M9 12h6" /></>) },
   { href: "/run", label: "End-to-end run", icon: I(<><path d="M4 12h12" /><path d="M12 6l6 6-6 6" /><path d="M20 5v14" /></>) },
+  { href: "/showcase", label: "Showcase", icon: I(<><path d="M5 4h14v16H5z" /><path d="M9 9l6 3-6 3z" /></>) },
   { href: "/learning", label: "Learning", icon: I(<><path d="M3 17l6-6 4 4 8-8" /><path d="M15 7h6v6" /></>) },
 ];
 
