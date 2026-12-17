@@ -79,7 +79,66 @@ def seed(ws, flow_id: str = "autonomous-coding") -> dict:
                     status = (ws.view(eid) or {}).get("status")
                 rec.update(got=status, ok=status == "query_sent", reply=spec["query"]["reply"])
         out.append(rec)
-    m = {"created": time.time(), "date_of_service": dos, "synthetic": True, "cases": out,
-         "all_as_expected": all(c["ok"] for c in out)}
+    claims = seed_claims(ws, out, spec)
+    m = {"created": time.time(), "date_of_service": dos, "synthetic": True, "cases": out, "claims": claims,
+         "all_as_expected": all(c["ok"] for c in out) and all(c["ok"] for c in claims)}
     _manifest(ws).write_text(json.dumps(m, indent=1))
     return load(ws)
+
+
+def seed_claims(ws, cases: list[dict], spec: dict) -> list[dict]:
+    """After coding, show what happens to the claim: a US claim paid, a US claim denied and worked, and an Indian
+    cashless claim from pre-authorisation to the payment instruction. All synthetic, through the labelled sandbox."""
+    out = []
+
+    def add(key, title, story, link, state, ok, **extra):
+        out.append({"key": key, "title": title, "story": story, "link": link, "state": state, "ok": ok, **extra})
+
+    auto = next((c for c in cases if c["expect"] == "auto" and c.get("ok")), None)
+    try:
+        from .rcm.adapters import SandboxAdapter
+        from .rcm.claims import UsClaims
+        from .rcm_api import SYNTHETIC
+        us = UsClaims(ws.root / "us_claims.sqlite")
+        enc = ((ws.view(auto["encounter_id"]) or {}).get("claim") if auto else None)
+        if not enc:
+            raise ValueError("no auto-coded encounter to bill")
+        base = {k: v for k, v in SYNTHETIC.items()} | {"service_date": spec["date_of_service"]
+                                                        if spec["date_of_service"] <= time.strftime("%Y-%m-%d")
+                                                        else time.strftime("%Y-%m-%d")}
+        for key, scen, title, story, want in (
+                ("us-paid", "paid", "US claim: coded, sent, paid",
+                 "The auto-coded encounter becomes a complete 837P, goes to the clearinghouse sandbox, and the 999, 277CA "
+                 "and 835 come back. The payer paid it with a fee-schedule write-off and a co-payment.", "paid"),
+                ("us-denied", "denied_necessity", "US claim: denied, then worked",
+                 "The same kind of claim denied as not medically necessary (CO-50). Draft the appeal from the chart "
+                 "evidence, or send a corrected claim.", "denied")):
+            c = us.create(ACTOR, {**base, "sandbox_scenario": scen}, {**enc, "encounter_id": auto["encounter_id"]})
+            us.submit(c["id"], ACTOR)
+            us.dispatch(SandboxAdapter(us))
+            c = us.get(c["id"])
+            add(key, title, story, "/rcm", c["state"], c["state"] == want, claim_id=c["id"], pcn=c["patient_control_number"])
+    except Exception as e:  # the coding showcase must still load if a claim step fails
+        add("us-claims", "US claims", "Could not prepare the US claims.", "/rcm", "error", False, error=str(e)[:200])
+    try:
+        from .e2e import load_policy
+        from .tpa import Claims
+        tpa = Claims(ws.root / "tpa.sqlite")
+        b = spec["bill"]
+        hosp = "Demo Hospital (fictional)"
+        k = tpa.request(f"hospital:{hosp.lower()}", "Showcase Patient", hosp, load_policy(b["policy_id"]), b["policy_id"],
+                        "type 2 diabetes with hypertension, inpatient control", 40000.0, 3)
+        k = tpa.approve(k["id"], "showcase-desk@demo", 40000.0, "showcase")
+        k = tpa.discharge(k["id"], f"hospital:{hosp.lower()}", (ROOT / b["bill_file"]).read_text(), 3)
+        for d in k["documents"]["missing"]:
+            k = tpa.add_document(k["id"], f"hospital:{hosp.lower()}", d, f"{d} (synthetic)")
+        k = tpa.settle(k["id"], "showcase-desk@demo", k["proposed_settlement"])
+        k = tpa.instruct_payment(k["id"], "showcase-finance@demo", 10.0)
+        add("india-cashless", "India cashless claim: pre-auth to payment",
+            "Pre-authorisation approved inside the 1-hour limit, final bill read and checked, deductions applied with "
+            "their clauses, claim file complete, settled by the desk, and a payment instruction sent by finance. Confirm "
+            "it with a bank reference, or paste a bank statement to match it.", "/tpa", k["state"],
+            k["state"] == "payment_instructed", claim_id=k["id"], settled=k["settled_amount"])
+    except Exception as e:
+        add("india-cashless", "India cashless claim", "Could not prepare the cashless claim.", "/tpa", "error", False, error=str(e)[:200])
+    return out

@@ -12,7 +12,8 @@ type Case = {
 type Check = { check: string; level: "green" | "amber" | "red"; detail: string; ms: number };
 type Preflight = { overall: "green" | "amber" | "red"; checks: Check[] };
 const DOT: Record<string, string> = { green: "#1f7a4d", amber: "#c98a12", red: "#b42318" };
-type Showcase = { created: number | null; cases: Case[]; all_as_expected?: boolean };
+type ClaimCard = { key: string; title: string; story: string; link: string; state: string; ok: boolean; error?: string; pcn?: string; claim_id?: string; settled?: number };
+type Showcase = { created: number | null; cases: Case[]; claims?: ClaimCard[]; all_as_expected?: boolean };
 
 const DO: Record<string, (c: Case) => string> = {
   auto: () => "Open it. Click each code to highlight the words in the note that support it, then show the path it took and the audit trail.",
@@ -113,6 +114,18 @@ export default function ShowcasePage() {
           </section>
         );
       })}
+      {!!data?.claims?.length && <h2 style={{ margin: "8px 0 0" }}>What happens to the claim</h2>}
+      {data?.claims?.map((c, i) => (
+        <section key={c.key} className="card grid">
+          <div className="row" style={{ justifyContent: "space-between" }}>
+            <h2 style={{ margin: 0 }}>{(data?.cases.length ?? 0) + i + 1}. {c.title}</h2>
+            <span style={{ color: c.ok ? "#1f7a4d" : "#b42318", fontWeight: 600 }}>{c.state.replace(/_/g, " ")}</span>
+          </div>
+          <p style={{ margin: 0 }}>{c.story}</p>
+          {!c.ok && <div className="err" role="status">{c.error ?? `Came out as ${c.state}.`}</div>}
+          <div className="row"><a className="primary" href={c.link}>Open</a><span className="muted">{c.pcn ?? c.claim_id}{c.settled != null ? ` · settled ${c.settled.toLocaleString("en-IN", { minimumFractionDigits: 2 })}` : ""}</span></div>
+        </section>
+      ))}
     </div>
   );
 }

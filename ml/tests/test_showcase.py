@@ -31,6 +31,9 @@ def test_seed_with_the_shipped_model_matches_every_story(tmp_path, monkeypatch):
     by = {c["key"]: c for c in m["cases"]}
     assert by["documentation-query"]["status"] == "query_sent"
     assert by["bill-estimate"]["payable"] and by["bill-estimate"]["payable"] > 0
+    claims = {c["key"]: c for c in m["claims"]}
+    assert claims["us-paid"]["state"] == "paid" and claims["us-denied"]["state"] == "denied", claims
+    assert claims["india-cashless"]["state"] == "payment_instructed", claims
     first = {c["encounter_id"] for c in m["cases"]}
     m2 = demo.seed(ws)                                 # reset makes fresh encounters and keeps the old ones
     assert not first & {c["encounter_id"] for c in m2["cases"]}
