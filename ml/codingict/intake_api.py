@@ -1,0 +1,51 @@
+"""HTTP endpoints for document intake. Kept apart from api.py so that file stays small.
+
+The file is sent as the raw request body (not multipart), with the original name in ?filename=.
+The name is only used as a hint; the type comes from the file's first bytes. File content is
+never logged, and nothing is stored: the extracted text goes back to the browser, which then
+runs it through the normal /encounters endpoint like any pasted note."""
+from __future__ import annotations
+
+from fastapi import APIRouter, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
+
+from . import intake
+
+router = APIRouter(prefix="/intake", tags=["intake"])
+
+
+async def _body(request: Request) -> bytes:
+    declared = request.headers.get("content-length")
+    if declared and declared.isdigit() and int(declared) > intake.MAX_BYTES:
+        raise HTTPException(413, f"The file is larger than {intake.MAX_BYTES // (1024 * 1024)} MB.")
+    chunks, size = [], 0
+    async for c in request.stream():
+        size += len(c)
+        if size > intake.MAX_BYTES:
+            raise HTTPException(413, f"The file is larger than {intake.MAX_BYTES // (1024 * 1024)} MB.")
+        chunks.append(c)
+    return b"".join(chunks)
+
+
+@router.get("/limits")
+def limits() -> dict:
+    return {"max_mb": intake.MAX_BYTES // (1024 * 1024), "max_pages": intake.MAX_PAGES, "max_csv_rows": intake.MAX_CSV_ROWS,
+            "ocr": intake.ocr_available(), "types": ["pdf", "docx", "png", "jpeg", "tiff", "txt", "csv"]}
+
+
+@router.post("/document")
+async def document(request: Request, filename: str = "") -> dict:
+    data = await _body(request)
+    try:
+        return await run_in_threadpool(intake.extract_document, data, filename)
+    except intake.IntakeError as e:
+        raise HTTPException(422, str(e)) from e
+
+
+@router.post("/csv")
+async def csv_batch(request: Request, note_column: str | None = None) -> dict:
+    data = await _body(request)
+    try:
+        return await run_in_threadpool(intake.parse_csv, data, note_column)
+    except intake.IntakeError as e:
+        raise HTTPException(422, str(e)) from e

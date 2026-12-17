@@ -334,3 +334,14 @@ button.wide { width: 100%; padding: 10px 14px; }
 .intro-video .sound { position: absolute; top: 14px; right: 14px; box-shadow: 0 4px 14px rgba(0,0,0,.35); }
 
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+
+/* ---- document intake ---- */
+.intake { margin-bottom: 14px; }
+.intake .drop { display: flex; align-items: center; gap: 12px; justify-content: space-between; padding: 12px 14px; border: 1.5px dashed var(--border); border-radius: var(--radius); background: color-mix(in srgb, var(--accent) 3%, transparent); }
+.intake .drop.over { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 9%, transparent); }
+.intake .verdict { margin-top: 10px; padding: 10px 12px; border: 1px solid; border-left-width: 4px; border-radius: var(--radius); }
+.intake .findings { margin: 8px 0 0; padding-left: 18px; font-size: 13px; }
+.intake .findings li.hard { color: var(--critical); }
+.intake .findings li.info { color: var(--ink-2); }
+.intake .tablewrap { max-height: 260px; overflow: auto; border: 1px solid var(--border); border-radius: var(--radius); }
+.intake .drop button { white-space: nowrap; }

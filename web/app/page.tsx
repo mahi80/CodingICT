@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import ResultView from "@/components/ResultView";
+import Intake from "@/components/Intake";
 import { api, type EncounterView, type FlowSummary, type Sample } from "@/lib/api";
 
 export default function Workbench() {
@@ -53,6 +54,7 @@ export default function Workbench() {
             {gold ? <>{gold.gold_codes.map((c) => <span className="badge" key={c} title="Gold label">{c}</span>)}<span className="badge info">{gold.gold_em ?? "no E/M"}</span></> : <span className="muted small">Custom note</span>}
             {match != null && (match ? <span className="badge good">Matches gold</span> : <span className="badge crit">Differs from gold</span>)}
           </div>
+          <Intake onText={(t) => { setText(t); setSample(null); setView(null); }} flowId={flowId} payer={payer} dos={dos} />
           <textarea rows={18} value={text} onChange={(e) => setText(e.target.value)} placeholder="Paste a clinical note, or pick a sample on the right." />
           <p className="small muted" style={{ marginTop: 8, marginBottom: 0 }}>Synthetic notes only. Do not paste real patient information into a demo deployment.</p>
         </div>

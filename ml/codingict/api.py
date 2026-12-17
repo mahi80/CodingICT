@@ -30,6 +30,7 @@ from .data import parse_records, to_encounters
 from .edits import catalog as edits_catalog, evaluate as evaluate_edits
 from .flow import FlowError, palette, validate_flow
 from .graph import Workspace, slug
+from .intake_api import router as intake_router
 from .llm import LLMSettings, draft_query
 from .users import UserStore, admin_emails
 
@@ -45,6 +46,9 @@ if not BACKEND_TOKEN:
     # Local development only: with BACKEND_TOKEN set, the API is reachable only through the
     # authenticated Next.js proxy, so cross-origin browser access is not needed.
     app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
+
+
+app.include_router(intake_router)
 
 
 @app.middleware("http")

@@ -20,6 +20,10 @@ async function forward(req: NextRequest, ctx: { params: Promise<{ path: string[]
   if (path[0] === "admin" && path[1] === "users") target = ["auth", "users", ...path.slice(2).map(encodeURIComponent)].join("/");
   if (path[0] === "admin" && path[1] === "pending-count") target = "auth/pending-count";
 
+  // Uploads: refuse oversize bodies here, before buffering them.
+  const declared = Number(req.headers.get("content-length") ?? 0);
+  if (declared > 13 * 1024 * 1024) return NextResponse.json({ detail: "The file is too large." }, { status: 413 });
+
   const url = `${BACKEND}/${target}${req.nextUrl.search}`;
   const headers = backendHeaders({ "x-user-email": email });
   const ct = req.headers.get("content-type");
