@@ -60,7 +60,15 @@ export default function EvidenceNote() {
           </li>
         ))}
       </ul>
-      <figcaption className="muted small">Each code points back to the words that support it.</figcaption>
+      <div className="evstate" aria-live="off">
+        <span className="lamps" aria-hidden><i className="l-r" /><i className="l-a" /><i className="l-g" /></span>
+        <span className="msgs">
+          <span className="m1">Reading the note</span>
+          <span className="m2">4 codes found, checking confidence</span>
+          <span className="m3"><b>Auto-coded</b> and ready for the claim</span>
+        </span>
+      </div>
+      <figcaption>Each code points back to the words that support it.</figcaption>
     </figure>
   );
 }

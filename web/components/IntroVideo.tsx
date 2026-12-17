@@ -2,17 +2,14 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
-// End-to-end walkthrough, no captions. The film has no audio track; the optional voice is the
+// End-to-end walkthrough filmed from the real app (scripts/walkthrough/record.py), no captions. The film has no audio track; the optional voice is the
 // viewer's own browser speech, cued by the video clock, so it stays in step when seeking or looping.
 const CUES: [number, string][] = [
-  [0.8, "Bring in any document: PDF, scan, Word, text, or a CSV of notes. A traffic light shows how far to trust the reading."],
-  [7.5, "The note is read and the supporting words are marked, so every finding points back to its evidence."],
-  [14.5, "Coding guidelines turn the findings into final codes and the visit level."],
-  [22.5, "Each step of the flow shows its health. Green passed, amber needs a look, and a red step would stop and say why."],
-  [32.5, "When it is unsure, a person decides. The decision is recorded with their name and feeds learning."],
-  [40.5, "Payer and date-of-service rules run before billing, and any past decision can be replayed."],
-  [47.5, "Nuclei answers from live data and asks before it changes anything."],
-  [53.5, "CodingICT: from any document to a reviewed, clean claim."],
+  [1.9, "Drop in a scan, a PDF or a CSV of notes. It reads the document, and a traffic light says how far to trust the reading."],
+  [12.2, "Pick a note and run the flow. You get the codes with a confidence for each, the visit level, and the exact words in the note that support every code. The path shows each step it took."],
+  [29.6, "In the flow builder, a test run lights up every step. Green means working, amber needs a person, red means broken. Coders can change a flow without writing code."],
+  [51.0, "Anything the system is unsure about waits here. A coder approves or corrects the codes, and every decision is recorded and feeds learning."],
+  [61.4, "Nuclei, the built-in assistant, looks up codes and answers from live data, and asks before it changes anything."],
 ];
 
 function pickVoice(): SpeechSynthesisVoice | undefined {
