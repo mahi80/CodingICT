@@ -1,0 +1,49 @@
+{
+  "_note": "SYNTHETIC DEMO POLICY with waiting periods - invented values, not any insurer's product",
+  "source": "Demo Policy Schedule (fictional)",
+  "version": "demo-2",
+  "sum_insured": 300000,
+  "used_sum_insured": 0,
+  "copay_pct": 10,
+  "room_rent_cap_per_day": 3500,
+  "proportionate_deduction": true,
+  "proportionate_categories": [
+    "surgery",
+    "consultation",
+    "investigation"
+  ],
+  "sub_limits": {
+    "pharmacy": 8000
+  },
+  "non_payable": [
+    {
+      "match": "registration|admission kit|file charge",
+      "clause": "Demo schedule item 4: administrative charges"
+    }
+  ],
+  "tax_payable": true,
+  "policy_start": "2025-10-01",
+  "waiting_periods": [
+    {
+      "name": "30-day initial wait",
+      "match": ".",
+      "days": 30,
+      "clause": "Demo schedule 5.1: first 30 days, illness"
+    },
+    {
+      "name": "Joint replacement, 24 months",
+      "match": "knee replacement|hip replacement|arthroplasty",
+      "months": 24,
+      "clause": "Demo schedule 5.2: listed procedures"
+    }
+  ],
+  "pre_existing": {
+    "waiting_months": 36,
+    "conditions": [
+      "osteoarthritis",
+      "diabetes",
+      "hypertension"
+    ],
+    "clause": "Demo schedule 5.3: declared pre-existing disease"
+  }
+}

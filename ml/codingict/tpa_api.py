@@ -51,6 +51,9 @@ class Preauth(BaseModel):
     estimate: float = Field(gt=0, lt=1e9)
     planned_days: int | None = Field(default=None, ge=0, le=365)
     encounter_id: str | None = Field(default=None, max_length=64)
+    policy_start: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
+    admission_date: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
+    declared: list[str] = Field(default_factory=list, max_length=20)
 
 
 class Amount(BaseModel):
@@ -78,6 +81,11 @@ def listing(state: str | None = None) -> list[dict]:
     return claims().list(state)
 
 
+@router.get("/timeliness")
+def timeliness() -> dict:
+    return claims().timeliness()
+
+
 @router.get("/claims/{cid}")
 def one(cid: str) -> dict:
     return _call(claims().get, cid)
@@ -88,7 +96,8 @@ def preauth(body: Preauth, x_user_email: str | None = Header(default=None)) -> d
     from .e2e import load_policy
     policy = _call(load_policy, body.policy_id)
     return _call(claims().request, _hospital(body.hospital), body.patient, body.hospital, policy, body.policy_id, body.diagnosis,
-                 body.estimate, body.planned_days, body.encounter_id)
+                 body.estimate, body.planned_days, body.encounter_id, body.policy_start, body.admission_date,
+                 [d[:80] for d in body.declared])
 
 
 @router.post("/claims/{cid}/approve")

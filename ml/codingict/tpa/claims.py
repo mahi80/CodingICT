@@ -19,6 +19,9 @@ import time
 import uuid
 from pathlib import Path
 
+from . import clocks as _clocks
+from .eligibility import check as _eligibility
+
 OPEN = {"requested", "approved", "enhancement_requested", "discharged", "query"}
 
 
@@ -46,7 +49,7 @@ class Claims:
 
     def _event(self, cid: str, kind: str, actor: str | None, body: dict) -> None:
         self.db.execute("INSERT INTO tpa_events VALUES (?,?,?,?,?,?)",
-                        (f"te-{uuid.uuid4().hex[:12]}", cid, time.time(), kind, actor, json.dumps(body, default=str)))
+                        (f"te-{uuid.uuid4().hex[:12]}", cid, self.now(), kind, actor, json.dumps(body, default=str)))
 
     def get(self, cid: str) -> dict:
         r = self.db.execute("SELECT body FROM tpa_claims WHERE id=?", (cid,)).fetchone()
@@ -55,7 +58,20 @@ class Claims:
         c = json.loads(r[0])
         c["events"] = [{"at": e[0], "kind": e[1], "actor": e[2], **json.loads(e[3])} for e in
                        self.db.execute("SELECT at, kind, actor, body FROM tpa_events WHERE claim=? ORDER BY at", (cid,)).fetchall()]
+        c["clocks"] = _clocks.clocks(c["events"], self.now())
+        c["clock"] = _clocks.current(c["clocks"])
         return c
+
+    def now(self) -> float:
+        return time.time()
+
+    def _events(self, cid: str) -> list[dict]:
+        return [{"at": a, "kind": k} for a, k in
+                self.db.execute("SELECT at, kind FROM tpa_events WHERE claim=? ORDER BY at", (cid,)).fetchall()]
+
+    def timeliness(self) -> dict:
+        ids = [r[0] for r in self.db.execute("SELECT id FROM tpa_claims").fetchall()]
+        return _clocks.summary([_clocks.clocks(self._events(i), self.now()) for i in ids])
 
     def list(self, state: str | None = None) -> list[dict]:
         q = "SELECT body FROM tpa_claims" + (" WHERE state=?" if state else "") + " ORDER BY created DESC LIMIT 200"
@@ -64,18 +80,23 @@ class Claims:
             c = json.loads(b)
             out.append({k: c.get(k) for k in ("id", "created", "state", "patient", "hospital", "policy_id", "approved_total",
                                                "estimate", "proposed_settlement", "settled_amount")})
+            out[-1]["clock"] = _clocks.current(_clocks.clocks(self._events(c["id"]), self.now()))
+            out[-1]["waiting_period_blocking"] = bool((c.get("eligibility") or {}).get("blocking"))
         return out
 
     # ------------------------------------------------------------------ steps
     def request(self, actor: str, patient: str, hospital: str, policy: dict, policy_id: str, diagnosis: str,
-                estimate: float, planned_days: int | None = None, encounter_id: str | None = None) -> dict:
+                estimate: float, planned_days: int | None = None, encounter_id: str | None = None, policy_start: str | None = None,
+                admission_date: str | None = None, declared: list[str] | None = None) -> dict:
         if estimate <= 0:
             raise ClaimError("the pre-authorisation estimate must be more than zero")
         si = float(policy.get("sum_insured") or 0) - float(policy.get("used_sum_insured") or 0)
         c = {"id": f"tpa-{uuid.uuid4().hex[:10]}", "created": time.time(), "state": "requested", "patient": patient,
              "hospital": hospital, "policy_id": policy_id, "policy": policy, "diagnosis": diagnosis, "encounter_id": encounter_id,
              "estimate": _r(estimate), "planned_days": planned_days, "requested_by": actor, "approved_total": 0.0,
-             "sum_insured_left": _r(si), "notes": []}
+             "sum_insured_left": _r(si), "notes": [], "policy_start": policy_start or policy.get("policy_start"),
+             "admission_date": admission_date,
+             "eligibility": _eligibility(policy, diagnosis, policy_start, admission_date, declared)}
         if estimate > si:
             c["notes"].append(f"Estimate {estimate:,.2f} is above the sum insured left ({si:,.2f}); at most {si:,.2f} can be approved.")
         with self.lock:
@@ -99,6 +120,9 @@ class Claims:
             raise ClaimError("the approved amount must be more than zero")
         if amount > c["sum_insured_left"] + 0.005:
             raise ClaimError(f"{amount:,.2f} is above the sum insured left ({c['sum_insured_left']:,.2f})")
+        if (c.get("eligibility") or {}).get("blocking") and c["state"] in ("requested", "query") and not note.strip():
+            raise ClaimError("a waiting period is not served for this diagnosis: deny citing the clause, "
+                             "or write why you are approving anyway")
         kind = "EnhancementApproved" if c["state"] == "enhancement_requested" else "PreauthApproved"
         c.update(state="approved", approved_total=_r(amount))
         with self.lock:

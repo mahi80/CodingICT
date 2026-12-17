@@ -86,3 +86,53 @@ def test_api_round_trip(tmp_path, monkeypatch):
     assert cl.post("/tpa/claims", json={"patient": "P", "hospital": "H", "policy_id": "nope", "diagnosis": "dx",
                                         "estimate": 1}).status_code == 404
     api.ws.cache_clear(); tpa_api._claims.cache_clear()
+
+
+# ---------------------------------------------------------------- IRDAI clocks and waiting periods
+from codingict.tpa import clocks as clk
+from codingict.tpa.eligibility import check as eligibility
+
+PED = json.loads((ROOT / "data/policies/demo-policy-ped.json").read_text())
+
+
+def test_clock_statuses_from_events():
+    t0 = 1_000_000.0
+    ev = [{"at": t0, "kind": "PreauthRequested"}]
+    assert clk.clocks(ev, t0 + 10 * 60)[0]["status"] == "running"
+    assert clk.clocks(ev, t0 + 50 * 60)[0]["status"] == "due_soon"
+    assert clk.clocks(ev, t0 + 61 * 60)[0]["status"] == "overdue"
+    ev2 = ev + [{"at": t0 + 20 * 60, "kind": "QueryRaised"}, {"at": t0 + 55 * 60, "kind": "PreauthApproved"}]
+    c = clk.clocks(ev2, t0 + 5 * 3600)
+    assert c[0]["status"] == "met" and c[0]["minutes_used"] == 55.0      # a query does not stop the clock
+    ev3 = ev2 + [{"at": t0 + 9000, "kind": "FinalBillSubmitted"}, {"at": t0 + 9000 + 4 * 3600, "kind": "Settled"}]
+    d = clk.clocks(ev3, t0 + 99999)[1]
+    assert d["clock"] == "discharge" and d["status"] == "breached" and d["limit_minutes"] == 180
+    s = clk.summary([clk.clocks(ev3, t0 + 99999)])
+    assert s["decided"] == 2 and s["on_time"] == 1 and s["breached"] == 1 and s["on_time_pct"] == 50.0
+
+
+def test_claim_carries_running_clock_and_desk_summary(c):
+    k = _new(c)
+    assert k["clock"]["clock"] == "preauth" and k["clock"]["status"] == "running"
+    c.now = lambda: k["created"] + 2 * 3600
+    assert c.get(k["id"])["clock"]["status"] == "overdue"
+    assert c.list()[0]["clock"]["status"] == "overdue"
+    k = c.approve(k["id"], DESK, 30000)
+    assert k["clock"] is None and k["clocks"][0]["status"] == "breached"
+    assert c.timeliness()["breached"] == 1
+
+
+def test_waiting_periods_reported_and_override_needs_a_note(c):
+    e = eligibility(PED, "primary osteoarthritis right knee, planned knee replacement", admission="2026-12-01")
+    rules = {f["rule"]: f["status"] for f in e["findings"]}
+    assert rules["Joint replacement, 24 months"] == "not_served"
+    assert rules["pre-existing disease: osteoarthritis"] == "not_served"
+    assert rules["30-day initial wait"] == "served" and e["blocking"]
+    assert not eligibility(PED, "dengue fever", admission="2026-12-01")["blocking"]
+    assert eligibility({**PED, "policy_start": None}, "osteoarthritis", admission="2026-12-01")["needs_start_date"]
+    k = c.request(DOCTOR, "Demo Patient 2", "Demo Hospital (fictional)", PED, "demo-policy-ped",
+                  "osteoarthritis knee, total knee replacement", 250000, 4, admission_date="2026-12-01")
+    assert k["eligibility"]["blocking"]
+    with pytest.raises(ClaimError):
+        c.approve(k["id"], DESK, 200000)
+    assert c.approve(k["id"], DESK, 200000, "condition not declared and not present before the policy; see records")["state"] == "approved"

@@ -10,10 +10,28 @@ type Claim = {
   approved_total: number; sum_insured_left?: number; proposed_settlement?: number; settled_amount?: number; patient_share?: number;
   notes?: string[]; discharge_notes?: string[]; policy_estimate?: { payable: number; billed: number };
   final_bill?: { checks: { findings: string[] }; risk: { code: string; what: string; rule_out_first: string }[] };
-  events?: Ev[];
+  events?: Ev[]; clock?: Clock | null; clocks?: Clock[]; waiting_period_blocking?: boolean;
+  eligibility?: { findings: { rule: string; clause: string; status: string; detail: string }[]; blocking: boolean; advice: string };
 };
+type Clock = { clock: string; label: string; started: number; due: number; limit_minutes: number; stopped: number | null;
+  minutes_used: number; minutes_left: number | null; status: "running" | "due_soon" | "overdue" | "met" | "breached" };
+type Timeliness = { decided: number; on_time: number; on_time_pct: number | null; overdue_now: number; breached: number; source: string };
 type Policy = { id: string; source: string | null; synthetic: boolean };
 
+const CLOCK: Record<Clock["status"], [string, string]> = {
+  running: ["on time", "#1f7a4d"], due_soon: ["due soon", "#a86200"], overdue: ["over the limit", "#b42318"],
+  met: ["within the limit", "#1f7a4d"], breached: ["missed the limit", "#b42318"],
+};
+function left(c: Clock, now: number) {
+  const m = Math.round((c.due - now) / 60);
+  if (c.stopped) return `${c.minutes_used} of ${c.limit_minutes} min used`;
+  return m >= 0 ? `${m} min left of ${c.limit_minutes}` : `${-m} min over ${c.limit_minutes}`;
+}
+function ClockTag({ c, now }: { c?: Clock | null; now: number }) {
+  if (!c) return <span className="muted small">no clock running</span>;
+  const live: Clock["status"] = c.stopped ? c.status : now > c.due ? "overdue" : (now - c.started) >= 0.75 * c.limit_minutes * 60 ? "due_soon" : "running";
+  return <span style={{ color: CLOCK[live][1], fontWeight: 600 }} title={`IRDAI limit: ${c.limit_minutes} minutes`}>{c.label}: {left(c, now)}</span>;
+}
 const money = (n?: number | null) => (n ?? 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const STATE: Record<string, [string, string]> = {
   requested: ["Pre-auth requested", "#a86200"], approved: ["Approved", "#1f7a4d"], enhancement_requested: ["Enhancement requested", "#a86200"],
@@ -57,9 +75,14 @@ export default function TpaPage() {
   const [words, setWords] = useState("");
   const [clause, setClause] = useState("");
   const [bill, setBill] = useState("");
+  const [admission, setAdmission] = useState(() => new Date().toISOString().slice(0, 10));
+  const [times, setTimes] = useState<Timeliness | null>(null);
+  const [now, setNow] = useState(() => Date.now() / 1000);
+  useEffect(() => { const t = setInterval(() => setNow(Date.now() / 1000), 30_000); return () => clearInterval(t); }, []);
 
   const load = useCallback(async () => {
     setList(await call<Claim[]>("/tpa/claims").catch(() => []));
+    setTimes(await call<Timeliness>("/tpa/timeliness").catch(() => null));
   }, []);
   useEffect(() => {
     load();
@@ -81,6 +104,14 @@ export default function TpaPage() {
         <h1>Cashless claims</h1>
         <p className="muted">Pre-authorisation, enhancement, final bill and settlement for an Indian TPA desk. The system prepares every figure from the policy and the bill; a person approves and settles, and never the person who raised the request. Synthetic policies and bills only.</p>
       </div>
+      {times && (
+        <div className="card row" style={{ gap: 28 }} title={times.source}>
+          <div><div className="muted small">Decided within the IRDAI limit</div><strong style={{ fontSize: 20 }}>{times.on_time_pct == null ? "none yet" : `${times.on_time_pct}%`}</strong> <span className="muted small">{times.on_time} of {times.decided}</span></div>
+          <div><div className="muted small">Over the limit now</div><strong style={{ fontSize: 20, color: times.overdue_now ? "#b42318" : undefined }}>{times.overdue_now}</strong></div>
+          <div><div className="muted small">Missed the limit</div><strong style={{ fontSize: 20 }}>{times.breached}</strong></div>
+          <div className="muted small" style={{ maxWidth: 360 }}>Limits: 1 hour to decide a cashless request or enhancement, 3 hours for final authorisation at discharge (IRDAI, May 2024). A query to the hospital does not stop the clock.</div>
+        </div>
+      )}
       {err && <div className="err" role="alert">{err}</div>}
       <div className="grid g2" style={{ alignItems: "start" }}>
         <section className="card grid">
@@ -92,21 +123,23 @@ export default function TpaPage() {
               <select value={f.policy_id} onChange={(e) => setF({ ...f, policy_id: e.target.value })}>
                 {policies.map((p) => <option key={p.id} value={p.id}>{p.source ?? p.id}{p.synthetic ? " (synthetic)" : ""}</option>)}
               </select></label>
+            <label className="field"><span>Admission date</span><input type="date" value={admission} onChange={(e) => setAdmission(e.target.value)} /></label>
             <label className="field"><span>Estimate (INR)</span><input inputMode="decimal" value={f.estimate} onChange={(e) => setF({ ...f, estimate: e.target.value })} /></label>
           </div>
           <label className="field"><span>Diagnosis and planned treatment</span><input value={f.diagnosis} onChange={(e) => setF({ ...f, diagnosis: e.target.value })} /></label>
           <div className="row"><button className="primary" disabled={busy || !f.policy_id} onClick={() => act(() => call<Claim>("/tpa/claims", {
-            patient: f.patient, hospital: f.hospital, policy_id: f.policy_id, diagnosis: f.diagnosis, estimate: Number(f.estimate), planned_days: Number(f.planned_days) || null }))}>Request pre-auth</button></div>
+            patient: f.patient, hospital: f.hospital, policy_id: f.policy_id, diagnosis: f.diagnosis, estimate: Number(f.estimate), planned_days: Number(f.planned_days) || null, admission_date: admission || null }))}>Request pre-auth</button></div>
           <h2 style={{ margin: "8px 0 0" }}>Claims</h2>
           <table className="t">
-            <thead><tr><th>Claim</th><th>Patient</th><th>State</th><th style={{ textAlign: "right" }}>Approved</th></tr></thead>
+            <thead><tr><th>Claim</th><th>Patient</th><th>State</th><th>Time limit</th><th style={{ textAlign: "right" }}>Approved</th></tr></thead>
             <tbody>{list.map((c) => (
               <tr key={c.id} className={`click ${sel?.id === c.id ? "sel" : ""}`} onClick={() => open(c.id)}>
                 <td className="mono small">{c.id}</td><td>{c.patient}</td>
                 <td style={{ color: STATE[c.state]?.[1] }}>{STATE[c.state]?.[0] ?? c.state}</td>
+                <td className="small"><ClockTag c={c.clock} now={now} />{c.waiting_period_blocking && <div style={{ color: "#b42318" }}>waiting period not served</div>}</td>
                 <td style={{ textAlign: "right" }}>{money(c.approved_total)}</td>
               </tr>))}
-              {!list.length && <tr><td colSpan={4} className="muted">No claims yet. Request a pre-authorisation to start.</td></tr>}
+              {!list.length && <tr><td colSpan={5} className="muted">No claims yet. Request a pre-authorisation to start.</td></tr>}
             </tbody>
           </table>
         </section>
@@ -124,6 +157,13 @@ export default function TpaPage() {
               {sel.proposed_settlement != null && <div><div className="muted small">Proposed settlement</div><strong style={{ fontSize: 20 }}>{money(sel.proposed_settlement)}</strong></div>}
               {sel.settled_amount != null && <div><div className="muted small">Settled</div><strong style={{ fontSize: 20 }}>{money(sel.settled_amount)}</strong></div>}
             </div>
+            <div className="small"><ClockTag c={sel.clock} now={now} /></div>
+            {!!sel.eligibility?.findings.length && (
+              <div className={sel.eligibility.blocking ? "err" : "card"} role="status" style={{ padding: 10 }}>
+                <strong>Waiting periods.</strong> {sel.eligibility.advice}
+                <ul className="small" style={{ margin: "4px 0 0" }}>{sel.eligibility.findings.map((x) => <li key={x.rule}>{x.detail} <span className="muted">({x.clause})</span></li>)}</ul>
+              </div>
+            )}
             {[...(sel.notes ?? []), ...(sel.discharge_notes ?? []), ...(sel.final_bill?.checks.findings ?? [])].map((n, k) => <div key={k} className="err" role="status">{n}</div>)}
             {!!sel.final_bill?.risk.length && (
               <ul className="small" style={{ margin: 0 }}>{sel.final_bill.risk.map((r) => <li key={r.code}><strong>Worth a second look:</strong> {r.what} <span className="muted">Rule out first: {r.rule_out_first}.</span></li>)}</ul>
@@ -133,10 +173,10 @@ export default function TpaPage() {
               <div className="grid">
                 <div className="row">
                   <input inputMode="decimal" placeholder={`Amount, up to ${money(Math.min(sel.estimate, sel.sum_insured_left ?? sel.estimate))}`} value={amt} onChange={(e) => setAmt(e.target.value)} />
-                  <button className="primary" disabled={busy || !amt} onClick={() => go("approve", { amount: Number(amt) })}>Approve</button>
+                  <button className="primary" disabled={busy || !amt} onClick={() => go("approve", { amount: Number(amt), note: words })}>Approve</button>
                 </div>
                 <div className="row">
-                  <input placeholder="Question for the hospital, or reason to deny" value={words} onChange={(e) => setWords(e.target.value)} style={{ flex: 1 }} />
+                  <input placeholder={sel.eligibility?.blocking ? "Reason to approve despite the waiting period, a question, or a reason to deny" : "Question for the hospital, or reason to deny"} value={words} onChange={(e) => setWords(e.target.value)} style={{ flex: 1 }} />
                   <input placeholder="Policy clause (for a denial)" value={clause} onChange={(e) => setClause(e.target.value)} />
                 </div>
                 <div className="row">
