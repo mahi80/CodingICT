@@ -104,7 +104,7 @@ def _permission_for(method: str, path: str) -> str | None:
         return "review:write"
     if path.endswith("/query/answer"):
         return "review:write"
-    if (path.startswith("/tpa/claims/") and path.endswith(("/approve", "/deny", "/settle", "/pay", "/assign"))) or path == "/tpa/reconcile":
+    if (path.startswith("/tpa/claims/") and path.endswith(("/approve", "/deny", "/settle", "/pay", "/assign", "/instruct-payment", "/confirm-payment", "/fail-payment", "/appeal-decision"))) or path == "/tpa/reconcile":
         return "review:write"
     return "encounters:write"
 

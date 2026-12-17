@@ -191,7 +191,7 @@ def test_reimbursement_claim_from_bills_to_settlement(c):
 def test_reimbursement_within_waiting_period_needs_a_reason_to_pay(c):
     k = c.reimburse("patient:p4", "Demo Patient 4", "Demo Hospital (fictional)", PED, "demo-policy-ped",
                     "osteoarthritis knee, total knee replacement", BILL, 3, admission_date="2026-12-01")
-    assert k["eligibility"]["blocking"] and any("waiting period" in n for n in k["discharge_notes"])
+    assert k["eligibility"]["blocking"] and any("Not eligible" in n for n in k["discharge_notes"])
     for d in k["documents"]["missing"]:
         k = c.add_document(k["id"], "patient:p4", d, f"{d}.pdf")
     with pytest.raises(ClaimError):
@@ -224,18 +224,79 @@ def test_approval_limit_assignment_and_ageing(c):
 def test_payment_tds_advice_and_reconciliation(c):
     k = _settled(c)
     with pytest.raises(ClaimError):
-        c.pay(k["id"], DESK, "UTR123456789", "2026-12-18", 10)          # settler cannot also pay
+        c.instruct_payment(k["id"], DESK, 10)                          # settler cannot also release the payment
+    i = c.instruct_payment(k["id"], "finance@tpa.example", 10)
+    assert i["state"] == "payment_instructed" and i["payment"]["tds"] == round(k["settled_amount"] * 0.10, 2)
     with pytest.raises(ClaimError):
-        c.pay(k["id"], "finance@tpa.example", "x", "2026-12-18", 10)     # bad UTR
-    p = c.pay(k["id"], "finance@tpa.example", "UTR123456789", "2026-12-18", 10)
-    assert p["state"] == "paid" and p["payment"]["tds"] == round(k["settled_amount"] * 0.10, 2)
-    assert abs(p["payment"]["net"] + p["payment"]["tds"] - k["settled_amount"]) < 0.01
+        c.instruct_payment(k["id"], "finance@tpa.example", 10)         # one open instruction at a time: no double payment
+    with pytest.raises(ClaimError):
+        c.confirm_payment(k["id"], "bank@tpa.example", "x", "2026-12-18")
+    with pytest.raises(ClaimError):
+        c.confirm_payment(k["id"], "bank@tpa.example", "UTR123456789", "2026-12-18", amount=1.0)  # amount differs
+    p = c.confirm_payment(k["id"], "bank@tpa.example", "UTR123456789", "2026-12-18")
+    assert p["state"] == "paid" and abs(p["payment"]["net"] + p["payment"]["tds"] - k["settled_amount"]) < 0.01
     assert "UTR123456789" in p["advice"] and "TDS at 10%" in p["advice"]
+    assert c.confirm_payment(k["id"], "bank@tpa.example", "UTR123456789", "2026-12-18")["state"] == "paid"   # duplicate ack
     r = c.reconcile([{"date": "2026-12-19", "amount": str(p["payment"]["net"]), "ref": "XYZ999999999"},
                      {"date": "2026-12-19", "amount": "77.00", "ref": "NOPE00000000"}], "finance@tpa.example")
     assert r["matched"] and r["matched"][0]["how"] == "amount and date"
     assert len(r["statement_rows_unmatched"]) == 1 and r["payments_not_in_statement"] == []
     assert c.get(k["id"])["payment"]["reconciled"]
+
+
+def test_failed_payment_then_new_instruction_and_statement_confirms(c):
+    k = _settled(c)
+    c.instruct_payment(k["id"], "finance@tpa.example", 0)
+    f = c.fail_payment(k["id"], "finance@tpa.example", "returned by the bank: account closed")
+    assert f["state"] == "payment_failed" and f["payment_history"][0]["status"] == "failed"
+    i = c.instruct_payment(k["id"], "finance@tpa.example", 0)
+    assert i["payment"]["instruction_id"].endswith("-p2")
+    import datetime as dt
+    day = dt.date.fromtimestamp(c.now()).isoformat()
+    r = c.reconcile([{"date": day, "amount": str(i["payment"]["net"]), "ref": "UTR888888888"}], "finance@tpa.example")
+    done = c.get(k["id"])
+    assert r["matched"] and done["state"] == "paid" and done["payment"]["utr"] == "UTR888888888"
+
+
+def test_denial_letter_appeal_and_grievance(c):
+    k = _new(c)
+    k = c.deny(k["id"], DESK, "Treatment is cosmetic", "Demo schedule 7.2: cosmetic procedures")
+    letter = c.denial_letter(k["id"])
+    assert "Demo schedule 7.2" in letter["text"] and "Insurance Ombudsman" in letter["text"] and letter["appeal_by"]
+    a = c.appeal(k["id"], DOCTOR, "The procedure is reconstructive after an injury; records attached")
+    assert a["state"] == "appeal" and not a["appeal"]["late"]
+    with pytest.raises(ClaimError):
+        c.decide_appeal(k["id"], DESK, "overturned", "agree")           # the denier cannot decide the appeal
+    with pytest.raises(ClaimError):
+        c.decide_appeal(k["id"], "lead@tpa.example", "maybe", "x")
+    d = c.decide_appeal(k["id"], "lead@tpa.example", "overturned", "Injury records support reconstruction")
+    assert d["state"] == "requested" and d["appeal"]["outcome"] == "overturned"
+    k2 = c.deny(_new(c)["id"], DESK, "Not covered", "Demo schedule 7.3")
+    c.appeal(k2["id"], DOCTOR, "please review")
+    u = c.decide_appeal(k2["id"], "lead@tpa.example", "upheld", "Exclusion clearly applies")
+    assert u["state"] == "denied_final"
+    g = c.grievance(k2["id"], "patient:demo", "I disagree with the exclusion")
+    assert g["grievances"][0]["channel"] == "insurer grievance cell"
+
+
+def test_coverage_check_at_preauth(c):
+    ok = c.request(DOCTOR, "Demo Patient 2", "Demo Hospital (fictional)", PED, "demo-policy-ped", "dengue fever", 30000, 3,
+                   admission_date="2026-12-01")
+    assert not ok["eligibility"]["blocking"] and ok["eligibility"]["coverage"]["advice"] == "Policy in force and member matched."
+    stranger = c.request(DOCTOR, "Someone Else", "Demo Hospital (fictional)", PED, "demo-policy-ped", "dengue fever", 30000, 3,
+                         admission_date="2026-12-01")
+    assert stranger["eligibility"]["blocking"] and any("not listed as a member" in r for r in stranger["eligibility"]["reasons"])
+    late = c.request(DOCTOR, "Demo Patient 2", "Demo Hospital (fictional)", PED, "demo-policy-ped", "dengue fever", 30000, 3,
+                     admission_date="2027-11-01")
+    assert any("outside the cover period" in r for r in late["eligibility"]["reasons"])
+    with pytest.raises(ClaimError):
+        c.approve(late["id"], DESK, 20000)
+    lapsed = c.request(DOCTOR, "Demo Patient 2", "Demo Hospital (fictional)", {**PED, "status": "lapsed"}, "demo-policy-ped",
+                       "dengue fever", 30000, 3, admission_date="2026-12-01")
+    assert lapsed["eligibility"]["blocking"]
+    unknown = _new(c)                                                  # demo policy 1 has no dates or members: not checked
+    assert not unknown["eligibility"]["blocking"]
+    assert {f["status"] for f in unknown["eligibility"]["coverage"]["findings"]} >= {"not_checked"}
 
 
 def test_reconcile_by_utr_and_amount_mismatch(c):

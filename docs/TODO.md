@@ -105,9 +105,9 @@ Gaps the handoff names that the backlog did not already cover. Owner: A = this b
 | 62 | Canonical case model: one case ID across intake (Cases), coding encounter, e2e run, TPA claim, claim export and outbox; typed schemas with market, country, payer, product, service date, setting, tenant, organisation | WP-01, 5.1 | P0 | A (case links) + B (schemas) |
 | 63 | Organisation identity: hospitals, TPAs, insurers as verified organisations with memberships; replace the free-text `hospital:<name>` actor with an authenticated hospital user or service account | WP-02, 5.3 | P0 | B (identity) + A (TPA wiring) |
 | 64 | Transaction consistency: TPA claim state and outbox in one store (or a recoverable link); timeouts become "unknown, reconcile" | 5.4 | P0 | A |
-| 65 | Payment instruction and payment confirmation as separate events; failed and returned payments; no double payment on retry | WP-05.6 | P0 | A |
-| 66 | Denial letter with clause and evidence, appeal and grievance with deadlines, communication history | WP-05.7 | High | A |
-| 67 | Policy coverage check at pre-auth: policy active on admission date, member matches, sum insured left | 9.2 #1-2 | High | A |
+| 65 | Payment instruction and payment confirmation as separate events; failed and returned payments; no double payment on retry | WP-05.6 | **Done** (instruct, confirm by UTR or bank statement, fail and re-instruct, one open instruction at a time, duplicate confirmation ignored); live bank/finance connector open | A |
+| 66 | Denial letter with clause and evidence, appeal and grievance with deadlines, communication history | WP-05.7 | **Done** (letter with reason, clause, findings and review deadline; appeal decided by someone other than the denier; upheld or reopened; grievances logged); sending letters to the hospital/patient open | A |
+| 67 | Policy coverage check at pre-auth: policy active on admission date, member matches, sum insured left | 9.2 #1-2 | **Done** (status, cover period, member, sum insured; missing values reported as not checked; failure needs a reason to approve); live insurer member lookup open | A |
 | 68 | Enhancement keeps original and revised approvals separately with the delta and its documents | WP-05.3 | Medium | A |
 | 69 | Rule registry: effective dates, source, licence, author/reviewer/approver, status; no silent fallback to another market | 5.2 | P0 | B |
 | 70 | Document corrections: before/after value and reviewer for every OCR fix; versioned extractions; retention and deletion | 5.5 | High | A |

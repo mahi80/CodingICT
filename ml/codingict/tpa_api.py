@@ -75,6 +75,7 @@ class Preauth(BaseModel):
     policy_start: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
     admission_date: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
     declared: list[str] = Field(default_factory=list, max_length=20)
+    member_id: str | None = Field(default=None, max_length=40)
 
 
 class Amount(BaseModel):
@@ -139,6 +140,7 @@ class Reimbursement(BaseModel):
     policy_start: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
     admission_date: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
     declared: list[str] = Field(default_factory=list, max_length=20)
+    member_id: str | None = Field(default=None, max_length=40)
     accident: bool = False
 
 
@@ -149,7 +151,7 @@ def reimbursement(body: Reimbursement, x_user_email: str | None = Header(default
     policy = _call(load_policy, body.policy_id)
     return _call(claims().reimburse, f"patient:{body.patient.strip().lower()}", body.patient, body.hospital, policy,
                  body.policy_id, body.diagnosis, body.bill_text, body.room_days, body.policy_start, body.admission_date,
-                 [d[:80] for d in body.declared], body.accident)
+                 [d[:80] for d in body.declared], body.accident, body.member_id)
 
 
 @router.get("/timeliness")
@@ -168,7 +170,7 @@ def preauth(body: Preauth, x_user_email: str | None = Header(default=None)) -> d
     policy = _call(load_policy, body.policy_id)
     return _call(claims().request, _hospital(body.hospital), body.patient, body.hospital, policy, body.policy_id, body.diagnosis,
                  body.estimate, body.planned_days, body.encounter_id, body.policy_start, body.admission_date,
-                 [d[:80] for d in body.declared])
+                 [d[:80] for d in body.declared], member_id=body.member_id)
 
 
 DEFAULT_LIMITS = {"coder": 100000.0, "auditor": 0.0, "supervisor": None, "tenant_admin": None, "platform_admin": None}
@@ -273,6 +275,61 @@ class Pay(BaseModel):
 def pay(cid: str, body: Pay, x_user_email: str | None = Header(default=None)) -> dict:
     tds = settings()["tds_pct"] if body.tds_pct is None else body.tds_pct
     return _call(claims().pay, cid, _who(x_user_email), body.utr, body.paid_on, tds, body.note)
+
+
+class Instruct(BaseModel):
+    tds_pct: float | None = Field(default=None, ge=0, le=30)
+    note: str = Field(default="", max_length=1000)
+
+
+@router.post("/claims/{cid}/instruct-payment")
+def instruct_payment(cid: str, body: Instruct, x_user_email: str | None = Header(default=None)) -> dict:
+    tds = settings()["tds_pct"] if body.tds_pct is None else body.tds_pct
+    return _call(claims().instruct_payment, cid, _who(x_user_email), tds, body.note)
+
+
+class Confirm(BaseModel):
+    utr: str = Field(max_length=30)
+    paid_on: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
+    amount: float | None = Field(default=None, ge=0, lt=1e9)
+
+
+@router.post("/claims/{cid}/confirm-payment")
+def confirm_payment(cid: str, body: Confirm, x_user_email: str | None = Header(default=None)) -> dict:
+    return _call(claims().confirm_payment, cid, _who(x_user_email), body.utr, body.paid_on, body.amount)
+
+
+@router.post("/claims/{cid}/fail-payment")
+def fail_payment(cid: str, body: Text, x_user_email: str | None = Header(default=None)) -> dict:
+    return _call(claims().fail_payment, cid, _who(x_user_email), body.text)
+
+
+@router.get("/claims/{cid}/denial-letter")
+def denial_letter(cid: str) -> dict:
+    return _call(claims().denial_letter, cid)
+
+
+@router.post("/claims/{cid}/appeal")
+def appeal(cid: str, body: Text, x_user_email: str | None = Header(default=None)) -> dict:
+    """Raised by the hospital or patient; recorded as the hospital's act."""
+    c = _call(claims().get, cid)
+    actor = f"patient:{c['patient'].strip().lower()}" if c.get("route") == "reimbursement" else _hospital(c["hospital"])
+    return _call(claims().appeal, cid, actor, body.text)
+
+
+class Decision(BaseModel):
+    outcome: str = Field(pattern="^(upheld|overturned)$")
+    note: str = Field(max_length=2000)
+
+
+@router.post("/claims/{cid}/appeal-decision")
+def appeal_decision(cid: str, body: Decision, x_user_email: str | None = Header(default=None)) -> dict:
+    return _call(claims().decide_appeal, cid, _who(x_user_email), body.outcome, body.note)
+
+
+@router.post("/claims/{cid}/grievance")
+def grievance(cid: str, body: Text, x_user_email: str | None = Header(default=None)) -> dict:
+    return _call(claims().grievance, cid, _who(x_user_email), body.text, body.clause or "insurer grievance cell")
 
 
 class Statement(BaseModel):

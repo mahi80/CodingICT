@@ -61,3 +61,46 @@ def check(policy: dict, diagnosis: str, policy_start=None, admission=None, decla
             "advice": ("A waiting period is not served: deny citing the clause, or approve with a written reason."
                        if blocking else "No waiting period blocks this request." if findings or start
                        else "The policy lists no waiting period that matches this diagnosis.")}
+
+
+def coverage(policy: dict, patient: str, admission=None, member_id: str | None = None) -> dict:
+    """Is the policy in force on the admission date, and is this patient a member of it?
+
+    Reads `policy_start`, `policy_end`, `status` and `members` ([{name, member_id}]) from the policy. A missing value
+    is reported as not checked, never assumed true or false.
+    """
+    adm = _date(admission) or dt.date.today()
+    start, end = _date(policy.get("policy_start")), _date(policy.get("policy_end"))
+    findings, blocking = [], False
+
+    def add(rule, status, detail):
+        nonlocal blocking
+        findings.append({"rule": rule, "status": status, "detail": detail, "clause": "policy schedule"})
+        blocking = blocking or status == "fails"
+
+    status = (policy.get("status") or "").lower()
+    if status:
+        add("policy status", "passes" if status == "active" else "fails", f"policy status is '{status}'")
+    else:
+        add("policy status", "not_checked", "the policy does not state its status")
+    if start and end:
+        ok = start <= adm <= end
+        add("cover period", "passes" if ok else "fails",
+            f"admission {adm} is {'within' if ok else 'outside'} the cover period {start} to {end}")
+    else:
+        add("cover period", "not_checked", "policy start or end date missing")
+    members = policy.get("members")
+    if members:
+        key = " ".join(re.sub(r"[^a-z ]", " ", (patient or "").lower()).split())
+        hit = next((m for m in members if (member_id and m.get("member_id") == member_id)
+                    or " ".join(re.sub(r"[^a-z ]", " ", str(m.get("name", "")).lower()).split()) == key), None)
+        add("member", "passes" if hit else "fails",
+            f"{patient} is {'member ' + str(hit.get('member_id')) if hit else 'not listed as a member'} of this policy")
+    else:
+        add("member", "not_checked", "the policy lists no members")
+    si_left = float(policy.get("sum_insured") or 0) - float(policy.get("used_sum_insured") or 0)
+    add("sum insured left", "passes" if si_left > 0 else "fails", f"{si_left:,.2f} of the sum insured is left")
+    return {"findings": findings, "blocking": blocking,
+            "advice": "Coverage check failed: deny citing the schedule, or write why you approve." if blocking
+            else "Policy in force and member matched." if all(f["status"] == "passes" for f in findings)
+            else "Some coverage details could not be checked; confirm them with the insurer."}

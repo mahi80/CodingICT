@@ -17,7 +17,11 @@ type Claim = {
   documents_requested?: { missing: string[]; remind_on: string };
   letter?: { text: string; remind_on: string };
   events?: Ev[]; clock?: Clock | null; clocks?: Clock[]; waiting_period_blocking?: boolean;
-  eligibility?: { findings: { rule: string; clause: string; status: string; detail: string }[]; blocking: boolean; advice: string };
+  eligibility?: { findings: { rule: string; clause: string; status: string; detail: string }[]; blocking: boolean; advice: string;
+    coverage?: { findings: { rule: string; status: string; detail: string }[]; blocking: boolean; advice: string } };
+  payment_history?: { failed_reason?: string }[];
+  appeal?: { grounds: string; late: boolean; outcome?: string; note?: string };
+  grievances?: { text: string; channel: string; at: number }[];
 };
 type Clock = { clock: string; label: string; started: number; due: number; limit_minutes: number; stopped: number | null;
   minutes_used: number; minutes_left: number | null; status: "running" | "due_soon" | "overdue" | "met" | "breached" };
@@ -41,11 +45,11 @@ function ClockTag({ c, now }: { c?: Clock | null; now: number }) {
 const money = (n?: number | null) => (n ?? 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const STATE: Record<string, [string, string]> = {
   requested: ["Pre-auth requested", "#a86200"], approved: ["Approved", "#1f7a4d"], enhancement_requested: ["Enhancement requested", "#a86200"],
-  discharged: ["Final bill in, to settle", "#3b5bdb"], query: ["Query to hospital", "#a86200"], settled: ["Settled, to pay", "#3b5bdb"], paid: ["Paid", "#1f7a4d"], denied: ["Denied", "#b42318"],
+  discharged: ["Final bill in, to settle", "#3b5bdb"], query: ["Query to hospital", "#a86200"], settled: ["Settled, to pay", "#3b5bdb"], paid: ["Paid", "#1f7a4d"], payment_instructed: ["Payment sent to bank", "#3b5bdb"], payment_failed: ["Payment failed", "#b42318"], appeal: ["Appeal open", "#a86200"], denied_final: ["Denied after appeal", "#b42318"], denied: ["Denied", "#b42318"],
 };
 const EVENT: Record<string, string> = {
   PreauthRequested: "Pre-auth requested", PreauthApproved: "Pre-auth approved", EnhancementRequested: "Enhancement requested",
-  EnhancementApproved: "Enhancement approved", FinalBillSubmitted: "Final bill submitted", DocumentReceived: "Document received", DocumentsRequested: "Missing documents requested", Assigned: "Assigned", Unassigned: "Unassigned", Paid: "Paid", Reconciled: "Matched in bank statement", ReimbursementSubmitted: "Reimbursement claim submitted", Settled: "Settled", QueryRaised: "Query raised", Denied: "Denied",
+  EnhancementApproved: "Enhancement approved", FinalBillSubmitted: "Final bill submitted", DocumentReceived: "Document received", DocumentsRequested: "Missing documents requested", Assigned: "Assigned", Unassigned: "Unassigned", Paid: "Paid", PaymentInstructed: "Payment instruction sent", PaymentConfirmed: "Payment confirmed by bank", PaymentFailed: "Payment failed", AppealRaised: "Appeal raised", AppealDecided: "Appeal decided", GrievanceRecorded: "Grievance recorded", Reconciled: "Matched in bank statement", ReimbursementSubmitted: "Reimbursement claim submitted", Settled: "Settled", QueryRaised: "Query raised", Denied: "Denied",
 };
 const DEMO_BILL = `SYNTHETIC DEMO DATA - not a real patient
 Demo Hospital (fictional)
@@ -231,10 +235,13 @@ export default function TpaPage() {
               {sel.settled_amount != null && <div><div className="muted small">Settled</div><strong style={{ fontSize: 20 }}>{money(sel.settled_amount)}</strong></div>}
             </div>
             <div className="small"><ClockTag c={sel.clock} now={now} /></div>
-            {!!sel.eligibility?.findings.length && (
+            {!!(sel.eligibility?.findings.length || sel.eligibility?.coverage) && (
               <div className={sel.eligibility.blocking ? "err" : "card"} role="status" style={{ padding: 10 }}>
-                <strong>Waiting periods.</strong> {sel.eligibility.advice}
-                <ul className="small" style={{ margin: "4px 0 0" }}>{sel.eligibility.findings.map((x) => <li key={x.rule}>{x.detail} <span className="muted">({x.clause})</span></li>)}</ul>
+                <strong>Eligibility.</strong> {sel.eligibility.advice}
+                <ul className="small" style={{ margin: "4px 0 0" }}>
+                  {(sel.eligibility.coverage?.findings ?? []).map((x) => <li key={"c" + x.rule} style={{ color: x.status === "fails" ? "#b42318" : undefined }}>{x.status === "not_checked" ? "Not checked: " : ""}{x.detail}</li>)}
+                  {sel.eligibility.findings.map((x) => <li key={x.rule}>{x.detail} <span className="muted">({x.clause})</span></li>)}
+                </ul>
               </div>
             )}
             {[...(sel.notes ?? []), ...(sel.discharge_notes ?? []), ...(sel.final_bill?.checks.findings ?? [])].map((n, k) => <div key={k} className="err" role="status">{n}</div>)}
@@ -289,16 +296,62 @@ export default function TpaPage() {
                 <button className="ghost" style={{ padding: "1px 8px" }} disabled={busy || !assignTo.includes("@")} onClick={() => go("assign", { to: assignTo })}>Assign</button>
               </div>
             )}
-            {sel.state === "settled" && (
+            {["settled", "payment_failed"].includes(sel.state) && (
               <div className="grid">
                 <h3 style={{ margin: "4px 0 0" }}>Payment to {sel.route === "reimbursement" ? "the patient" : "the hospital"}</h3>
+                {sel.state === "payment_failed" && <div className="err" role="status">The last payment failed: {sel.payment_history?.[sel.payment_history.length - 1]?.failed_reason}. Send a new instruction once the cause is fixed.</div>}
+                <div className="row">
+                  <input inputMode="decimal" style={{ maxWidth: 110 }} placeholder={`TDS ${desk?.tds_pct ?? 10}%`} value={pay.tds} onChange={(e) => setPay({ ...pay, tds: e.target.value })} aria-label="TDS percent" />
+                  <button className="primary" disabled={busy} onClick={() => go("instruct-payment", { tds_pct: pay.tds === "" ? null : Number(pay.tds) })}>Send payment instruction</button>
+                </div>
+                <p className="muted small" style={{ margin: 0 }}>Step 1 of 2. Nothing is paid until the bank confirms. The person who settled the claim cannot release its payment; the TDS rate is your finance team's setting.</p>
+              </div>
+            )}
+            {sel.state === "payment_instructed" && sel.payment && (
+              <div className="grid">
+                <h3 style={{ margin: "4px 0 0" }}>Waiting for the bank: {money(sel.payment.net)} to {sel.payment.payee}</h3>
                 <div className="row">
                   <input placeholder="Bank reference (UTR)" value={pay.utr} onChange={(e) => setPay({ ...pay, utr: e.target.value })} />
                   <input type="date" value={pay.paid_on} onChange={(e) => setPay({ ...pay, paid_on: e.target.value })} />
-                  <input inputMode="decimal" style={{ maxWidth: 110 }} placeholder={`TDS ${desk?.tds_pct ?? 10}%`} value={pay.tds} onChange={(e) => setPay({ ...pay, tds: e.target.value })} aria-label="TDS percent" />
-                  <button className="primary" disabled={busy || pay.utr.length < 6} onClick={() => go("pay", { utr: pay.utr, paid_on: pay.paid_on, tds_pct: pay.tds === "" ? null : Number(pay.tds) })}>Record payment</button>
+                  <button className="primary" disabled={busy || pay.utr.length < 6} onClick={() => go("confirm-payment", { utr: pay.utr, paid_on: pay.paid_on })}>Confirm payment</button>
                 </div>
-                <p className="muted small" style={{ margin: 0 }}>The person who settled the claim cannot release its payment. TDS rate is your finance team's setting.</p>
+                <div className="row">
+                  <input placeholder="Why it failed (returned, wrong account…)" value={words} onChange={(e) => setWords(e.target.value)} style={{ flex: 1 }} />
+                  <button disabled={busy || !words} onClick={() => go("fail-payment", { text: words })}>Mark failed</button>
+                </div>
+                <p className="muted small" style={{ margin: 0 }}>Step 2 of 2. Or paste the bank statement under Bank reconciliation: a matching line confirms it.</p>
+              </div>
+            )}
+            {sel.state === "denied" && (
+              <div className="grid">
+                <div className="row">
+                  <button disabled={busy} onClick={async () => { try { const l = await call<{ text: string }>(`/tpa/claims/${sel.id}/denial-letter`); setSel({ ...sel, letter: { text: l.text, remind_on: "" } }); } catch (e) { setErr((e as Error).message); } }}>Show denial letter</button>
+                </div>
+                <div className="row">
+                  <input placeholder="Grounds for appeal from the hospital or patient" value={words} onChange={(e) => setWords(e.target.value)} style={{ flex: 1 }} />
+                  <button disabled={busy || !words} onClick={() => go("appeal", { text: words })}>Record appeal</button>
+                </div>
+              </div>
+            )}
+            {sel.state === "appeal" && sel.appeal && (
+              <div className="grid">
+                <div className="small"><strong>Appeal{sel.appeal.late ? " (raised after the deadline)" : ""}:</strong> {sel.appeal.grounds}</div>
+                <div className="row">
+                  <input placeholder="Reason for the decision" value={words} onChange={(e) => setWords(e.target.value)} style={{ flex: 1 }} />
+                  <button className="primary" disabled={busy || !words} onClick={() => go("appeal-decision", { outcome: "overturned", note: words })}>Overturn: reopen the claim</button>
+                  <button disabled={busy || !words} onClick={() => go("appeal-decision", { outcome: "upheld", note: words })}>Uphold the denial</button>
+                </div>
+                <p className="muted small" style={{ margin: 0 }}>The person who denied the claim cannot decide its appeal.</p>
+              </div>
+            )}
+            {sel.state === "denied_final" && (
+              <div className="grid">
+                <div className="small">Denial upheld on appeal{sel.appeal?.note ? `: ${sel.appeal.note}` : ""}. Further complaints go to the insurer's grievance officer, then the Insurance Ombudsman.</div>
+                <div className="row">
+                  <input placeholder="Record a grievance (what, and through which channel)" value={words} onChange={(e) => setWords(e.target.value)} style={{ flex: 1 }} />
+                  <button disabled={busy || !words} onClick={() => go("grievance", { text: words })}>Record grievance</button>
+                </div>
+                {(sel.grievances ?? []).map((g, i) => <div key={i} className="muted small">{new Date(g.at * 1000).toLocaleDateString()}: {g.text} ({g.channel})</div>)}
               </div>
             )}
             {sel.payment && (

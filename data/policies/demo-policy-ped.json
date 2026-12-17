@@ -45,5 +45,21 @@
       "hypertension"
     ],
     "clause": "Demo schedule 5.3: declared pre-existing disease"
-  }
+  },
+  "status": "active",
+  "policy_end": "2027-09-30",
+  "members": [
+    {
+      "name": "Demo Patient 2",
+      "member_id": "DM-0002"
+    },
+    {
+      "name": "Demo Patient 4",
+      "member_id": "DM-0004"
+    },
+    {
+      "name": "Demo Patient PED",
+      "member_id": "DM-0099"
+    }
+  ]
 }

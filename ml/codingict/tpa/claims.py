@@ -21,14 +21,27 @@ import uuid
 from pathlib import Path
 
 from . import clocks as _clocks
-from .eligibility import check as _eligibility
+from .eligibility import check as _waiting, coverage as _coverage
 from . import documents as _docs
 
 OPEN = {"requested", "approved", "enhancement_requested", "discharged", "query"}
+CLOSED = {"paid", "denied_final"}
 
 
 class ClaimError(ValueError):
     pass
+
+
+def _eligibility(policy, diagnosis, patient, policy_start, admission, declared, member_id) -> dict:
+    """Waiting periods and coverage together; either one failing blocks approval without a written reason."""
+    w = _waiting(policy, diagnosis, policy_start, admission, declared)
+    cov = _coverage({**policy, "policy_start": policy_start or policy.get("policy_start")}, patient, admission, member_id)
+    reasons = [f["detail"] for f in w["findings"] if f["status"] == "not_served"] + \
+              [f["detail"] for f in cov["findings"] if f["status"] == "fails"]
+    return {**w, "coverage": cov, "waiting_blocking": w["blocking"], "blocking": w["blocking"] or cov["blocking"],
+            "reasons": reasons,
+            "advice": ("Not eligible as requested: " + "; ".join(reasons) + ". Deny citing the clause, or write why you approve.")
+            if reasons else w["advice"]}
 
 
 def _r(x: float) -> float:
@@ -97,7 +110,7 @@ class Claims:
     # ------------------------------------------------------------------ steps
     def request(self, actor: str, patient: str, hospital: str, policy: dict, policy_id: str, diagnosis: str,
                 estimate: float, planned_days: int | None = None, encounter_id: str | None = None, policy_start: str | None = None,
-                admission_date: str | None = None, declared: list[str] | None = None) -> dict:
+                admission_date: str | None = None, declared: list[str] | None = None, member_id: str | None = None) -> dict:
         if estimate <= 0:
             raise ClaimError("the pre-authorisation estimate must be more than zero")
         si = float(policy.get("sum_insured") or 0) - float(policy.get("used_sum_insured") or 0)
@@ -106,7 +119,7 @@ class Claims:
              "estimate": _r(estimate), "planned_days": planned_days, "requested_by": actor, "approved_total": 0.0,
              "sum_insured_left": _r(si), "notes": [], "policy_start": policy_start or policy.get("policy_start"),
              "admission_date": admission_date,
-             "eligibility": _eligibility(policy, diagnosis, policy_start, admission_date, declared)}
+             "eligibility": _eligibility(policy, diagnosis, patient, policy_start, admission_date, declared, member_id)}
         if estimate > si:
             c["notes"].append(f"Estimate {estimate:,.2f} is above the sum insured left ({si:,.2f}); at most {si:,.2f} can be approved.")
         with self.lock:
@@ -117,7 +130,7 @@ class Claims:
 
     def reimburse(self, actor: str, patient: str, hospital: str, policy: dict, policy_id: str, diagnosis: str, bill_text: str,
                   room_days: int | None = None, policy_start: str | None = None, admission_date: str | None = None,
-                  declared: list[str] | None = None, accident: bool = False) -> dict:
+                  declared: list[str] | None = None, accident: bool = False, member_id: str | None = None) -> dict:
         """A claim the patient files after paying the hospital: no pre-auth, no approved amount, no IRDAI hour clock.
         It is assessed straight from the bills, capped by the sum insured left, and needs the reimbursement checklist."""
         si = float(policy.get("sum_insured") or 0) - float(policy.get("used_sum_insured") or 0)
@@ -126,7 +139,7 @@ class Claims:
              "encounter_id": None, "estimate": 0.0, "planned_days": room_days, "requested_by": actor, "approved_total": 0.0,
              "sum_insured_left": _r(si), "notes": [], "policy_start": policy_start or policy.get("policy_start"),
              "admission_date": admission_date, "accident": accident,
-             "eligibility": _eligibility(policy, diagnosis, policy_start, admission_date, declared)}
+             "eligibility": _eligibility(policy, diagnosis, patient, policy_start, admission_date, declared, member_id)}
         with self.lock:
             self._save(c)
             self.db.commit()
@@ -160,8 +173,8 @@ class Claims:
         if amount > c["sum_insured_left"] + 0.005:
             raise ClaimError(f"{amount:,.2f} is above the sum insured left ({c['sum_insured_left']:,.2f})")
         if (c.get("eligibility") or {}).get("blocking") and c["state"] in ("requested", "query") and not note.strip():
-            raise ClaimError("a waiting period is not served for this diagnosis: deny citing the clause, "
-                             "or write why you are approving anyway")
+            raise ClaimError("the eligibility check failed (" + "; ".join(c["eligibility"].get("reasons") or ["waiting period"])
+                             + "): deny citing the clause, or write why you are approving anyway")
         self._limit(amount, limit, "approval")
         kind = "EnhancementApproved" if c["state"] == "enhancement_requested" else "PreauthApproved"
         c.update(state="approved", approved_total=_r(amount))
@@ -227,7 +240,8 @@ class Claims:
         proposed = _r(min(payable, c["sum_insured_left"] if reimb else c["approved_total"], c["sum_insured_left"]))
         gap = []
         if (c.get("eligibility") or {}).get("blocking"):
-            gap.append("A waiting period is not served for this diagnosis: settle at zero citing the clause, or write why you pay.")
+            gap.append("Not eligible as requested (" + "; ".join(c["eligibility"].get("reasons") or ["waiting period"])
+                       + "): settle at zero citing the clause, or write why you pay.")
         if not reimb and payable > c["approved_total"] + 0.005:
             gap.append(f"The policy would pay {payable:,.2f} but only {c['approved_total']:,.2f} was approved: "
                        "an enhancement is needed for the rest, or the patient pays it.")
@@ -249,7 +263,8 @@ class Claims:
         self._limit(amount, limit, "settlement")
         cap = c["sum_insured_left"] if c.get("route") == "reimbursement" else min(c["approved_total"], c["sum_insured_left"])
         if (c.get("eligibility") or {}).get("blocking") and amount > 0 and not note.strip():
-            raise ClaimError("a waiting period is not served for this diagnosis: settle at zero citing the clause, or write why you pay")
+            raise ClaimError("the eligibility check failed (" + "; ".join(c["eligibility"].get("reasons") or ["waiting period"])
+                             + "): settle at zero citing the clause, or write why you pay")
         if amount < 0 or amount > cap + 0.005:
             raise ClaimError(f"the settlement must be between 0 and {cap:,.2f} (approved amount and sum insured left)")
         if not c["documents"]["complete"] and not note.strip():
@@ -318,52 +333,157 @@ class Claims:
         return self.get(cid)
 
     # ------------------------------------------------------------------ payment and reconciliation
-    def pay(self, cid: str, actor: str, utr: str, paid_on: str, tds_pct: float = 0.0, note: str = "") -> dict:
-        """Record the bank payment to the hospital (or, for reimbursement, the patient). TDS is withheld at the rate the
-        finance team sets; this records it and does not decide it."""
-        import datetime as dt
+    def instruct_payment(self, cid: str, actor: str, tds_pct: float = 0.0, note: str = "") -> dict:
+        """Step 1: a payment instruction to the bank or finance system. Nothing is paid until a confirmation arrives.
+        One instruction may be open at a time, so a retry can never pay twice."""
         c = self.get(cid)
-        if c["state"] != "settled":
-            raise ClaimError("payment comes after settlement")
+        if c["state"] not in ("settled", "payment_failed"):
+            raise ClaimError("a payment instruction comes after settlement (or after a failed payment)")
         if actor.lower() == (c.get("settled_by") or "").lower():
-            raise ClaimError("the person who settled the claim cannot also release the payment")
-        if not re.fullmatch(r"[A-Za-z0-9]{6,30}", utr or ""):
-            raise ClaimError("enter the bank reference (UTR): 6 to 30 letters or digits")
-        dt.date.fromisoformat(paid_on)
+            raise ClaimError("the person who settled the claim cannot also release its payment")
         if not 0 <= tds_pct <= 30:
             raise ClaimError("TDS rate must be between 0 and 30 percent")
         gross = c["settled_amount"]
         tds = _r(gross * tds_pct / 100)
         payee = c["hospital"] if c.get("route") != "reimbursement" else c["patient"]
-        c.update(state="paid", payment={"utr": utr.upper(), "paid_on": paid_on, "gross": gross, "tds_pct": tds_pct, "tds": tds,
-                                        "net": _r(gross - tds), "payee": payee, "by": actor, "reconciled": False})
+        tries = len(c.get("payment_history") or [])
+        ins = {"instruction_id": f"{cid}-p{tries + 1}", "gross": gross, "tds_pct": tds_pct, "tds": tds, "net": _r(gross - tds),
+               "payee": payee, "instructed_by": actor, "instructed_at": self.now(), "status": "instructed", "reconciled": False}
+        c.update(state="payment_instructed", payment=ins)
         with self.lock:
-            self._save(c); self._event(cid, "Paid", actor, {"amount": c["payment"]["net"], "utr": utr.upper(), "tds": tds,
-                                                             "note": note}); self.db.commit()
+            self._save(c)
+            self._event(cid, "PaymentInstructed", actor, {"amount": ins["net"], "instruction_id": ins["instruction_id"],
+                                                          "tds": tds, "note": note})
+            self.db.commit()
+        return self.get(cid)
+
+    def confirm_payment(self, cid: str, actor: str, utr: str, paid_on: str, amount: float | None = None) -> dict:
+        """Step 2: the bank's confirmation (UTR and date). The same UTR again is accepted once and ignored after."""
+        import datetime as dt
+        c = self.get(cid)
+        p = c.get("payment") or {}
+        if c["state"] == "paid" and p.get("utr") == (utr or "").upper():
+            return c                                                   # duplicate confirmation: no second payment
+        if c["state"] != "payment_instructed":
+            raise ClaimError("there is no open payment instruction to confirm")
+        if not re.fullmatch(r"[A-Za-z0-9]{6,30}", utr or ""):
+            raise ClaimError("enter the bank reference (UTR): 6 to 30 letters or digits")
+        dt.date.fromisoformat(paid_on)
+        if amount is not None and abs(amount - p["net"]) >= 0.01:
+            raise ClaimError(f"the bank paid {amount:,.2f} but the instruction was for {p['net']:,.2f}: mark it failed or investigate")
+        p.update(status="paid", utr=utr.upper(), paid_on=paid_on, confirmed_by=actor, confirmed_at=self.now())
+        c.update(state="paid", payment=p)
+        with self.lock:
+            self._save(c); self._event(cid, "PaymentConfirmed", actor, {"amount": p["net"], "utr": p["utr"]}); self.db.commit()
         out = self.get(cid)
         out["advice"] = payment_advice(out)
         return out
+
+    def fail_payment(self, cid: str, actor: str, reason: str) -> dict:
+        """The bank rejected or returned the payment. The claim stays settled; a new instruction can be raised."""
+        c = self.get(cid)
+        if c["state"] not in ("payment_instructed", "paid"):
+            raise ClaimError("there is no payment to mark as failed")
+        if not reason.strip():
+            raise ClaimError("say why the payment failed (for example, wrong account or returned by the bank)")
+        p = {**c["payment"], "status": "failed", "failed_reason": reason, "failed_at": self.now()}
+        c["payment_history"] = (c.get("payment_history") or []) + [p]
+        c.update(state="payment_failed", payment=None)
+        with self.lock:
+            self._save(c); self._event(cid, "PaymentFailed", actor, {"reason": reason, "instruction_id": p["instruction_id"]})
+            self.db.commit()
+        return self.get(cid)
+
+    def pay(self, cid: str, actor: str, utr: str, paid_on: str, tds_pct: float = 0.0, note: str = "") -> dict:
+        """Kept for older callers: an instruction and its confirmation recorded together by the same person."""
+        self.instruct_payment(cid, actor, tds_pct, note)
+        return self.confirm_payment(cid, actor, utr, paid_on)
+
+    # ------------------------------------------------------------------ denial letter, appeal, grievance
+    APPEAL_DAYS = 30
+
+    def denial_letter(self, cid: str) -> dict:
+        import datetime as dt
+        c = self.get(cid)
+        d = next((e for e in reversed(c["events"]) if e["kind"] == "Denied"), None)
+        if not d:
+            raise ClaimError("this claim has not been denied")
+        on = dt.date.fromtimestamp(d["at"])
+        by = on + dt.timedelta(days=c.get("appeal_days", self.APPEAL_DAYS))
+        text = "\n".join([
+            f"Claim {c['id']}: decision", f"Patient: {c['patient']}    Hospital: {c['hospital']}    Policy: {c['policy_id']}",
+            f"Date: {on.isoformat()}", "",
+            "The claim is not payable as requested.", f"Reason: {d.get('reason')}", f"Policy clause: {d.get('clause')}", "",
+            *[f"Finding: {r}" for r in (c.get("eligibility") or {}).get("reasons", [])],
+            "", f"If you disagree, ask for a review by {by.isoformat()} quoting the claim number, with any documents that support it.",
+            "If the review does not resolve it, you can complain to the insurer's grievance officer, and after that to the "
+            "Insurance Ombudsman.", ""])
+        return {"text": text, "appeal_by": by.isoformat(), "reason": d.get("reason"), "clause": d.get("clause")}
+
+    def appeal(self, cid: str, actor: str, grounds: str) -> dict:
+        import datetime as dt
+        c = self.get(cid)
+        if c["state"] != "denied":
+            raise ClaimError("only a denied claim can be appealed")
+        if not grounds.strip():
+            raise ClaimError("write the grounds for the appeal")
+        letter = self.denial_letter(cid)
+        late = dt.date.fromtimestamp(self.now()).isoformat() > letter["appeal_by"]
+        c.update(state="appeal", appeal={"grounds": grounds, "by": actor, "at": self.now(), "late": late,
+                                         "denied_by": next(e["actor"] for e in reversed(c["events"]) if e["kind"] == "Denied")})
+        with self.lock:
+            self._save(c); self._event(cid, "AppealRaised", actor, {"grounds": grounds, "late": late}); self.db.commit()
+        return self.get(cid)
+
+    def decide_appeal(self, cid: str, actor: str, outcome: str, note: str) -> dict:
+        c = self.get(cid)
+        if c["state"] != "appeal":
+            raise ClaimError("there is no open appeal")
+        if outcome not in ("upheld", "overturned"):
+            raise ClaimError("outcome must be 'upheld' (denial stands) or 'overturned' (claim reopens)")
+        if actor.lower() == (c["appeal"]["denied_by"] or "").lower():
+            raise ClaimError("the person who denied the claim cannot decide its appeal")
+        if not note.strip():
+            raise ClaimError("write the reason for the appeal decision")
+        back = "discharged" if c.get("final_bill") else "requested"
+        c["appeal"].update(outcome=outcome, decided_by=actor, decided_at=self.now(), note=note)
+        c.update(state=back if outcome == "overturned" else "denied_final")
+        with self.lock:
+            self._save(c); self._event(cid, "AppealDecided", actor, {"outcome": outcome, "note": note}); self.db.commit()
+        return self.get(cid)
+
+    def grievance(self, cid: str, actor: str, text: str, channel: str = "insurer grievance cell") -> dict:
+        c = self.get(cid)
+        if not text.strip():
+            raise ClaimError("write what the complaint is about")
+        c["grievances"] = (c.get("grievances") or []) + [{"text": text, "channel": channel, "by": actor, "at": self.now()}]
+        with self.lock:
+            self._save(c); self._event(cid, "GrievanceRecorded", actor, {"channel": channel, "text": text}); self.db.commit()
+        return self.get(cid)
 
     def reconcile(self, rows: list[dict], actor: str, days: int = 3) -> dict:
         """Match bank statement credits/debits to recorded payments: by UTR first, then by exact amount within `days`."""
         import datetime as dt
         paid = []
-        for (b,) in self.db.execute("SELECT body FROM tpa_claims WHERE state='paid'").fetchall():
+        for (b,) in self.db.execute("SELECT body FROM tpa_claims WHERE state IN ('paid','payment_instructed')").fetchall():
             paid.append(json.loads(b))
-        open_ = {c["id"]: c for c in paid if not c["payment"].get("reconciled")}
+        open_ = {c["id"]: c for c in paid if c.get("payment") and not c["payment"].get("reconciled")}
         matched, unmatched_rows = [], []
         for r in rows:
             ref = str(r.get("ref") or "").upper().strip()
             amt = float(str(r.get("amount") or "0").replace(",", ""))
-            hit = next((c for c in open_.values() if ref and ref == c["payment"]["utr"]), None)
+            hit = next((c for c in open_.values() if ref and ref == c["payment"].get("utr")), None)
             how = "UTR"
             if hit is None:
                 try:
                     d = dt.date.fromisoformat(str(r.get("date"))[:10])
                 except ValueError:
                     d = None
+                def _when(c):
+                    p = c["payment"]
+                    return dt.date.fromisoformat(p["paid_on"]) if p.get("paid_on") else dt.date.fromtimestamp(p["instructed_at"])
                 cands = [c for c in open_.values() if abs(c["payment"]["net"] - abs(amt)) < 0.01 and d is not None
-                         and abs((dt.date.fromisoformat(c["payment"]["paid_on"]) - d).days) <= days]
+                         and abs((_when(c) - d).days) <= days]
                 hit = cands[0] if len(cands) == 1 else None
                 how = "amount and date"
             if hit is None:
@@ -372,6 +492,11 @@ class Claims:
             if abs(hit["payment"]["net"] - abs(amt)) >= 0.01:
                 unmatched_rows.append({**r, "why": f"UTR matches {hit['id']} but the amount differs ({hit['payment']['net']:,.2f})"})
                 continue
+            if hit["state"] == "payment_instructed":          # the statement is the bank's confirmation
+                ref_ok = re.fullmatch(r"[A-Za-z0-9]{6,30}", ref or "")
+                hit["payment"].update(status="paid", utr=ref if ref_ok else f"STMT{str(r.get('date'))[:10].replace('-', '')}",
+                                      paid_on=str(r.get("date"))[:10], confirmed_by=f"statement:{actor}")
+                hit["state"] = "paid"
             hit["payment"]["reconciled"] = True
             hit["payment"]["reconciled_by"] = how
             with self.lock:
@@ -380,7 +505,8 @@ class Claims:
             open_.pop(hit["id"])
         return {"matched": matched, "statement_rows_unmatched": unmatched_rows,
                 "payments_not_in_statement": [{"claim": c["id"], "payee": c["payment"]["payee"], "amount": c["payment"]["net"],
-                                               "utr": c["payment"]["utr"], "paid_on": c["payment"]["paid_on"]} for c in open_.values()]}
+                                               "utr": c["payment"].get("utr"), "paid_on": c["payment"].get("paid_on"),
+                                               "status": c["payment"]["status"]} for c in open_.values()]}
 
 
 def payment_advice(c: dict) -> str:
