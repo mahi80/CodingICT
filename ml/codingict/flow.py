@@ -325,7 +325,9 @@ def _edits(s, cfg, ctx):
     payer = cfg.get("payer") or "from encounter"
     payer = (s.get("payer") or "none") if payer == "from encounter" else payer
     result = dict(s.get("result") or _present(s, ctx))
-    ed = evaluate_edits(s["rules"]["codes"], s.get("em"), s["text"], payer, s.get("date_of_service"))
+    rules = s.get("rules") or {}
+    ed = evaluate_edits(rules["codes"], s.get("em"), s["text"], payer, s.get("date_of_service"),
+                        s.get("procedures") or rules.get("procedures"), s.get("units") or rules.get("units"))
     blocking = {"deny"} | ({"review"} if (cfg.get("block_on") or "deny+review") == "deny+review" else set())
     hits = [f for f in ed["findings"] if f["severity"] in blocking]
     result["edits"] = ed

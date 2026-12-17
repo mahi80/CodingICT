@@ -73,6 +73,7 @@ export default function Workbench() {
           <label className="field"><span>Payer for claim edits</span>
             <select value={payer} onChange={(e) => setPayer(e.target.value)}>
               <option value="none">Core edits only</option>
+              <option value="medicare">Medicare (NCCI / MUE)</option>
               <option value="demo-payer-a">Demo Payer A (fictional, from 2027-01-01)</option>
               <option value="demo-payer-b">Demo Payer B (fictional)</option>
             </select>

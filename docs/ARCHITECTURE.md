@@ -169,8 +169,12 @@ They are written rules, never learned weights:
   reports findings added or removed;
 * every final claim records its edit result too, whether or not the flow had an edits node, because
   the coder has the final say but the claim shows whether it would pass;
-* `core` holds structural ICD-10-CM / E/M edits; `demo-payer-a` and `demo-payer-b` are fictional packs
-  that show payer scope and effective dating.
+* `core` holds structural ICD-10-CM / E/M edits; `ncci-<quarter>` holds real CMS NCCI
+  practitioner PTP pairs and MUE limits for the `medicare` payer, with the quarter as its
+  version and effective window (loaded from the git-ignored tables fetched by
+  `scripts/fetch_ncci.py`); `demo-payer-a` and `demo-payer-b` are fictional packs that show
+  payer scope and effective dating where no real NCCI/MUE rule exists (the demo
+  immunization-with-E/M rule was replaced by the real NCCI PTP pairs 90471-90474 x E/M).
 
 ## Evaluation protocol
 

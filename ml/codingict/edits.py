@@ -9,12 +9,17 @@ gets the same answer and any past decision can be replayed.
 
 Packs:
   core            ICD-10-CM / E/M structural edits that apply to every payer
+  ncci-<quarter>  real CMS NCCI practitioner PTP pairs and MUE unit limits (see ncci.py),
+                  version = the quarter (e.g. 2026Q4), in force for that quarter's dates of
+                  service; loaded only when scripts/fetch_ncci.py has fetched the tables
   demo-payer-a    illustrative policy for a fictional payer (effective 2027-01-01)
   demo-payer-b    illustrative policy for a fictional payer
 
-The payer packs are made up to show the mechanism (scope, dates, versioning). They are
-not any real payer's policy; real packs come from contracts and companion guides and
-need clinical and legal review.
+Real NCCI/MUE data replaced the one demo rule it covers (immunization administration with
+an office E/M, now the NCCI PTP pairs 90471-90474 x 99202-99215 in the ncci pack). The
+remaining demo rules have no counterpart in those tables, so they stay made up to show the
+mechanism (scope, dates, versioning). They are not any real payer's policy; other real packs
+come from contracts and companion guides and need clinical and legal review.
 """
 
 from __future__ import annotations
@@ -40,6 +45,8 @@ class ClaimCtx:
     age: int | None = None
     sex: str | None = None
     visit: str | None = None  # new | established
+    procedures: list[str] = field(default_factory=list)  # other billed procedure/HCPCS codes
+    units: dict[str, int] = field(default_factory=dict)  # billed units by code (default: one per occurrence)
 
 
 @dataclass(frozen=True)
@@ -64,10 +71,13 @@ class Pack:
     name: str
     scope: str
     edits: tuple[Edit, ...]
+    version_label: str | None = None  # published release label (e.g. an NCCI quarter); else content hash
 
     @property
     def version(self) -> str:
-        """Content hash: changes whenever a rule, its dates, severity or logic changes."""
+        """The release label, or a content hash that changes whenever a rule, its dates, severity or logic changes."""
+        if self.version_label:
+            return self.version_label
         blob = json.dumps([[e.id, e.severity, e.effective_from, e.effective_to, e.source,
                             inspect.getsource(e.check)] for e in self.edits])
         return hashlib.sha256(blob.encode()).hexdigest()[:12]
@@ -93,7 +103,8 @@ _INTEGRAL = [  # sign/symptom routinely part of a definitive diagnosis on the sa
 _AGE = re.compile(r"\b(\d{1,3})[- ]year[- ]old\s+(male|female|man|woman)?", re.I)
 
 
-def claim_context(codes: list[str], em: str | None, text: str = "", dos: str | dt.date | None = None) -> ClaimCtx:
+def claim_context(codes: list[str], em: str | None, text: str = "", dos: str | dt.date | None = None,
+                  procedures: list[str] | None = None, units: dict[str, int] | None = None) -> ClaimCtx:
     m = _AGE.search(text or "")
     sex = None
     if m and m.group(2):
@@ -102,8 +113,11 @@ def claim_context(codes: list[str], em: str | None, text: str = "", dos: str | d
     visit = "new" if "new patient" in low else "established" if "established patient" in low else None
     if isinstance(dos, str) and dos:
         dos = dt.date.fromisoformat(dos[:10])
+    clean_units = {str(k).strip().upper(): int(v) for k, v in (units or {}).items()
+                   if str(k).strip() and isinstance(v, int) and not isinstance(v, bool) and v >= 0}
     return ClaimCtx(codes=list(codes), em=em, text=text or "", dos=dos or dt.date.today(),
-                    age=int(m.group(1)) if m else None, sex=sex, visit=visit)
+                    age=int(m.group(1)) if m else None, sex=sex, visit=visit,
+                    procedures=[str(p).strip() for p in (procedures or []) if str(p).strip()], units=clean_units)
 
 
 # --------------------------------------------------------------------------- core edits
@@ -188,12 +202,6 @@ def _a_bmi_with_weight_dx(c: ClaimCtx):
     return []
 
 
-def _a_immunization_em(c: ClaimCtx):
-    if "Z23" in c.codes and c.em and len(c.codes) == 1:
-        return ["Demo Payer A: immunization-only encounter billed with an office E/M"]
-    return []
-
-
 def _b_prepay_review(c: ClaimCtx):
     if c.em in ("99205", "99215"):
         return [f"Demo Payer B: E/M {c.em} is selected for prepayment record review"]
@@ -227,8 +235,6 @@ PACKS: dict[str, Pack] = {p.id: p for p in [
     Pack("demo-payer-a", "Demo Payer A (fictional)", "Illustrative commercial policy, not a real payer", (
         Edit("A01", "BMI payable only with a weight diagnosis", "deny", "Demo Payer A policy 2027-01",
              _a_bmi_with_weight_dx, "2027-01-01"),
-        Edit("A02", "Immunization-only visit with E/M", "review", "Demo Payer A policy 2027-01",
-             _a_immunization_em, "2027-01-01"),
     )),
     Pack("demo-payer-b", "Demo Payer B (fictional)", "Illustrative prepayment-review policy, not a real payer", (
         Edit("B01", "High-level E/M prepayment review", "review", "Demo Payer B policy 2026-10",
@@ -236,19 +242,45 @@ PACKS: dict[str, Pack] = {p.id: p for p in [
     )),
 ]}
 
-PAYERS = {"none": ["core"], "demo-payer-a": ["core", "demo-payer-a"], "demo-payer-b": ["core", "demo-payer-b"]}
+PAYERS = {"none": ["core"], "medicare": ["core"], "demo-payer-a": ["core", "demo-payer-a"],
+          "demo-payer-b": ["core", "demo-payer-b"]}
+
+
+def _ncci_packs() -> list[Pack]:
+    from . import ncci
+    return ncci.packs()
+
+
+def all_packs() -> dict[str, Pack]:
+    out = dict(PACKS)
+    for p in _ncci_packs():
+        out[p.id] = p
+    return out
+
+
+def payer_pack_ids(payer: str | None) -> list[str]:
+    ids = list(PAYERS.get(payer or "none", PAYERS["none"]))
+    if (payer or "none") == "medicare":
+        ids += [p.id for p in _ncci_packs()]
+    return ids
 
 
 def packs_for(payer: str | None) -> list[Pack]:
-    return [PACKS[p] for p in PAYERS.get(payer or "none", PAYERS["none"])]
+    key = payer or "none"
+    if key != "medicare":
+        return [PACKS[i] for i in PAYERS.get(key, PAYERS["none"])]
+    ncci_packs = _ncci_packs()
+    table = {**PACKS, **{p.id: p for p in ncci_packs}}
+    return [table[i] for i in [*PAYERS["medicare"], *(p.id for p in ncci_packs)] if i in table]
 
 
 def evaluate(codes: list[str], em: str | None, text: str = "", payer: str | None = None,
-             dos: str | dt.date | None = None) -> dict:
+             dos: str | dt.date | None = None, procedures: list[str] | None = None,
+             units: dict[str, int] | None = None) -> dict:
     """Run every edit in force for the payer on the date of service. Deterministic and replayable."""
     if payer and payer not in PAYERS:
         raise ValueError(f"Unknown payer '{payer}'; use one of {sorted(PAYERS)}")
-    ctx = claim_context(codes, em, text, dos)
+    ctx = claim_context(codes, em, text, dos, procedures, units)
     findings, skipped, ran = [], [], 0
     packs = packs_for(payer)
     for pack in packs:
@@ -269,8 +301,8 @@ def evaluate(codes: list[str], em: str | None, text: str = "", payer: str | None
 
 
 def catalog() -> dict:
-    return {"payers": PAYERS, "packs": [{
+    return {"payers": {k: payer_pack_ids(k) for k in PAYERS}, "packs": [{
         "id": p.id, "name": p.name, "scope": p.scope, "version": p.version,
         "edits": [{"id": e.id, "title": e.title, "severity": e.severity, "source": e.source,
                    "effective_from": e.effective_from, "effective_to": e.effective_to} for e in p.edits],
-    } for p in PACKS.values()]}
+    } for p in all_packs().values()]}

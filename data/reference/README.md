@@ -1,12 +1,16 @@
 # Reference code sets
 
-Filled by `python scripts/fetch_reference_data.py` (run on a machine with internet access).
+Filled by `python scripts/fetch_reference_data.py` and `python scripts/fetch_ncci.py`
+(run on a machine with internet access).
 
 | Folder | Source | Commit it? |
 |---|---|---|
 | `icd10cm/<year>/` | CMS/NCHS order file, public domain | Yes |
 | `rxnorm/` | NLM RxNav drug names | No (git-ignored) |
 | `snomed/` | Derived from your licensed SNOMED CT release | Never (git-ignored) |
+| `ncci/<quarter>/` | CMS NCCI practitioner PTP and MUE tables (carry AMA CPT codes; `fetch_ncci.py` accepts the CMS CPT licence) | No (git-ignored) |
 
-The app reads these through `ml/codingict/refdata.py` (`GET /reference/status`, `GET /reference/icd10cm?q=`).
+The app reads these through `ml/codingict/refdata.py` (`GET /reference/status`, `GET /reference/icd10cm?q=`)
+and `ml/codingict/ncci.py`, which turns each fetched quarter into a versioned claim-edit pack
+(`ncci-2026Q4`, version `2026Q4`) used by the `medicare` payer in `edits.py`.
 The coding model still uses the 56-code demo catalog; using the full set means retraining and re-validating it.

@@ -269,6 +269,8 @@ class EditCheck(BaseModel):
     text: str = Field(default="", max_length=50000)
     payer: str | None = Field(default=None, max_length=40)
     date_of_service: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
+    procedures: list[str] = Field(default_factory=list, max_length=50)
+    units: dict[str, int] = Field(default_factory=dict)
 
 
 @app.get("/edits/packs")
@@ -279,7 +281,8 @@ def edit_packs() -> dict:
 @app.post("/edits/check")
 def edit_check(req: EditCheck) -> dict:
     """Claim pre-check: run the edits in force for a payer and date of service on any claim, no model involved."""
-    return _guard(evaluate_edits, req.codes, req.em, req.text, req.payer, req.date_of_service)
+    return _guard(evaluate_edits, req.codes, req.em, req.text, req.payer, req.date_of_service,
+                  req.procedures, req.units)
 
 
 @app.get("/encounters/{eid}/edits/replay")

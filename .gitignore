@@ -32,3 +32,4 @@ web/.env*
 # licensed or third-party terms: never commit
 data/reference/rxnorm/
 data/reference/snomed/
+data/reference/ncci/

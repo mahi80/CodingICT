@@ -61,10 +61,12 @@ def search(q: str, limit: int = 20) -> list[dict]:
 
 
 def status() -> dict:
+    from .ncci import status as ncci_status
     y, c = icd10cm()
     return {"icd10cm": {"year": y or None, "codes": len(c), "billable": sum(1 for v in c.values() if v["billable"])},
             "rxnorm": (ROOT / "rxnorm" / "rxnorm_names.tsv").exists(),
             "snomed_map": (ROOT / "snomed" / "snomed_to_icd10.tsv").exists(),
+            "ncci": ncci_status(ROOT / "ncci")["quarters"],
             "in_use_by_model": "56-code demo catalog (codes.py)"}
 
 
