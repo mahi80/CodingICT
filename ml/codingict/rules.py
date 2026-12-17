@@ -27,9 +27,28 @@ from dataclasses import dataclass, field
 
 from .codes import ICD10, bmi_code
 
-CKD = {"N18.30", "N18.31", "N18.32", "N18.4"}
-T2DM = {"E11.9", "E11.65"}
-RESP_DX = {"J06.9", "J44.9", "J45.909"}
+CKD = {"N18.1", "N18.2", "N18.30", "N18.31", "N18.32", "N18.4"}  # stages 1-4: HTN combination codes
+CKD_ANY = CKD | {"N18.5", "N18.6", "N18.9"}
+T2DM = {"E11.9", "E11.65"}  # uncomplicated/hyperglycemia: crosswalked to E11.22 with CKD
+T2DM_CODES = T2DM | {"E11.21", "E11.29", "E11.40", "E11.42", "E11.319"}
+T1DM = {"E10.9", "E10.65"}
+OTHER_DM = {"E13.9", "E09.9"}
+DIABETES = T2DM_CODES | T1DM | OTHER_DM | {"E11.22"}
+HF = {"I50.9", "I50.22", "I50.32", "I50.42"}
+RESP_DX = {
+    "J00", "J01.00", "J01.90", "J02.9", "J03.90", "J04.0", "J06.9", "J12.9", "J18.9", "J20.9", "J22",
+    "J30.9", "J31.0", "J32.9", "J35.01", "J40", "J42", "J43.9", "J44.0", "J44.1", "J44.9",
+    "J45.20", "J45.30", "J45.40", "J45.50", "J45.901", "J45.909", "J47.9", "J84.10",
+}
+INTEGRAL = [
+    ("M25.561", {"M17.11", "M17.0"}, "Right knee pain"),
+    ("M25.562", {"M17.12", "M17.0"}, "Left knee pain"),
+    ("M25.511", {"M19.011", "M75.41"}, "Right shoulder pain"),
+    ("M25.512", {"M19.012", "M75.42"}, "Left shoulder pain"),
+    ("M25.519", {"M75.40", "M75.100"}, "Shoulder pain"),
+    ("M25.551", {"M16.11", "M16.0"}, "Right hip pain"),
+    ("M25.552", {"M16.12", "M16.0"}, "Left hip pain"),
+]
 
 
 @dataclass
@@ -79,38 +98,41 @@ def apply_guidelines(concepts: set[str] | list[str], bmi: float | None = None,
             _log(audit, rule, f"added {code}", why)
 
     has_ckd = bool(c & CKD)
-    has_hf = "I50.9" in c
+    has_ckd_any = bool(c & CKD_ANY)
+    has_hf = bool(c & HF)
 
     # R6 Excludes1 conflicts first, so later rules see a consistent picture.
-    if on("R6") and "E10.9" in c and c & T2DM:
+    if on("R6") and (c & T1DM) and (c & (T2DM_CODES | OTHER_DM)):
         flags.append("Excludes1 conflict: type 1 and type 2 diabetes both documented - query provider")
         _log(audit, "R6", "flagged", "E10 and E11 are Excludes1 with each other")
-    if on("R6") and "R73.03" in c and (c & T2DM or "E10.9" in c):
+    if on("R6") and "R73.03" in c and (c & DIABETES):
         drop("R73.03", "R6", "Prediabetes is Excludes1 with diabetes mellitus")
+    if on("R6") and "R73.9" in c and (c & DIABETES):
+        drop("R73.9", "R6", "Hyperglycemia, unspecified is not coded with a diabetes diagnosis")
 
     # R1-R3 hypertension combination codes
     if on("R1-R3") and "I10" in c and (has_ckd or has_hf):
         if has_ckd and has_hf:
             add("I13.0", "R3", "Hypertension with heart failure and CKD stage 1-4 uses combination code I13.0")
         elif has_hf:
-            add("I11.0", "R2", "Hypertension with heart failure uses combination code I11.0; I50.9 kept to specify the HF type")
+            add("I11.0", "R2", "Hypertension with heart failure uses combination code I11.0; the HF code is kept to specify the type")
         else:
             add("I12.9", "R1", "Hypertension with CKD stage 1-4: causal relationship presumed")
         drop("I10", "R1-R3", "Replaced by hypertensive combination code")
 
     # R4 diabetes with CKD
-    if on("R4") and c & T2DM and has_ckd:
+    if on("R4") and c & T2DM and has_ckd_any:
         add("E11.22", "R4", "Type 2 diabetes with CKD: 'with' presumes a causal link; N18.x kept for the stage")
         drop("E11.9", "R4", "E11.9 (without complications) is invalid alongside a complication code")
 
     # R7/R8 long-term drug therapy
     if "Z79.4" in c and (on("R7") or on("R8")):
-        if on("R7") and "E10.9" in c and not c & T2DM:
+        if on("R7") and (c & T1DM) and not (c & (T2DM_CODES | OTHER_DM)):
             drop("Z79.4", "R7", "Insulin is inherent to type 1 diabetes; Z79.4 is not assigned")
-        elif on("R8") and not (c & T2DM or "E10.9" in c or "E11.22" in c):
+        elif on("R8") and not (c & DIABETES):
             drop("Z79.4", "R8", "Long-term insulin use reported only with a diabetes diagnosis")
             flags.append("Insulin documented without a diabetes diagnosis - query provider")
-    if on("R8") and "Z79.84" in c and not (c & T2DM or "E11.22" in c):
+    if on("R8") and "Z79.84" in c and not (c & DIABETES):
         drop("Z79.84", "R8", "Oral hypoglycemic status code needs a diabetes diagnosis")
 
     # R5 specificity within a family
@@ -119,23 +141,26 @@ def apply_guidelines(concepts: set[str] | list[str], bmi: float | None = None,
 
     # R9 BMI only with a weight diagnosis
     if on("R9") and bmi is not None and bmi_code(bmi):
-        if "E66.9" in c:
-            add(bmi_code(bmi), "R9", f"BMI {bmi} reported with obesity diagnosis")
+        weight_dx = next((x for x in ("E66.9", "E66.01") if x in c), None)
+        if weight_dx:
+            add(bmi_code(bmi), "R9", f"BMI {bmi} reported with weight diagnosis {weight_dx}")
         else:
             _log(audit, "R9", "not coded", f"BMI {bmi} documented but no associated weight diagnosis")
 
     # R10 integral symptoms
     if on("R10") and "R05.9" in c and c & RESP_DX:
         drop("R05.9", "R10", "Cough is integral to the confirmed respiratory diagnosis")
-    if on("R10") and "M25.561" in c and c & {"M17.11", "M17.0"}:
-        drop("M25.561", "R10", "Right knee pain is integral to right knee osteoarthritis")
-    if on("R10") and "M25.562" in c and c & {"M17.12", "M17.0"}:
-        drop("M25.562", "R10", "Left knee pain is integral to left knee osteoarthritis")
+    for sym, dx, label in INTEGRAL:
+        if on("R10") and sym in c and c & dx:
+            drop(sym, "R10", f"{label} is integral to the confirmed diagnosis")
 
     # R11 laterality
     if on("R11") and "M17.10" in c:
         flags.append("Laterality not documented for knee osteoarthritis - query provider for right/left/bilateral")
         _log(audit, "R11", "flagged", "M17.10 is an unspecified-laterality code")
+    if on("R11") and "M16.10" in c:
+        flags.append("Laterality not documented for hip osteoarthritis - query provider for right/left/bilateral")
+        _log(audit, "R11", "flagged", "M16.10 is an unspecified-laterality code")
 
     # R12 preventive exam
     if on("R12") and "Z00.00" in c and abnormal_findings:

@@ -86,19 +86,35 @@ class Pack:
 # --------------------------------------------------------------------------- helpers
 
 _STATUS_ONLY = ("Z68.", "Z79.")  # BMI and long-term drug use: reportable only as secondary codes
+_T2DM = {"E11.9", "E11.65", "E11.21", "E11.29", "E11.40", "E11.42", "E11.319", "E11.22"}
+_T1DM = {"E10.9", "E10.65"}
+_DIABETES = _T2DM | _T1DM | {"E13.9", "E09.9"}
+_WEIGHT_DX = {"E66.9", "E66.01", "E66.3"}
 _EXCLUDES1 = [
-    ({"E10.9"}, {"E11.9", "E11.65", "E11.22"}, "type 1 and type 2 diabetes"),
-    ({"R73.03"}, {"E11.9", "E11.65", "E11.22", "E10.9"}, "prediabetes and diabetes"),
+    (_T1DM, _T2DM | {"E13.9", "E09.9"}, "type 1 and type 2 diabetes"),
+    ({"R73.03", "R73.9"}, _DIABETES, "prediabetes/hyperglycemia and diabetes"),
     ({"F32.A"}, {"F33.1"}, "unspecified depression and recurrent major depressive disorder"),
     ({"M17.0"}, {"M17.10", "M17.11", "M17.12"}, "bilateral and unilateral knee osteoarthritis"),
     ({"M17.10"}, {"M17.11", "M17.12"}, "unspecified and specified knee"),
+    ({"M16.0"}, {"M16.10", "M16.11", "M16.12"}, "bilateral and unilateral hip osteoarthritis"),
+    ({"M16.10"}, {"M16.11", "M16.12"}, "unspecified and specified hip"),
     ({"Z00.00"}, {"Z00.01"}, "preventive exam with and without abnormal findings"),
     ({"I10"}, {"I11.0", "I12.9", "I13.0"}, "essential and hypertensive heart/kidney disease"),
 ]
+_RESP_DX = {
+    "J00", "J01.00", "J01.90", "J02.9", "J03.90", "J04.0", "J06.9", "J12.9", "J18.9", "J20.9", "J22",
+    "J30.9", "J31.0", "J32.9", "J35.01", "J40", "J42", "J43.9", "J44.0", "J44.1", "J44.9",
+    "J45.20", "J45.30", "J45.40", "J45.50", "J45.901", "J45.909", "J47.9", "J84.10",
+}
 _INTEGRAL = [  # sign/symptom routinely part of a definitive diagnosis on the same claim
-    ("R05.9", {"J06.9", "J44.9", "J45.909"}),
+    ("R05.9", _RESP_DX),
     ("M25.561", {"M17.11", "M17.0"}),
     ("M25.562", {"M17.12", "M17.0"}),
+    ("M25.511", {"M19.011", "M75.41"}),
+    ("M25.512", {"M19.012", "M75.42"}),
+    ("M25.519", {"M75.40", "M75.100"}),
+    ("M25.551", {"M16.11", "M16.0"}),
+    ("M25.552", {"M16.12", "M16.0"}),
 ]
 _AGE = re.compile(r"\b(\d{1,3})[- ]year[- ]old\s+(male|female|man|woman)?", re.I)
 
@@ -161,6 +177,8 @@ def _specificity(c: ClaimCtx):
         out.append("N18.30 (CKD stage 3 unspecified) billed, but the note documents stage 3a/3b")
     if "M17.10" in c.codes and re.search(r"\b(right|left) knee\b", low):
         out.append("M17.10 (unspecified knee) billed, but the note documents laterality")
+    if "M16.10" in c.codes and re.search(r"\b(right|left) hip\b", low):
+        out.append("M16.10 (unspecified hip) billed, but the note documents laterality")
     return out
 
 
@@ -174,7 +192,7 @@ def _preventive_plus_em(c: ClaimCtx):
 def _adult_only(c: ClaimCtx):
     if c.age is None or c.age >= 18:
         return []
-    return [f"{x} is an adult code; patient age {c.age}" for x in c.codes if x.startswith(("Z00.0", "Z68.3"))]
+    return [f"{x} is an adult code; patient age {c.age}" for x in c.codes if x.startswith(("Z00.0", "Z68.3", "Z68.4"))]
 
 
 def _top_em_support(c: ClaimCtx):
@@ -197,7 +215,7 @@ def _visit_type(c: ClaimCtx):
 # --------------------------------------------------------------------------- illustrative payer edits
 
 def _a_bmi_with_weight_dx(c: ClaimCtx):
-    if any(x.startswith("Z68.3") for x in c.codes) and "E66.9" not in c.codes:
+    if any(x.startswith(("Z68.3", "Z68.4")) for x in c.codes) and not (_WEIGHT_DX & set(c.codes)):
         return ["Demo Payer A: a BMI code is payable only with a weight-related diagnosis on the claim"]
     return []
 
