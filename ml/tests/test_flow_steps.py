@@ -1,6 +1,8 @@
 from fastapi.testclient import TestClient
 
-from codingict import flow
+from pathlib import Path
+
+from codingict import api, flow
 from codingict.api import app
 from codingict.flow_steps import text_quality
 
@@ -37,12 +39,17 @@ def test_text_quality_tells_a_chart_from_noise():
     assert good["wordlike_share"] > 0.8 and noise["wordlike_share"] < 0.4
 
 
-def test_readable_note_passes_and_noise_goes_to_a_coder():
+def test_readable_note_passes_and_noise_goes_to_a_coder(monkeypatch):
+    # another test may have left the cached workspace pointing at a temp folder
+    monkeypatch.setattr(api, "ARTIFACTS", Path(api.__file__).resolve().parents[2] / "artifacts")
+    api.ws.cache_clear()
     c = TestClient(app)
     fid = c.post("/flows", json=FLOW).json()["flow"]["id"]
     try:
-        sample = c.get("/samples").json()[0]["text"]
+        sample = ("Assessment: type 2 diabetes mellitus without complications, essential hypertension. "
+                  "Plan: continue metformin and lisinopril, recheck A1c in three months.")
         ok = c.post("/encounters", json={"text": sample, "flow_id": fid}).json()
+        assert "trace" in ok, ok
         ports = {t["node"]: t["port"] for t in ok["trace"]}
         assert ports["dq"] == "ok" and ports["look"] in ("pass", "exception")
         bad = c.post("/encounters", json={"text": "x7#@ !!~~ ##$% ^&* qzxv ;;;; 0o0o", "flow_id": fid}).json()
@@ -51,3 +58,4 @@ def test_readable_note_passes_and_noise_goes_to_a_coder():
         assert any("Document quality" in r for r in bad["result"]["reasons"])
     finally:
         c.delete(f"/flows/{fid}")
+        api.ws.cache_clear()
