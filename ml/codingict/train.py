@@ -32,6 +32,7 @@ from .data import load_dataset, load_feedback, load_unlabeled
 from .models.jepa import pretrain_jepa
 from .text import Vocab
 from .synth import CONCEPT_LABELS, Encounter, generate, save_jsonl
+from .validate import guard_path
 
 DEFAULT_OUT = Path(__file__).resolve().parents[2] / "artifacts" / "models" / "synthetic-v1"
 
@@ -215,6 +216,7 @@ def reevaluate(model_dir: Path, target_precision: float | None = None) -> dict:
     from .synth import load_jsonl
     rep_path = model_dir / "report.json"
     report = json.loads(rep_path.read_text())
+    guard_path(model_dir / "data" / "test.jsonl")
     pipe = CodingPipeline.load(model_dir / "model")
     test = load_jsonl(model_dir / "data" / "test.jsonl")
     assembled = pipe.assemble_batch([e.text for e in test])
@@ -292,6 +294,7 @@ def _train(args, out: Path) -> None:
         n_feedback = len(fb)
         concept_labels, code_labels = extend_labels(concept_labels, code_labels, fb)
         print(f"added {n_feedback} coder-corrected encounters from {args.feedback}")
+    guard_path(out / "data" / "test.jsonl")
     save_jsonl(test, out / "data" / "test.jsonl")
     save_jsonl(dev, out / "data" / "dev.jsonl")  # needed to recalibrate after RL fine-tuning
     print(f"data: train {len(train)}  dev {len(dev)}  test {len(test)}")

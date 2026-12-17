@@ -37,6 +37,7 @@ from torch import nn
 
 from .automl import search_blend
 from .data import load_feedback
+from .validate import guard_path
 from .models.transformer import TransformerCoder, _pad
 from .pipeline import CodingPipeline
 from .router import Router
@@ -157,6 +158,7 @@ def main() -> None:
     args = ap.parse_args()
     if args.out.resolve() == args.base.resolve():
         raise SystemExit("--out must differ from --base: refusing to overwrite the base (live) model in place")
+    guard_path(args.base / "data" / "test.jsonl")
     t0 = time.time()
 
     base = CodingPipeline.load(args.base / "model")

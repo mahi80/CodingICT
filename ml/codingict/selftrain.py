@@ -25,6 +25,7 @@ from .models.baseline import TfidfCoder
 from .pipeline import CodingPipeline
 from .router import Router
 from .synth import Encounter
+from .validate import guard_path
 
 
 def _f(x) -> str:
@@ -154,6 +155,7 @@ def main() -> None:
     a = ap.parse_args()
     if a.out.resolve() == a.base.resolve():
         raise SystemExit("--out must differ from --base: refusing to overwrite the live model")
+    guard_path(a.base / "data" / "test.jsonl")
     t0 = time.time()
     base = CodingPipeline.load(a.base / "model")
     rep = json.loads((a.base / "report.json").read_text())
