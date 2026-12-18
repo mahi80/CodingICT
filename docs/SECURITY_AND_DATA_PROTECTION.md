@@ -36,6 +36,11 @@ Limits and open gaps that operators must not overlook:
   PostgreSQL RLS is only effective when enabled on the created tables. On PostgreSQL it is forced on the encounter
   tables and, since 18 Dec 2026, on QA audits, intake cases, TPA alert records and the billing outbox. US claims and
   TPA claims are still SQLite files in the tenant's folder.
+- **Securing a table is one transaction** (since 18 Dec 2026). Before, every process start dropped and re-created
+  each tenant policy as separate statements; for the instant between them PostgreSQL showed other sessions an empty
+  table and refused their writes. That failed closed, never open: no tenant could see another's rows. A table that
+  already has this version of the policy is now left alone, and the assurance log's setup command is one
+  transaction too, so it can be run again on a live system.
 - **No built-in encryption at rest.** Disk, PostgreSQL volume and backup encryption are the host or
   managed-service responsibility.
 - **No scheduled purge daemon.** The retention sweep is a command an operator schedules.
