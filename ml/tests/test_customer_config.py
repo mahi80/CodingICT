@@ -242,6 +242,29 @@ def test_a_phrase_convention_holds_only_notes_that_mention_it(coded):
     cc.registry(ws.root).retire(rec["record_id"], "admin@x", "test over", effective_to="2027-02-02")
 
 
+def test_a_note_with_no_codes_is_never_finalized_on_its_own(coded):
+    from types import SimpleNamespace
+
+    from codingict import flow
+    assert [h["source"] for h in flow._holds({"rules": {"codes": []}, "text": "x"}, SimpleNamespace(feedback_path=None))] == ["no_codes"]
+    assert flow._holds({"rules": {"codes": ["I10"]}, "text": "x"}, SimpleNamespace(feedback_path=None)) == []
+
+    ws, _text, _codes, _ = coded
+    # Found on the live demo on 18 Dec 2026: the router-less flow finalized this note with no diagnosis at all.
+    note = ("VISIT TYPE: Established patient office visit\nSPECIALTY: Pulmonology\n"
+            "CHIEF COMPLAINT: Cough for two weeks (synthetic test note).\nASSESSMENT AND PLAN:\n"
+            "1. Acute bronchitis - improving. Continue supportive care and fluids.\n"
+            "2. Follow up in two weeks if the cough persists.")
+    out = ws.submit(note, "behavioral-health-review", date_of_service="2025-03-01")
+    if (out.get("result") or {}).get("codes"):
+        pytest.skip("this model proposes codes for the note, so it is not an empty claim")
+    assert out["status"] == "pending_review" and out["pending"]["queue"] == "holds"
+    assert any("No diagnosis code" in r for r in out["pending"]["reasons"]) and out["claim"] is None
+    done = ws.review(out["encounter_id"], "edit", codes=["J20.9"], reason="model_error", reviewer="coder@x")
+    assert done["status"] == "finalized" and done["claim"]["source"] == "coder"
+    assert [c["code"] for c in done["claim"]["icd10"]] == ["J20.9"]
+
+
 def test_an_assurance_pause_holds_a_flow_without_a_router(coded):
     from codingict.assurance.controls import Controls
     from codingict.router import code_family
