@@ -172,6 +172,20 @@ def postgres_pool(url: str, schema: str, dict_rows: bool = False):
         return pool
 
 
+def plain_pool(url: str, name: str, max_size: int = 2):
+    """A small pool for a role that owns nothing here: no schema is created and no search_path is set, so every
+    statement names its tables in full. Used for the assurance writer (assurance/pg.py)."""
+    key = (url, f"plain:{name}", False)
+    with _POOL_LOCK:
+        if key in _POOLS:
+            return _POOLS[key]
+        from psycopg_pool import ConnectionPool
+        pool = ConnectionPool(url, min_size=1, max_size=max_size, kwargs={"autocommit": True, "prepare_threshold": 0},
+                              check=ConnectionPool.check_connection, open=True, name=f"codingict-{name}")
+        _POOLS[key] = pool
+        return pool
+
+
 @atexit.register
 def close_pools() -> None:
     with _POOL_LOCK:

@@ -5,6 +5,7 @@ import datetime as dt
 import os
 from collections import Counter
 
+from . import pg
 from .controls import Controls
 from .store import AssuranceStore
 
@@ -48,4 +49,6 @@ def report(root, week: str | None = None) -> dict:
             "llm_disagreement_rate": (sum(e["llm_disagreed"] for e in rows) / n) if n else None,
             "code_mix_drift": drift if drift else {"note": f"needs {drift_min()} checked claims in this and the previous week"},
             "actions": [e for e in store.entries() if e["kind"] in ("demoted", "restored") and _week(e["at"]) == week],
-            "controls": controls.load(), "chain": store.verify()}
+            "controls": controls.load(), "chain": store.verify(),
+            # Where the log lives and whether the database keeps the application out of it: asked of the server.
+            "store": pg.separation()}

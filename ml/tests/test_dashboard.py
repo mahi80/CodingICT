@@ -33,7 +33,9 @@ def test_every_section_has_a_source_and_figures_from_the_records(tmp_path):
     assert d["model"]["live"] == "synthetic-v1" and d["model"]["promotion"] == "approval"
     assert "FY2027" in d["sources"]["icd10cm_editions_loaded"]
     assert d["sources"]["customer_setup"] == {"provider": 0, "payer": 0, "convention": 0}
+    assert d["quality"]["assurance_store"] in ("file", "postgres") and d["quality"]["assurance_store_separated"] is False
     assert d["sources"]["customer_setup_fingerprint"] is None
+    assert d["sources"]["database"] in ("sqlite", "postgres")
     assert d["revenue_opportunities"]["source"] == "not built"
     assert "Not a validated" in d["note"]
 

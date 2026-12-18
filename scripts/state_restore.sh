@@ -5,6 +5,10 @@
 #
 #   ARTIFACTS=/app/artifacts DATABASE_URL=postgresql://... CONFIRM=yes BACKUP_AGE_IDENTITY=key.txt \
 #     ./scripts/state_restore.sh backups/20261217-130000
+#
+# A backup with assurance.dump (the assurance log and controls from PostgreSQL) also needs ASSURANCE_ADMIN_URL, the
+# URL of the role that owns the assurance schema on the new host. Create the tables there first with
+# `python -m codingict.assurance.pg`. The log is append-only: it is restored only into an empty log, never over one.
 set -euo pipefail
 IN="${1:?usage: state_restore.sh <backup dir>}"
 ART="${ARTIFACTS:-${CODINGICT_ARTIFACTS:-artifacts}}"
@@ -27,8 +31,20 @@ else
 fi
 echo "Artifacts restored into $ART"
 if [ -f "$IN/database.dump" ] || [ -f "$IN/database.dump.age" ]; then
-  [ -n "${DATABASE_URL:-}" ] || { echo "a database dump was found but DATABASE_URL is not set; skipped." >&2; exit 0; }
-  [ "${CONFIRM:-}" = "yes" ] || { echo "Set CONFIRM=yes to restore the database (it replaces the codingict schema)." >&2; exit 1; }
-  dec database.dump | pg_restore --no-owner --no-privileges --clean --if-exists --dbname="$DATABASE_URL"
-  echo "Database restored."
+  if [ -z "${DATABASE_URL:-}" ]; then
+    echo "a database dump was found but DATABASE_URL is not set; skipped." >&2
+  else
+    [ "${CONFIRM:-}" = "yes" ] || { echo "Set CONFIRM=yes to restore the database (it replaces the codingict schema)." >&2; exit 1; }
+    dec database.dump | pg_restore --no-owner --no-privileges --clean --if-exists --dbname="$DATABASE_URL"
+    echo "Database restored."
+  fi
+fi
+if [ -f "$IN/assurance.dump" ] || [ -f "$IN/assurance.dump.age" ]; then
+  [ -n "${ASSURANCE_ADMIN_URL:-}" ] || { echo "an assurance dump was found; set ASSURANCE_ADMIN_URL (the owner of the assurance schema) to restore it." >&2; exit 1; }
+  ASCHEMA="${CODINGICT_DB_SCHEMA:-codingict}_assurance"
+  ROWS="$(psql "$ASSURANCE_ADMIN_URL" -Atc "SELECT (SELECT count(*) FROM \"$ASCHEMA\".log) + (SELECT count(*) FROM \"$ASCHEMA\".controls)" 2>/dev/null)" || {
+    echo "the assurance tables are not set up in schema $ASCHEMA: run python -m codingict.assurance.pg first." >&2; exit 1; }
+  [ "$ROWS" = "0" ] || { echo "the assurance log or controls in $ASCHEMA already hold $ROWS rows. The log is append-only and is never restored over; restore into a freshly set-up schema." >&2; exit 1; }
+  dec assurance.dump | pg_restore --data-only --exit-on-error --dbname="$ASSURANCE_ADMIN_URL"
+  echo "Assurance log and controls restored into $ASCHEMA. Open the QA audit page: it re-checks the chain and the roles."
 fi

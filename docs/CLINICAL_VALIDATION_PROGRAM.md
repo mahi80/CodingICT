@@ -79,9 +79,34 @@ The protocol, pre-registration template and scoring script are in [study/PROTOCO
 Building it found a real gap in the in-path check: a cited span that itself began with a cue ("Denies chest pain")
 read as affirmed. The context check now reads the span's first two words (`safety.py`).
 
-Not yet done: a separate database role, so the coding process *cannot* write the assurance store (today the
-separation is by code path and the log is tamper-evident, not access-controlled), and calibration monitoring
-per family, which needs QA volume. M12's exit also needs real traffic to show the monitors work in practice.
+**Database roles, built 18 Dec 2026** (`assurance/pg.py`). On PostgreSQL the assurance log and its pause switches
+can live in their own schema behind three database roles:
+
+| Role | Used by | May do |
+|---|---|---|
+| Owner | An operator, once, to create the tables, grants and triggers. No running process | Everything in the schema |
+| Writer (`ASSURANCE_DATABASE_URL`) | The assurance worker and an admin's restore | Add log entries; change the pause switches. Not change or delete a log entry |
+| Reader (`DATABASE_URL`) | The application, coding path included | Read its own tenant's rows. Nothing else |
+
+A trigger refuses UPDATE, DELETE and TRUNCATE on the log for every role, and the hash chain still shows an edit made
+by someone who removes the trigger. The claim is checked rather than assumed: `separation()` asks the server who
+owns what, who holds which privilege, whether the application role could become the writer, and whether the triggers
+are on. The answer is in the assurance report and on the QA audit page, and a failed check raises a critical alert.
+Tests run it against a real PostgreSQL with separate roles (`test_assurance_pg.py`).
+
+Limits, stated plainly:
+
+- **Off by default, and not switched on for the live demo.** It needs PostgreSQL, a second role and a one-off setup
+  by the database owner. Without `ASSURANCE_DATABASE_URL` the log is the hash-chained file: tamper-evident, not
+  access-controlled.
+- **One process still holds both logins.** The worker runs inside the API process. The database now refuses anything
+  the coding path does through its own connection. It does not stop code in that process from opening the writer's
+  connection on purpose. Running the worker as its own service, the only holder of the writer login, is not built.
+- **One direction only.** The application cannot write the assurance store. The worker's own access to the
+  application's tables is still limited by code (`ReadOnlyWorkspace`), not by a read-only database role.
+
+Not yet done: calibration monitoring per family, which needs QA volume. M12's exit also needs real traffic to show
+the monitors work in practice.
 
 ### Why separate
 
@@ -142,9 +167,9 @@ finished work, re-verifies it independently, watches for drift, and can stop aut
 |---|---|
 | Existing code and integration path | Pieces above, all inside the request path. Integration: a new `ml/codingict/assurance/` package run by the existing worker pattern (`outbox/worker.py` style), reading through `ws.view` / `ws.encounters` with a read-only DB role on PostgreSQL |
 | Maturity | L3 (built and tested on synthetic data) |
-| Missing | A read-only DB role and OS-level separation of the store; per-family calibration monitoring; real traffic |
+| Missing | The worker as its own service holding the writer login alone; a read-only database role for the worker's reads; per-family calibration monitoring; real traffic. The database roles exist but are not enabled on live |
 | Dependencies | M9 releases (done); QA volume for the human arm; real traffic for drift baselines |
-| Acceptance criteria | The coding path cannot write to the IA store (test with the DB role); every auto-coded claim re-verified within a set time; a seeded fault (for example a negated span coded) is caught and demotes the family in a test; weekly report generated |
+| Acceptance criteria | The coding path cannot write to the IA store (test with the DB role: **met in tests on PostgreSQL**, 18 Dec 2026); every auto-coded claim re-verified within a set time; a seeded fault (for example a negated span coded) is caught and demotes the family in a test; weekly report generated |
 | Tests | Existing: `test_orchestrator.py`, `test_llm_verifier.py`, `test_qa.py`, `test_releases.py`. New ones listed in the acceptance criteria |
 | Production blockers | None to build it; it needs real traffic to be meaningful |
 | Milestone | M12 |

@@ -40,6 +40,15 @@ export default function Assurance() {
             {r.llm_disagreement_rate != null && ` AI second opinion disagreed on ${Math.round(r.llm_disagreement_rate * 100)}%.`}
             {" "}Log: {r.chain.entries} entries, chain intact.
           </p>
+          {r.store.mode === "file" && (
+            <p className="muted small" style={{ margin: 0 }}>The log is a file on the application&apos;s disk. Any edit to it would show, but the application could write to it. A separate database login closes that (see the runbook).</p>
+          )}
+          {r.store.mode === "postgres" && r.store.separated && (
+            <p className="small" style={{ margin: 0 }}>The log is in PostgreSQL. The server confirms the application&apos;s login ({r.store.reader}) can read it and cannot change it; only {r.store.writer} can add to it.</p>
+          )}
+          {r.store.mode === "postgres" && !r.store.separated && (
+            <div className="err" role="alert">The assurance log is in PostgreSQL but is not properly separated from the application: {r.store.problems.join("; ")}</div>
+          )}
           {Object.keys(r.findings_by_rule).length > 0 && (
             <p className="small" style={{ margin: 0 }}>Findings: {Object.entries(r.findings_by_rule).map(([k, n]) => `${RULE[k] ?? k} ${n}`).join("; ")}</p>
           )}

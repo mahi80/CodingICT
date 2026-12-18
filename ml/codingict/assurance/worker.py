@@ -46,6 +46,7 @@ def _dos(ws: ReadOnlyWorkspace, eid: str) -> str | None:
 def run_once(ws, market: str, limit: int = 200) -> dict:
     ro = ws if isinstance(ws, ReadOnlyWorkspace) else ReadOnlyWorkspace(ws)
     store, controls = AssuranceStore(ro.root), Controls(ro.root)
+    store.adopt()       # PostgreSQL mode only: bring the file log across before anything is added to it
     seen = store.checked()
     done, failed = 0, 0
     for row in ro.encounters(status="finalized", limit=limit):
