@@ -1,7 +1,7 @@
 """POST /ingest/document?filename=&expect= : secure intake, layout, class, canonical record and route."""
 from __future__ import annotations
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Header, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from .ingest import Rejected, process
@@ -20,6 +20,8 @@ async def document(request: Request, filename: str = "", expect: str | None = No
         raise HTTPException(413, "file too large")
     try:
         out = process(data, filename, store_root=ws().root, expect=expect, engine=engine)
+        ext = extractions().record(out, filename, (request.headers.get("x-user-email") or "local-user").lower())
+        out["extraction"] = {"sha256": ext["sha256"], "version": ext["version"], "id": ext["id"]}
         if assemble:
             out["assembly"] = _assemble(out, filename)
             if out["assembly"]["needs_person"]:
@@ -100,3 +102,73 @@ def engines() -> dict:
     from .ingest.llm_ocr import config
     from .ingest.ocria import status
     return {"tesseract": bool(shutil.which("tesseract")), "llm": config(), "ocria": status()}
+
+
+def extractions():
+    from . import tenant as tenancy
+    from .api import ws
+    from .ingest.extractions import ExtractionStore
+    return ExtractionStore(ws().root / "extractions.sqlite", tenancy.current.get() or "default")
+
+
+def _ext_call(fn, *a, **k):
+    from .ingest.extractions import ExtractionError
+    try:
+        return fn(*a, **k)
+    except LookupError:
+        raise HTTPException(404, "no reading stored for that document")
+    except ExtractionError as e:
+        raise HTTPException(409, str(e))
+
+
+class Change(BaseModel):
+    field: str = Field(max_length=120)
+    before: object = None
+    after: object = None
+
+
+class Correction(BaseModel):
+    changes: list[Change] = Field(min_length=1, max_length=50)
+    reason: str = Field(min_length=1, max_length=500)
+
+
+class Erase(BaseModel):
+    reason: str = Field(min_length=1, max_length=500)
+    confirm: bool = False
+
+
+@router.get("/extractions/{sha256}")
+def extraction(sha256: str, version: int | None = None) -> dict:
+    """The latest reading of a document with its version list and history, or one earlier version."""
+    if version is not None:
+        return _ext_call(extractions().version, sha256, version)
+    return _ext_call(extractions().summary, sha256)
+
+
+@router.post("/extractions/{sha256}/corrections")
+def correct(sha256: str, body: Correction, x_user_email: str | None = Header(default=None)) -> dict:
+    """Fix a reading: each change names the field and its value before and after; the original is kept."""
+    return _ext_call(extractions().correct, sha256, (x_user_email or "local-user").lower(),
+                     [c.model_dump() for c in body.changes], body.reason)
+
+
+@router.get("/corrections")
+def corrections(limit: int = 500) -> list[dict]:
+    """Every recorded correction (field, before, after, who, why): for measuring and improving the readers."""
+    return extractions().corrections(min(max(1, limit), 5000))
+
+
+@router.post("/extractions/{sha256}/erase")
+def erase(sha256: str, body: Erase, x_user_email: str | None = Header(default=None)) -> dict:
+    """Erase this document's content in every version and its stored original; keeps a tombstone. Irreversible."""
+    from .api import ws
+    if not body.confirm:
+        raise HTTPException(400, "erasing cannot be undone: send confirm=true")
+    return _ext_call(extractions().erase, sha256, (x_user_email or "local-user").lower(), body.reason, ws().root)
+
+
+@router.post("/extractions/sweep")
+def sweep(x_user_email: str | None = Header(default=None)) -> dict:
+    """Erase readings older than CODINGICT_EXTRACTION_RETENTION_DAYS (nothing when it is unset)."""
+    from .api import ws
+    return extractions().sweep((x_user_email or "retention-sweep").lower(), ws().root)

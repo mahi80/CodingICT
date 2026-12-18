@@ -112,7 +112,8 @@ def _permission_for(method: str, path: str) -> str | None:
         return "read"
     if path.startswith("/flows"):
         return "admin:tenant" if method == "DELETE" else "flows:edit"
-    if path.startswith(("/datasets", "/train", "/autolearn")) or path == "/case/backfill":
+    if path.startswith(("/datasets", "/train", "/autolearn")) or path == "/case/backfill" or (
+            path.startswith("/ingest/extractions/") and path.endswith(("/erase", "/sweep"))) or path == "/ingest/extractions/sweep":
         return "admin:tenant"
     if path.startswith("/encounters/") and path.endswith("/review"):
         return "review:write"

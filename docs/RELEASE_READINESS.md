@@ -54,7 +54,7 @@ production setting:
 | Replace TPA hospital free text with organisation identity | Prevents impersonation and makes approvals/partitions attributable to verified parties | Done; desk-keyed requests stay allowed and marked unverified until `CODINGICT_HOSPITAL_IDENTITY=verified` is set (owner decision) |
 | Transactional TPA + outbox, reconcile unknown sends | Avoids lost/duplicated claim state on failure | Done for TPA (item 64) |
 | Payment instruction/confirmation, failures, double-pay prevention | Financial correctness for India TPA flows | Done (item 65) |
-| Pre-auth coverage checks, document corrections/versioned extractions, denial/appeal workflow | Claim accuracy and deletion requirements | 66, 67, 68 done; 70 (document corrections, versioned extractions) open, owner A |
+| Pre-auth coverage checks, document corrections/versioned extractions, denial/appeal workflow | Claim accuracy and deletion requirements | Done (66, 67, 68, 70) |
 | Encryption at rest and encrypted backups | Artifacts, SQLite/PostgreSQL and backups contain PHI; scripts do not encrypt | Operator / platform, documented in security pack |
 | PostgreSQL backup restore drill | Required before claiming database restore readiness | Operator runs drill with `DRILL_DATABASE_URL` and throwaway `DRILL_RESTORE_DATABASE_URL` |
 | US deployment region, BAAs (LLM/hosting), offshore access policy | Compliance prerequisites if serving US clients | Owner decisions in [`TODO.md`](TODO.md) |

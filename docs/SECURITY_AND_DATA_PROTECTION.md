@@ -189,3 +189,13 @@ Every change is an event (`GET /platform/tenants/events`). To migrate, `GET /pla
 sits where under the domain rule today and flags shared mail providers for a decision. Register and assign those
 tenants, then switch `TENANT_SOURCE` to `membership`. The tenant ids can stay the same, so each tenant's existing
 folder and data carry over. The domain rule stays the default until that switch.
+
+## Document readings: corrections, retention and erasure
+
+Every uploaded document's reading is stored as version 1 and never changed (`ml/codingict/ingest/extractions.py`).
+A correction creates the next version and records the field, the value before and after, the reason and the
+reviewer. `POST /ingest/extractions/{sha256}/erase` (tenant admins, `confirm=true`, a reason) erases the content in every
+version and deletes the stored original; a tombstone keeps hashes, versions, who corrected which fields, and who erased
+it and why. `POST /ingest/extractions/sweep` erases readings older than `CODINGICT_EXTRACTION_RETENTION_DAYS`; with
+the variable unset nothing is erased. Run the sweep on a schedule once a retention period is agreed. Erasure does not
+reach backups; they age out on the backup retention schedule.
