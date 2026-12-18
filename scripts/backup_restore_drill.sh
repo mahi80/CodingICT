@@ -19,7 +19,7 @@ listing="$(tar -tzf "$WORK/backup/artifacts.tgz")"
 if printf '%s\n' "$listing" | grep -qE '^\./models(/|$)'; then
   echo "FAIL: models were included in the default backup"; exit 1
 fi
-if [ -e "$WORK/backup/database.dump" ]; then
+if [ -e "$WORK/backup/database.dump" ] || [ -e "$WORK/backup/database.tgz" ]; then
   echo "FAIL: database dump written without DATABASE_URL"; exit 1
 fi
 ( cd "$WORK/backup" && sha256sum -c SHA256SUMS >/dev/null ) || { echo "FAIL: checksum manifest"; exit 1; }
@@ -78,13 +78,16 @@ if [ -n "${DRILL_DATABASE_URL:-}" ]; then
   [ -n "${DRILL_RESTORE_DATABASE_URL:-}" ] || {
     echo "FAIL: set DRILL_RESTORE_DATABASE_URL to a throwaway target database"; exit 1; }
   ARTIFACTS="$SRC" DATABASE_URL="$DRILL_DATABASE_URL" "$HERE/state_backup.sh" "$WORK/backup-db" >/dev/null
-  [ -f "$WORK/backup-db/database.dump" ] || { echo "FAIL: database.dump not written"; exit 1; }
+  # database.tgz with the application's own login (row-level security binds it); database.dump (pg_dump) with any other
+  if [ -f "$WORK/backup-db/database.tgz" ]; then HOW="exported tenant by tenant (database.tgz)"
+  elif [ -f "$WORK/backup-db/database.dump" ]; then HOW="dumped with pg_dump (database.dump)"
+  else echo "FAIL: neither database.tgz nor database.dump was written"; exit 1; fi
   ( cd "$WORK/backup-db" && sha256sum -c SHA256SUMS >/dev/null )
   ARTIFACTS="$WORK/restore-db" DATABASE_URL="$DRILL_RESTORE_DATABASE_URL" CONFIRM=yes \
     "$HERE/state_restore.sh" "$WORK/backup-db" >/dev/null
-  echo "   database dump created and restored into DRILL_RESTORE_DATABASE_URL"
+  echo "   database $HOW and restored into DRILL_RESTORE_DATABASE_URL"
 else
-  echo "   skipped: set DRILL_DATABASE_URL and DRILL_RESTORE_DATABASE_URL (throwaway target) to exercise pg_dump/pg_restore"
+  echo "   skipped: set DRILL_DATABASE_URL and DRILL_RESTORE_DATABASE_URL (throwaway target) to exercise the database leg"
 fi
 
 echo "Backup/restore drill passed"

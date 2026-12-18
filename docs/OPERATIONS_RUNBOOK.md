@@ -234,17 +234,70 @@ ARTIFACTS=/app/artifacts DATABASE_URL=postgresql://... CONFIRM=yes \
 bash scripts/backup_restore_drill.sh
 ```
 
-**On PostgreSQL the database dump needs a role that row-level security does not bind** (a superuser, or a role
-with `BYPASSRLS`). With the application's own login `pg_dump` stops with "query would be affected by row-level
-security policy". The script then exits with an error and leaves nothing in the backup folder: every file is written
-under a `.partial` name and renamed only when the whole backup has succeeded. On a managed database without such a
-role, use the provider's own backups until this is fixed.
+**On PostgreSQL the script saves the database in the way that fits the login in `DATABASE_URL`** (since 19 Dec 2026).
+It asks the database which case applies.
+
+| Login | What happens | File |
+|---|---|---|
+| The application's own (the usual one, and often the only one a managed database gives you) | Row-level security hides every tenant's rows from it, and `pg_dump` stops with "query would be affected by row-level security policy". The rows are read tenant by tenant in one snapshot by `python -m codingict.backup`. Needs Python with psycopg (`PYTHON=...`, default `python3`); needs no PostgreSQL client tools | `database.tgz` |
+| One that row-level security does not bind (a superuser, or a role with `BYPASSRLS`) | `pg_dump`, custom format, as before. Use this on a large or busy database | `database.dump` |
+
+A run that fails leaves nothing in the backup folder: every file is written under a `.partial` name and renamed only
+when the whole backup has succeeded.
+
+**How the tenant-by-tenant export knows that no tenant was left out.** It reads the tenants it can find: the shared
+workspace, the tenant folders under the artifacts directory, tenant ids in tables without row-level security, the
+email domains of the people who sign in, and any you name in `BACKUP_TENANTS="a b"`. A tenant none of those name
+would be missed without a trace, so it does not trust the list. For every tenant table it compares the rows it wrote
+with the database's own count of the table (`ANALYZE`, which row-level security does not bind), taken just before
+and just after the rows are read. If a table holds more rows than were read, the backup fails, names the tables, and
+saves nothing.
+
+What that check cannot do, so you know when not to rely on it:
+
+- The count is exact only while `ANALYZE` reads the whole table: up to 300 × `default_statistics_target` pages,
+  about 230 MB a table with the default setting. A larger table is reported as not checked and the backup fails.
+  `BACKUP_ALLOW_UNVERIFIED=1` keeps such a backup, and its `manifest.json` says which tables were not checked. On a
+  database that size, use `pg_dump` with a role that row-level security does not bind.
+- Take it at a quiet moment, or with the API stopped. A table that changes while the backup runs is reported as not
+  checked, and the backup fails. Rows added and removed again between the two counts could hide a missing tenant
+  that holds exactly as many.
+- Only a table's owner may have the database count it. The application's login owns the tables it makes. A table
+  made by another role is reported as not checked.
+- It carries tables, columns and defaults, sequences, keys and other constraints, indexes, row-level security with
+  its policies, and comments on tables, columns and policies. It does not carry ownership or grants (the login that
+  restores owns everything; the manifest lists the grants it found). A view, function, trigger or partitioned table
+  in the schema stops the backup, which says what it found.
+
+**Inside the API container** there is no `scripts/` folder, no `pg_dump` and no `age`. The module is there:
+
+```bash
+python -m codingict.backup dump --out /tmp/db-backup     # a new folder; DATABASE_URL and CODINGICT_ARTIFACTS are already set
+python -m codingict.backup check --in /tmp/db-backup     # every file against the manifest, without touching the database
+```
+
+That folder holds every tenant's rows in the clear, readable by its owner only. Move it off the host over an
+encrypted channel, encrypt it where it is kept, and remove it from the host. A copy left on the same disk as the
+database protects against a bad change, not against losing the host. `scripts/state_backup.sh`, run from a trusted
+machine that can reach the database, gives the encrypted archive in one step.
+
+**Restoring.** Stop the API first. `state_restore.sh` verifies `SHA256SUMS` before it decrypts or writes anything, and
+refuses the database step without `CONFIRM=yes`. A `database.tgz` is put back by
+`python -m codingict.backup restore --in <folder> --replace` (the script runs it for you): one transaction that
+replaces the schema, loads the rows, puts row-level security back on, and before it commits checks that every table
+took the rows the backup counts, that the schema it made is the one the backup describes, and that each tenant finds
+its own rows. If anything differs, nothing is restored. It waits 60 seconds for tables that are in use, then gives
+up and asks you to stop the application. To restore into a schema of another name, run the module yourself with
+`--schema <name>`. Each backup folder also holds `restore.sql`, the same restore as a `psql` script for a day the
+module cannot be used; it makes the schema new, never writes over one, and checks nothing.
+
+A backup is run when it is restored, and it decides every row of the database it restores. Restore only a backup you
+made and kept safe: the checks catch damage and accidents, not a backup forged with care.
 
 `state_backup.sh` excludes model files by default (they ship in the image); set `INCLUDE_MODELS=1` if
 you retrained models that are not in the image. Backups contain PHI and emails; `backups/` is
-gitignored. Store backups encrypted and access-controlled, and rotate them under the retention policy.
-`state_restore.sh` verifies `SHA256SUMS` before extracting artifacts and refuses database restore
-without `CONFIRM=yes`. For the optional live database drill, point `DRILL_DATABASE_URL` at the source
+gitignored and every file is written for its owner only. Store backups encrypted and access-controlled, and rotate
+them under the retention policy. For the database leg of the drill, point `DRILL_DATABASE_URL` at the source
 and `DRILL_RESTORE_DATABASE_URL` at a throwaway database only.
 
 After restoring, start the API and run the smoke checks in section 1 and `/preflight`.
@@ -323,6 +376,11 @@ Things to know:
 | A US claim file in `GET /rcm/outbox` stays `sending`, then turns `unknown` | The process died while the file was being sent, so nobody knows whether it went out. After 15 minutes the next dispatch or resolve marks it `unknown` | Check with the clearinghouse (or the EHR), then `POST /rcm/outbox/{id}/resolve` with `sent`, `requeue` or `cancelled` and what you checked. It is never resent on its own |
 | No alert emails | `SMTP_HOST` or `ALERT_EVERY_SECONDS` unset; alerts already sent once | Configure SMTP/alert env; check `GET /tpa/alerts` and sent-state store |
 | `state_restore.sh` refuses database step | `CONFIRM=yes` not set | Set `CONFIRM=yes` only when restoring over the intended database |
+| Backup fails with "rows were left out: `<table>` holds N rows but M were read" | A tenant has rows in the database but was not in the list the export read (no folder under the artifacts directory, say), or rows were added and removed while it ran | Name the tenant in `BACKUP_TENANTS` (or `--tenant`), or run it again at a quiet moment. Nothing was saved |
+| Backup fails with "could not show that it holds every tenant's rows ... NOT CHECKED" | A table changed while the backup ran, is larger than the database can count exactly (about 230 MB by default), or belongs to another role | Run it again with the API stopped; or use `pg_dump` with a role that row-level security does not bind; or keep it knowingly with `BACKUP_ALLOW_UNVERIFIED=1` (the manifest lists the unchecked tables) |
+| Backup fails with "holds things this backup cannot write out again" | A view, function, trigger, partitioned table or similar was added to the schema by hand | Use `pg_dump` with a role that row-level security does not bind |
+| Restore fails with "the tables to replace were in use ... stop the application first" | The API (or another session) held a table for more than 60 seconds | Stop the API and run the restore again. Nothing was changed |
+| Restore fails with "the schema that was made is not the one the backup describes" | The server describes the schema in other words than the one the backup came from (another major version), or the backup is damaged | Read the differences it lists. If they are wording only, restore by hand with the backup's `restore.sql`. Nothing was changed |
 | Local tests fail in OCR LLM tests on Windows | Hardcoded DejaVu font path | Expected baseline environment issue; run on Linux/CI for full green |
 | Smoke script fails on video selector | Landing page markup changed | Update selector in `scripts/smoke_web.py` to match current landing video |
 

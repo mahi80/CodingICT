@@ -85,9 +85,12 @@ THREAT_MODEL = (
      "status": "implemented", "evidence": "ml/codingict/llm.py, ml/codingict/ingest/llm_ocr.py"},
     {"id": "T08", "threat": "State is lost on host failure or migration",
      "surface": "artifacts disk and database", "mitigation": "state_backup.sh/state_restore.sh with sha256 check, "
-     "PostgreSQL custom-format dump and confirmation gate; backup_restore_drill.sh exercises the artifact path",
-     "status": "implemented_with_limits", "evidence": "scripts/state_backup.sh, scripts/state_restore.sh; backups "
-     "contain PHI and are not encrypted by the scripts"},
+     "age encryption (BACKUP_ENCRYPT=required refuses plaintext), a database export the application's own login can "
+     "take under row-level security, checked against the database's own row counts (pg_dump for a login that is not "
+     "bound), and a confirmation gate; backup_restore_drill.sh exercises the artifact and database paths",
+     "status": "implemented_with_limits", "evidence": "scripts/state_backup.sh, scripts/state_restore.sh, "
+     "ml/codingict/backup.py, ml/tests/test_backup.py; not scheduled and no off-platform store chosen; a table over "
+     "about 230 MB cannot be counted exactly and needs pg_dump with an unbound role"},
     {"id": "T09", "threat": "PHI is kept longer than the retention policy allows",
      "surface": "originals/, jobs/, e2e/, datasets/ under the artifacts directory", "mitigation": "retention "
      "schedule with dry-run plan and confirm-gated purge; operational sweep is scheduled by the operator",
