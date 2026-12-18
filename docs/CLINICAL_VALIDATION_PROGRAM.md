@@ -45,6 +45,8 @@ Maturity: **L2.** The harness is there; no study has run, and no real chart has 
 8. **Repeat.** Each new model release that will be used on that partner's work is scored on a fresh hold-out
    (M9 shadow + promotion), never on the set it was tuned on.
 
+The protocol, pre-registration template and scoring script are in [study/PROTOCOL.md](study/PROTOCOL.md).
+
 ### Acceptance criteria (M11 exit)
 
 - One completed study on at least two specialties, run by an independent coding team, with the protocol,
