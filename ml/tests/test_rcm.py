@@ -220,3 +220,14 @@ def test_fhir_writeback_bundle_and_queue(s):
             sent.append(text)
             return []
     assert s.dispatch(None, ehr=Ehr())["sent"] == 1 and '"Claim"' in sent[0]
+
+
+def test_the_same_835_received_twice_is_applied_once(s):
+    c = s.create("coder@x", data(sandbox_scenario="paid"), ENC)
+    s.submit(c["id"], "b@x"); s.dispatch(SandboxAdapter(s))
+    paid = s.get(c["id"])["paid"]
+    assert paid > 0
+    era = next(f for f in s.get(c["id"])["files"] if f["kind"] == "835")
+    again = s.receive(s.file_text(era["id"]), "b@x")
+    assert again["duplicate"] is True and s.get(c["id"])["paid"] == paid
+    assert sum(1 for e in s.get(c["id"])["events"] if e["kind"] == "Remittance835") == 1

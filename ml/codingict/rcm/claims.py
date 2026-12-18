@@ -37,6 +37,7 @@ class UsClaims:
         self.db.execute("""CREATE TABLE IF NOT EXISTS us_outbox (id TEXT PRIMARY KEY, claim TEXT, kind TEXT, payload TEXT, status TEXT,
                            attempts INTEGER, next_at REAL, last_error TEXT, created REAL, done_at REAL)""")
         self.db.execute("CREATE TABLE IF NOT EXISTS us_seq (name TEXT PRIMARY KEY, value INTEGER)")
+        self.db.execute("CREATE TABLE IF NOT EXISTS us_inbound (sha256 TEXT PRIMARY KEY, at REAL, type TEXT, result TEXT)")
         self.db.commit()
 
     def now(self) -> float:
@@ -221,7 +222,21 @@ class UsClaims:
 
     # -------------------------------------------------------------- responses
     def receive(self, text: str, actor: str) -> dict:
-        """Apply a 999, 277CA or 835 to the claims it answers. Unmatched records are returned, never guessed."""
+        """Apply a 999, 277CA or 835 to the claims it answers. Unmatched records are returned, never guessed.
+        Replay-safe: the same file received twice is applied once (an 835 counted twice would double the payment);
+        the second call returns the first result with duplicate=True."""
+        digest = hashlib.sha256(text.strip().encode()).hexdigest()
+        seen = self.db.execute("SELECT result FROM us_inbound WHERE sha256=?", (digest,)).fetchone()
+        if seen:
+            return {**json.loads(seen[0]), "duplicate": True}
+        out = self._receive(text, actor)
+        if out["applied"]:
+            with self.lock:
+                self.db.execute("INSERT OR IGNORE INTO us_inbound VALUES (?,?,?,?)", (digest, self.now(), out["type"], json.dumps(out)))
+                self.db.commit()
+        return out
+
+    def _receive(self, text: str, actor: str) -> dict:
         doc = responses.parse(text)
         applied, unmatched = [], []
         if doc["type"] == "999":

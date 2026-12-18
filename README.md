@@ -68,6 +68,51 @@ Other experiments (also synthetic):
 | LLM second opinion, Llama 3.3 70B via OpenRouter, 20 claims (`experiments/llm_audit.py`) | Caught 10 / 10 claims with an added undocumented code, but rejected 5 / 10 correct claims. Useful as a strict audit on a sampled or high-risk path; too conservative to sit on every claim |
 | GRPO on 600 simulated coder reviews of unseen notes (`experiments/grpo_feedback.py`, 3 epochs, 56-code catalog before the 303-code expansion) | Promotion gate passed. Whole-claim accuracy unchanged at 97.2 % (test) and 96.6 % (held-out feedback); automation rose from 45.6 % to 58.2 % with auto-coded accuracy 98.3 % (target 98 %). The fine-tuned transformer gives the router cleaner agreement signals, so more claims clear the bar |
 
+## How it fits together
+
+```mermaid
+flowchart LR
+  N[Clinical note or upload] --> I[Ingest: OCR, extraction, versioned corrections]
+  I --> C[Coding: models, rules, MDM, AutoML router]
+  C --> V[Second look: tool registry, evidence check, documentation gaps, verifier V1-V6]
+  V -->|confident and verified| A[Auto-coded]
+  V -->|anything uncertain| H[Coder review]
+  A & H --> K[Canonical case per tenant]
+  K --> US[US claims: 837P, 999, 277CA, 835, denials, appeals]
+  K --> IN[India TPA: cashless, reimbursement, clocks, settlement, reconciliation]
+  H --> L[Coder feedback, GRPO behind a regression gate]
+```
+
+| Module (`ml/codingict/`) | Responsibility |
+|---|---|
+| `ingest/` | Read documents, extract fields, keep each correction as a new version |
+| `pipeline`, `router`, `rules`, `mdm` | Propose codes and the E/M level; decide auto-code or review |
+| `intelligence/` | Tool registry with permissions, traces, verifier, decision engine, documentation gaps |
+| `retrieval/`, `graphstore/`, `policies/` | Guideline and policy evidence; payer policy registry |
+| `case_registry`, `memberships`, `identity_guard` | One case id per tenant, tenant directory, startup safety checks |
+| `rcm/` | US claims from a coded encounter to payment |
+| `tpa/` | India cashless and reimbursement claims from pre-auth to payment |
+| `market` | Keeps US and India apart: each tenant sees only its market's claim endpoints |
+
+**Stack:** FastAPI, LangGraph, scikit-learn and PyTorch on the backend; Next.js 16 on the web; SQLite or PostgreSQL;
+deployed on Render. The optional LLM second opinion runs through OpenRouter, and only synthetic data is sent to it.
+
+**Markets:** a tenant is either US or India. US tenants get `/rcm/*` (X12 claims); India tenants get `/tpa/*` (TPA desk).
+A request to the other market's claim endpoints is refused with 403.
+
+**Status:** milestones 0–2 meet their exit conditions; 3–10 do not yet. See [docs/ROADMAP.md](docs/ROADMAP.md),
+[docs/IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md), [docs/US_SANDBOX_VALIDATION.md](docs/US_SANDBOX_VALIDATION.md)
+and [docs/INDIA_TPA_VALIDATION.md](docs/INDIA_TPA_VALIDATION.md).
+
+**Known limitations**
+
+- Every figure in this README is on synthetic data. Nothing has been validated on real charts or claims.
+- The US claim cycle runs against CodingICT's own simulator, not a clearinghouse. 837I is not built.
+- NHCX and ABHA are not built; no insurer, TPA or hospital interface is connected.
+- No licensed code sets (CPT, SNOMED, NCCI tables) are in this public repository.
+- The LLM second opinion varies from run to run; an objection no rule settles always goes to a coder.
+- The AI never approves, pays or submits on its own.
+
 ## Run it locally
 
 ```bash
