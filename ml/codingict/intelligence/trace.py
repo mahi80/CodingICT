@@ -14,6 +14,7 @@ class Trace:
         self.started = time.time()
         self.steps: list[dict[str, Any]] = []
         self.decision: dict[str, Any] | None = None
+        self.planner: dict[str, Any] | None = None
 
     def step(self, tool: str, side_effect: str, inp: dict, *, out: Any = None, error: dict | None = None,
              ms: float = 0.0, attempt: int = 1) -> None:
@@ -25,7 +26,7 @@ class Trace:
 
     def to_dict(self) -> dict:
         return {"id": self.id, "task": self.task, "actor": self.actor, "case_id": self.case_id,
-                "started": self.started, "steps": self.steps, "decision": self.decision}
+                "started": self.started, "planner": self.planner, "steps": self.steps, "decision": self.decision}
 
     def to_json(self) -> str:
         return json.dumps(self.to_dict(), default=str)

@@ -51,6 +51,14 @@ export default function SecondLook({ id }: { id: string }) {
           <ul className="small" style={{ margin: 0 }}>{look.reasons.map((r, i) => <li key={i}>{r}</li>)}</ul>
           <details>
             <summary className="small">What was checked ({look.trace.steps.length} steps)</summary>
+            {look.planner && (
+              <p className="small muted" style={{ margin: "4px 0" }}>
+                {look.planner.mode === "llm"
+                  ? `Planned by the AI (${look.planner.model ?? "LLM"}) on top of the required checks${look.planner.intent ? `: ${look.planner.intent}` : ""}.`
+                  : look.planner.fallback ? `Fixed plan used (AI planner unavailable: ${look.planner.fallback}).` : "Fixed plan."}
+                {look.planner.notes?.length ? ` ${look.planner.notes.length} adjustment(s): ${look.planner.notes.join("; ")}.` : ""}
+              </p>
+            )}
             <ul className="small">
               {look.trace.steps.map((s, i) => (
                 <li key={i}>{TOOL[s.tool] ?? s.tool}{s.output?.code ? `: ${s.output.code}` : ""}{" "}

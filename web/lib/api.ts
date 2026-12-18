@@ -301,6 +301,7 @@ const body = (b: unknown) => ({ body: JSON.stringify(b) });
 export type SecondLook = {
   encounter_id: string; decision: string; reasons: string[]; case_id: string | null;
   plan: { tool: string; why: string; required: boolean }[];
+  planner?: { mode: "rules" | "llm"; requested?: string; model?: string; intent?: string; notes?: string[]; fallback?: string };
   trace: { id: string; steps: { tool: string; output: any; error: { kind: string; message: string } | null }[] };
 };
 
