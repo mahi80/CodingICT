@@ -18,7 +18,7 @@ clearinghouse's test environment. **That condition is not met.** Everything belo
 | 835 remittance, with CARC/RARC explained and work items | Built | `receive`, `carc.py` | `test_rcm.py`, `test_carc_groups` |
 | Unmatched responses returned, never guessed | Built | `receive` | `test_timely_filing_and_unmatched_remittance` |
 | **Replay safety:** the same 999/277CA/835 received twice is applied once | Built (18 Dec 2026) | `receive` / `us_inbound` | `test_the_same_835_received_twice_is_applied_once` |
-| Corrected claim (frequency 7), appeal packet, write-off needing a second person | Built | `corrected_claim`, `appeal`, `close` | `test_appeal_packet_and_write_off_needs_second_person` |
+| Corrected claim (frequency 7), appeal packet, write-off asked for by one signed-in person and approved by another | Built | `corrected_claim`, `appeal`, `close`, `approve_write_off`, `reject_write_off` | `test_appeal_packet_and_write_off_needs_second_person`, `test_signed_in_approvals.py` |
 | 270/271 eligibility, 276/277 status inquiry | Built against the simulator | `check_eligibility`, `status_inquiry` | `test_eligibility_271_reading`, `test_silent_claims_and_status_inquiry` |
 | FHIR write-back to an EHR | Bundle and queue built; no real EHR tested | `rcm/fhir.py`, `rcm/adapters.py` `FhirEhrAdapter` | `test_fhir_writeback_bundle_and_queue` |
 | NCCI edits | Edit engine with a small synthetic fixture; no licensed NCCI tables are committed | `codingict` NCCI packs | `test_ncci.py` |
@@ -37,7 +37,7 @@ The plan asks the system to keep these states apart. Here is how `UsClaims` stor
 | Paid / partially paid / denied | `paid`, `partially_paid`, `denied` (835) | `receive` |
 | Corrected | `corrected` (replaced by a frequency-7 claim) | `corrected_claim` |
 | Appealed | `appealed` | `appeal` |
-| Closed | `closed`, `written_off` | `close` |
+| Closed | `closed`, `written_off` | `close` (closed, or a write-off request), then `approve_write_off` by a second person |
 
 `submitted` never implies `paid`, and a 999 acceptance never sets a payment.
 

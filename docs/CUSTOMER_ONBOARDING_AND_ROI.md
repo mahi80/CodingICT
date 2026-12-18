@@ -14,7 +14,7 @@ today.
 | Coding flow: model, thresholds, autonomy (auto or shadow), LLM step, review queues | `flow.py`, `graph.py` flows per tenant | Flow builder UI | Yes, snapshots (`flow_versions.py`) | No second person |
 | Per-code-family auto-code thresholds from QA audits | `router.py` `calibrate_families`, `qa.py` | QA audits | With the model | Through model release (`releases.py`) |
 | Claim edits and payer packs (illustrative) | `edits.py`, `ncci.py` | Code and data files | Effective-date windows | Code review |
-| Payer and market policy rules | `policies/registry.py`, `/policy-registry` | Admin UI | Immutable versions | Independent reviewer and approver |
+| Payer and market policy rules | `policies/registry.py`, `/policy-registry` | Admin API (no screen yet) | Immutable versions | Reviewer and approver other than the author, each taken from the sign-in |
 | Organisations (hospitals, TPAs, insurers), memberships, service accounts | `orgs.py`, `memberships.py`, `tenants_api.py` | Platform admin | Event log | Verified by a second person |
 | TPA desk: approval limits by role, TDS rate, alert email | `tpa_api.py` `settings` | Environment variables | No | Deploy |
 | Bill risk limits by hospital tier | `bill_risk.py` (`limits=`) | Code | No | Code review |

@@ -282,15 +282,17 @@ def test_policy_registry_http_routes_are_admin_only_and_drive_lifecycle(tmp_path
     monkeypatch.setattr(api, "BACKEND_TOKEN", "t")
     monkeypatch.setattr(api, "ARTIFACTS", tmp_path)
     api.ws.cache_clear()
-    monkeypatch.setenv("ADMIN_EMAILS", "boss@example.com")
+    monkeypatch.setenv("ADMIN_EMAILS", "boss@example.com,second@example.com,third@example.com")
     monkeypatch.setenv("APPROVED_EMAILS", "coder@example.com")
     monkeypatch.setenv("CODINGICT_RULE_REGISTRY", str(tmp_path / "rules.json"))
     c = TestClient(api.app)
     token = {"x-backend-token": "t"}
-    for email in ("boss@example.com", "coder@example.com"):
+    for email in ("boss@example.com", "second@example.com", "third@example.com", "coder@example.com"):
         c.post("/auth/users/login", json={"email": email, "name": email, "provider": "google", "verified": True},
                headers=token)
     admin = {**token, "x-user-email": "boss@example.com"}
+    second = {**token, "x-user-email": "second@example.com"}
+    third = {**token, "x-user-email": "third@example.com"}
     coder = {**token, "x-user-email": "coder@example.com"}
     rule = {
         "id": "http-policy", "market": "IN", "kind": "policy_schedule", "title": "HTTP policy",
@@ -303,15 +305,17 @@ def test_policy_registry_http_routes_are_admin_only_and_drive_lifecycle(tmp_path
     assert c.get("/policy-registry/rules", headers=token).status_code == 403      # no identity at all
     assert c.get("/policy-registry/rules").status_code == 401                     # no backend token
 
-    draft = c.post("/policy-registry/drafts", json={"rule": rule, "author": "author-a"}, headers=admin)
+    draft = c.post("/policy-registry/drafts", json={"rule": rule}, headers=admin)
     assert draft.status_code == 200, draft.text
     ref = draft.json()["record_id"]
     assert draft.json()["status"] == "draft"
     assert c.get(f"/policy-registry/rules/{ref}", headers=admin).json()["status"] == "draft"
     assert c.get("/policies/registry/rules", headers=admin).status_code == 200
-    assert c.post(f"/policy-registry/{ref}/submit-review", json={"reviewer": "reviewer-b"}, headers=coder).status_code == 403
-    assert c.post(f"/policy-registry/{ref}/submit-review", json={"reviewer": "reviewer-b"}, headers=admin).json()["status"] == "review"
-    assert c.post(f"/policy-registry/{ref}/approve", json={"approver": "approver-c"}, headers=admin).json()["status"] == "approved"
+    assert c.post(f"/policy-registry/{ref}/submit-review", headers=coder).status_code == 403
+    # The reviewer and approver are the signed-in admins who make the calls; a name in the body is refused.
+    assert c.post(f"/policy-registry/{ref}/submit-review", json={"reviewer": "reviewer-b"}, headers=admin).status_code == 422
+    assert c.post(f"/policy-registry/{ref}/submit-review", headers=second).json()["status"] == "review"
+    assert c.post(f"/policy-registry/{ref}/approve", headers=third).json()["status"] == "approved"
     published = c.post(f"/policy-registry/{ref}/publish", headers=admin)
     assert published.status_code == 200, published.text
     assert published.json()["status"] == "published"

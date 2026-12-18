@@ -50,6 +50,7 @@ Permission rules in order (`_permission_for`):
 - `/datasets*`, `/train*`, `/autolearn*`: `admin:tenant`.
 - `POST /encounters/{eid}/review` and `POST /encounters/{eid}/query/answer`: `review:write`.
 - `POST /tpa/claims/{cid}/{approve|deny|settle|pay|assign}` and `POST /tpa/reconcile`: `review:write`.
+- `POST /rcm/claims/{cid}/{close|appeal|write-off/approve|write-off/reject}`: `review:write`.
 - Everything else (non-GET): `encounters:write`.
 
 Additional in-handler owner/admin gates exist: training/dataset/autolearn actions use `admin:tenant`;
@@ -217,13 +218,17 @@ HTTP for admins only (`admin:tenant`), under `/policy-registry` and the alias `/
 | GET | `/policy-registry/published?market=` | List published records |
 | GET | `/policy-registry/effective?market=&as_of=&rule_id=&require=` | Effective rules for exactly one market on a date; never falls back to another market |
 | GET | `/policy-registry/rules/{ref}` | One rule by record id or id |
-| POST | `/policy-registry/drafts` | Create a draft `{rule, rule_id?, version?, author?}` |
+| POST | `/policy-registry/drafts` | Create a draft `{rule, rule_id?, version?}`; the author is the signed-in caller |
 | PUT/PATCH | `/policy-registry/drafts/{ref}` | Update a draft before review |
-| POST | `/policy-registry/{ref}/submit-review` | Submit for independent review `{reviewer?}` |
-| POST | `/policy-registry/{ref}/approve` | Approve with a person other than the author `{approver?}` |
+| POST | `/policy-registry/{ref}/submit-review` | The signed-in caller becomes the reviewer; 409 if they are the author |
+| POST | `/policy-registry/{ref}/approve` | The signed-in caller becomes the approver; 409 if they are the author |
 | POST | `/policy-registry/{ref}/publish` | Publish an approved version (supersedes the previous one) |
 | POST | `/policy-registry/{ref}/revise` | Create a new draft version superseding a published one |
 | POST | `/policy-registry/{ref}/retire` | Retire a published rule with an effective end date |
+
+With sign-in on, the author, reviewer, approver and retiring actor are always the signed-in caller. A name in the body
+(`author`, `reviewer`, `approver`, `actor`) that is not the caller's own is refused with 422, so one admin cannot fill
+the other roles. Without sign-in (local development) the body's name is used.
 
 `POST /intake/policy-calc` accepts `{bill, policy, room_days}` for an inline schedule or
 `{bill, policy_ref|rule_id, market, as_of|service_date, payer?, product?, tenant?, admission_date?, policy_start?}`
@@ -275,6 +280,16 @@ approve, deny, settle and instruct-payment. A new pre-auth returns `case_id`.
 | POST | `/tpa/claims/{cid}/assign` | Assign claim to desk user (`review:write`) |
 | POST | `/tpa/claims/{cid}/pay` | Record payment with UTR/TDS/advice (`review:write`) |
 | POST | `/tpa/reconcile` | Reconcile bank CSV (date, amount, UTR reference) (`review:write`) |
+
+## 9a. US claims: closing and write-offs
+
+| Method | Path | Contract |
+|---|---|---|
+| POST | `/rcm/claims/{cid}/close` | `{outcome: closed, note}` closes the claim. `{outcome: written_off, note}` records a write-off **request** only (`write_off_request` on the claim; state unchanged) (`review:write`) |
+| POST | `/rcm/claims/{cid}/write-off/approve` | Writes the claim off. The approver is the signed-in caller; 409 if they asked for it, if nothing is waiting, or if the claim's state changed since the request (`review:write`) |
+| POST | `/rcm/claims/{cid}/write-off/reject` | `{reason}` turns the request down or withdraws it; the claim stays as it was (`review:write`) |
+
+A typed approver name is no longer accepted: an `approver` field on `/close` is ignored.
 
 ## 10. Outbox
 

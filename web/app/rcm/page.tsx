@@ -18,6 +18,8 @@ type Claim = {
   audit?: { bundle_sha256?: string; chart_sha256?: string | null; codes?: string[] } | null; sandbox_scenario?: string;
   eligibility?: { status: string; plan: string | null; benefits: { kind: string; amount: number | null; percent: number | null; period?: string | null }[]; errors: { code: string | null }[]; on: string; source: string };
   last_status?: { statuses: { category: string; status: string | null; group: string; amount: number | null; paid: number | null }[]; source: string };
+  write_off_request?: { note: string; by: string; at: number; state?: string } | null; write_off_requested?: boolean;
+  closure?: { outcome: string; note: string; by: string; approver?: string | null; at: number } | null;
 };
 type Encounter = { id?: string; encounter_id?: string; status?: string; codes?: string[] };
 
@@ -33,7 +35,7 @@ const EVENT: Record<string, string> = {
   ClaimCreated: "Claim built", ClaimEdited: "Claim edited", Submitted: "Queued for the clearinghouse", SentToClearinghouse: "Sent to the clearinghouse",
   SendOutcomeUnknown: "No answer from the clearinghouse", SendRetry: "Will retry", SendFailed: "Sending failed", SendResolved: "Resolved by a person",
   Ack999: "999 received", Ack277CA: "277CA received", Remittance835: "835 remittance received", Corrected: "Replaced by a corrected claim",
-  Appealed: "Appeal sent", Closed: "Closed", EligibilityChecked: "Eligibility checked", QueuedForEhr: "Queued for the EHR (FHIR)", StatusChecked: "Claim status asked",
+  Appealed: "Appeal sent", Closed: "Closed", WriteOffRequested: "Write-off asked for", WriteOffRejected: "Write-off rejected", EligibilityChecked: "Eligibility checked", QueuedForEhr: "Queued for the EHR (FHIR)", StatusChecked: "Claim status asked",
 };
 
 async function call<T>(path: string, body?: unknown, method?: string): Promise<T> {
@@ -57,7 +59,6 @@ export default function RcmPage() {
   const [inbound, setInbound] = useState("");
   const [inboundResult, setInboundResult] = useState<string | null>(null);
   const [words, setWords] = useState("");
-  const [approver, setApprover] = useState("");
   const [packet, setPacket] = useState("");
   const [dxEdit, setDxEdit] = useState("");
   const [iq, setIq] = useState<{ eligibility: Record<string, string>; status: Record<string, string> }>({ eligibility: {}, status: {} });
@@ -175,7 +176,7 @@ export default function RcmPage() {
                   <td className="mono small">{c.patient_control_number}{c.frequency === "7" && <div className="muted">corrected</div>}</td>
                   <td>{c.patient}<div className="muted small">{typeof c.payer === "string" ? c.payer : c.payer?.name}</div></td>
                   <td className="small">{c.service_date}{tf(c) && <div style={{ color: "#b42318" }}>{tf(c)}</div>}</td>
-                  <td style={{ color: STATE[c.state]?.[1] }}>{STATE[c.state]?.[0] ?? c.state}</td>
+                  <td style={{ color: STATE[c.state]?.[1] }}>{STATE[c.state]?.[0] ?? c.state}{c.write_off_requested && <div className="small" style={{ color: "#a86200" }}>write-off to approve</div>}</td>
                   <td style={{ textAlign: "right" }}>{money(c.total_charge)}</td><td style={{ textAlign: "right" }}>{c.paid != null ? money(c.paid) : ""}</td>
                 </tr>))}
               {!list.length && <tr><td colSpan={6} className="muted">No claims yet. Pick a coded encounter or enter a diagnosis, add synthetic details, and build one.</td></tr>}
@@ -267,12 +268,26 @@ export default function RcmPage() {
                 )}
               </div>
             )}
-            {!["corrected", "closed", "written_off", "incomplete", "ready"].includes(sel.state) && (
+            {!["corrected", "closed", "written_off", "incomplete", "ready"].includes(sel.state) && (sel.write_off_request ? (
+              <div className="grid" style={{ gap: 6 }}>
+                <div className="small"><strong>A write-off is waiting for approval.</strong> {sel.write_off_request.by} asked: {sel.write_off_request.note}</div>
+                <div className="muted small">Someone other than {sel.write_off_request.by} must approve it. The claim stays as it is until then.</div>
+                <div className="row small">
+                  <button className="primary" disabled={busy} onClick={() => act(() => call<Claim>(`/rcm/claims/${sel.id}/write-off/approve`, {}))}>Approve write-off</button>
+                  <input placeholder="Reason to reject" aria-label="Reason to reject the write-off" value={words} onChange={(e) => setWords(e.target.value)} style={{ flex: 1 }} />
+                  <button disabled={busy || words.trim().length < 3} onClick={() => act(() => call<Claim>(`/rcm/claims/${sel.id}/write-off/reject`, { reason: words }))}>Reject</button>
+                </div>
+              </div>
+            ) : (
               <div className="row small">
                 <input placeholder="Reason to close or write off" value={words} onChange={(e) => setWords(e.target.value)} style={{ flex: 1 }} />
                 <button disabled={busy || !words} onClick={() => act(() => call<Claim>(`/rcm/claims/${sel.id}/close`, { outcome: "closed", note: words }))}>Close</button>
-                <input placeholder="Write-off approver (email)" value={approver} onChange={(e) => setApprover(e.target.value)} style={{ maxWidth: 200 }} />
-                <button disabled={busy || !words || !approver.includes("@")} onClick={() => act(() => call<Claim>(`/rcm/claims/${sel.id}/close`, { outcome: "written_off", note: words, approver }))}>Write off</button>
+                <button disabled={busy || !words} title="A second person approves it" onClick={() => act(() => call<Claim>(`/rcm/claims/${sel.id}/close`, { outcome: "written_off", note: words }))}>Ask for write-off</button>
+              </div>
+            ))}
+            {sel.closure && ["closed", "written_off"].includes(sel.state) && (
+              <div className="muted small">
+                {sel.state === "written_off" ? "Written off" : "Closed"}: {sel.closure.note} (asked by {sel.closure.by}{sel.closure.approver ? `, approved by ${sel.closure.approver}` : ""})
               </div>
             )}
 

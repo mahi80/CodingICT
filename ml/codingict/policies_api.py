@@ -3,6 +3,9 @@
 All routes are admin-only (``admin:tenant``): list/inspect rules and effective history, and drive the
 draft -> review -> approved -> published -> superseded/retired lifecycle. The same handlers are
 mounted under both ``/policy-registry`` and the shorter alias ``/policies/registry``.
+
+The author, reviewer and approver are the signed-in people who made each call. A name sent in the body is refused
+when it is not the caller's own, so the review separation the registry enforces cannot be met by one person.
 """
 from __future__ import annotations
 
@@ -33,7 +36,18 @@ def _gate(x_user_email: str | None) -> None:
 
 
 def _actor(x_user_email: str | None, explicit: str | None = None) -> str:
-    return (explicit or x_user_email or "local-admin").strip().lower()
+    """Who is acting. With sign-in on it is always the signed-in person: a name in the request body cannot stand in for
+    someone else, or one admin could be author, reviewer and approver alone. Without sign-in (local development)
+    there is no identity to check, so a name in the body is used."""
+    from . import api
+    signed_in = (x_user_email or "").strip().lower()
+    named = (explicit or "").strip().lower()
+    if api.BACKEND_TOKEN:
+        if named and named != signed_in:
+            raise HTTPException(422, "you can only act as yourself: the author, reviewer and approver are taken from "
+                                     "the sign-in, not from the request")
+        return signed_in
+    return named or signed_in or "local-admin"
 
 
 def _call(fn, *args, **kwargs):

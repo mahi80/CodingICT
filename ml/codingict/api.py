@@ -135,7 +135,7 @@ def _permission_for(method: str, path: str) -> str | None:
         return "read"                 # auditors hold read only; the endpoint itself checks for an audit role
     if path.endswith("/query/answer"):
         return "review:write"
-    if (path.startswith("/tpa/claims/") and path.endswith(("/approve", "/deny", "/settle", "/pay", "/assign", "/instruct-payment", "/confirm-payment", "/fail-payment", "/appeal-decision", "/close-investigation"))) or path == "/tpa/reconcile" or (path.startswith("/rcm/claims/") and path.endswith(("/close", "/appeal"))):
+    if (path.startswith("/tpa/claims/") and path.endswith(("/approve", "/deny", "/settle", "/pay", "/assign", "/instruct-payment", "/confirm-payment", "/fail-payment", "/appeal-decision", "/close-investigation"))) or path == "/tpa/reconcile" or (path.startswith("/rcm/claims/") and path.endswith(("/close", "/appeal", "/write-off/approve", "/write-off/reject"))):
         return "review:write"
     return "encounters:write"
 
