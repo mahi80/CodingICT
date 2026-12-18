@@ -158,7 +158,8 @@ artifacts/champion.json   {"model": "<name>", "previous": ..., "promoted_at": ..
 |---|---|
 | encounters index, audit events, sign-in approvals, organisations and memberships, the case registry, document extractions, LangGraph checkpoints (paused review threads) | PostgreSQL when `DATABASE_URL` is set (schema `CODINGICT_DB_SCHEMA`, default `codingict`; `PostgresSaver`), else SQLite files |
 | QA audit sample, billing outbox, TPA alert records, intake cases | PostgreSQL when `DATABASE_URL` is set, since 18 Dec 2026: tables `qa_items`, `billing_outbox`, `tpa_alerts_sent`, `intake_cases`, with the tenant in every key and row-level security. The workspace's old SQLite file is carried over once. Else a SQLite file in the workspace |
-| US claims (`us_claims.sqlite`), India TPA claims (`tpa.sqlite`) | **Still a SQLite file in the workspace even when PostgreSQL is configured.** These are the next to move |
+| US claims: claims, events, X12 and FHIR files, the clearinghouse outbox, claim and control numbers, received files | PostgreSQL when `DATABASE_URL` is set, since 18 Dec 2026: tables `us_claims`, `us_events`, `us_files`, `us_outbox`, `us_seq`, `us_inbound`, with the tenant in every key and row-level security. The workspace's old `us_claims.sqlite` is carried over once. Else that file. Every change is one transaction on either database (see below) |
+| India TPA claims (`tpa.sqlite`) | **Still a SQLite file in the workspace even when PostgreSQL is configured.** It is the next to move |
 | assurance log and pause switches | a hash-chained file by default; PostgreSQL behind database roles with `ASSURANCE_DATABASE_URL` |
 | models, flows, coder feedback (`feedback.jsonl`), training jobs, policy and customer-setup registries, release ledger, access and alert logs | files on the artifacts disk |
 
@@ -170,6 +171,15 @@ parameters for psycopg and uses a small connection pool that replaces dead conne
 several statements as one unit on either database. For a per-workspace store, `DB.store_table` creates the table
 (on PostgreSQL with a `tenant_id` filled from the connection and forced row-level security) and `DB.adopt_sqlite`
 copies the workspace's old file in once, in one transaction, recorded in `store_adoptions`.
+
+**US claims: one change, one transaction.** Each change to a claim (`rcm/claims.py`, the methods marked `@atomic`)
+reads the claim, checks it and saves it together with its event, its file and its queued message, and nothing else
+changes the workspace's claims in between: writers take turns per workspace, across processes too on PostgreSQL.
+So a claim submitted by two people at once goes out once, a remittance received twice at once is paid once, and a
+response that fails part-way applies nothing and can be received again. A message in the clearinghouse outbox is
+taken (`sending`) before it is sent, so two dispatchers never send the same file, and no transaction is open while
+the other side is being talked to. A message still `sending` after 15 minutes belongs to a dispatcher that died
+mid-send: it becomes `unknown`, and a person checks before any resend, as after a timeout.
 
 ## Pre-bill claim edits (`edits.py`)
 

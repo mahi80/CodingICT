@@ -290,6 +290,8 @@ approve, deny, settle and instruct-payment. A new pre-auth returns `case_id`.
 | POST | `/rcm/claims/{cid}/close` | `{outcome: closed, note}` closes the claim. `{outcome: written_off, note}` records a write-off **request** only (`write_off_request` on the claim; state unchanged) (`review:write`) |
 | POST | `/rcm/claims/{cid}/write-off/approve` | Writes the claim off. The approver is the signed-in caller; 409 if they asked for it, if nothing is waiting, or if the claim's state changed since the request (`review:write`) |
 | POST | `/rcm/claims/{cid}/write-off/reject` | `{reason}` turns the request down or withdraws it; the claim stays as it was (`review:write`) |
+| GET | `/rcm/outbox?status=` | Claim files and EHR write-backs waiting to go out or gone. `status` is `queued`, `sending` (a dispatcher has taken it and is sending now), `sent`, `unknown` (no answer, or the send was interrupted: a person checks before any resend), `failed` or `cancelled` |
+| POST | `/rcm/outbox/{id}/resolve` | `{outcome: sent\|requeue\|cancelled, note}` for an `unknown` or `failed` message, with what was checked. 409 for a message that is `sending` right now |
 
 A typed approver name is no longer accepted: an `approver` field on `/close` is ignored.
 

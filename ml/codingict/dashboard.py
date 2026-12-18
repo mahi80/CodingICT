@@ -75,9 +75,10 @@ def documentation(ws) -> dict:
 
 
 def us_claims(ws) -> dict:
+    from .db import database_url
     from .rcm.claims import UsClaims
     p = ws.root / "us_claims.sqlite"
-    if not p.exists():
+    if not database_url() and not p.exists():       # on PostgreSQL the claims are in the database, not in this file
         return {"source": "US claims", "claims": 0}
     us = UsClaims(p)
     m = us.metrics()
