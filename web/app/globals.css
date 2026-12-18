@@ -649,6 +649,7 @@ html[data-side="rail"] .nav-items[hidden] { display: flex !important; }
 .journey li.now a { border-color: #1f6f6a; background: rgba(31, 111, 106, .08); font-weight: 600; }
 .journey li.now .num { background: #1f6f6a; color: #fff; }
 .journey-tip { margin: 6px 2px 0; font-size: 13px; color: #4d5e5a; }
-.journey-hide { position: absolute; right: 8px; top: 8px; border: 0; background: none; font-size: 18px; color: #6b7c78; cursor: pointer; }
+.journey-hide { position: absolute; right: 10px; top: 10px; border: 1px solid #d5dedb; background: #fff; border-radius: 6px; padding: 2px 8px; font-size: 13px; color: #4d5f5a; cursor: pointer; }
+.journey-hide:hover { color: #13262a; border-color: #9fb3ae; }
 .journey-show { margin-bottom: 10px; }
 @media print { .journey, .journey-show { display: none; } }
