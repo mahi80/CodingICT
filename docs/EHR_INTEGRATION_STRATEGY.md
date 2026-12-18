@@ -1,0 +1,62 @@
+# EHR integration strategy
+
+Priority 3 of the addendum: real-world integrations. This document covers how CodingICT gets notes and context in, and
+how it puts codes and claims back, for each interface type. No EHR has been connected yet, and nothing here claims
+live interoperability. An adapter that exists in code is not an integration until it has passed against a real system.
+
+## Principles
+
+- **One inbound contract.** Every source becomes the same internal encounter: note text with pages and provenance,
+  patient and encounter identifiers, provider, date of service, payer and coverage. It is linked to a canonical case
+  (`case_registry.py`). Adapters translate; they never code.
+- **Write back through the EHR's own billing path**, never around it, so the EHR stays the system of record.
+- **Every outbound message goes through the outbox** (`outbox/`): durable row, signed request, idempotency key,
+  retries, dead letter for a person.
+- **No credential or PHI in the public repo or the demo deployment.**
+- **RPA only as a controlled last resort**, where a customer's system offers no interface. Each bot is scoped to read
+  or write named screens, is recorded, and is disabled when an API becomes available.
+
+## Interface inventory
+
+| Interface | Direction | Existing code | Maturity | Missing | Acceptance criteria | Tests |
+|---|---|---|---|---|---|---|
+| File upload (PDF, DOCX, TXT, images, OCR) | In | `intake.py`, `ingest/` (classification, layout, OCR, versioned extractions) | L3 | Real-world scan quality study | Field accuracy measured on partner documents | `test_intake.py`, `test_ingest*.py`, `test_extractions.py` |
+| Batch CSV | In | `intake.py` `parse_csv`, dataset upload | L3 | Scheduled drop, SFTP pickup | Nightly batch of N notes processed with a reconciliation report | `test_intake.py` |
+| SAS datasets and programs | In | `sas_connector.py` | L2 | Customer validation | Matches the customer's own extract | `test_sas_connector.py` |
+| REST API | In/out | `api.py` and routers; `/encounters`, `/intelligence/*`, `/rcm/*`, `/tpa/*` | L3 | Public API versioning, per-client keys, rate limits, OpenAPI published per version | Contract tests per version; breaking change needs a new version | `API_CONTRACTS.md`, router tests |
+| FHIR R4 out (claim) | Out | `claimout.py` `to_fhir`; `rcm/fhir.py` transaction Bundle; `rcm/adapters.py` `FhirEhrAdapter` | L2 | Real EHR sandbox; US Core profile validation; auth | Bundle accepted by a target EHR's sandbox; profile validation passes | `test_rcm.py` (bundle and queue) |
+| FHIR R4 in (DocumentReference, Encounter, Patient, Coverage) | In | None | L0 | Client, SMART Backend Services auth, Bulk Data export | Pull a day's encounters from a sandbox and code them | none |
+| SMART on FHIR app launch | In/UI | None | L0 | Launch context, scopes | Launch from an EHR sandbox into the review screen with patient context | none |
+| HL7 v2 (ADT, ORU, MDM^T02 documents, DFT out) | In/out | None | L0 | MLLP listener or interface-engine feed, parser, ACK | Receive MDM^T02 with a note and ADT context; return DFT charges; ACK/NAK handling | none |
+| C-CDA (CCD, Progress Note) | In | None | L0 | Parser for sections (problems, meds, results, notes) | Parse sample C-CDAs from the HL7 example set; code from the progress-note section | none |
+| X12 837P | Out | `rcm/x12.py` | L3 (own simulator only) | Clearinghouse conformance; 837I | See [US_SANDBOX_VALIDATION.md](US_SANDBOX_VALIDATION.md) | `test_rcm.py` |
+| X12 999, 277CA, 835 | In | `rcm/responses.py`, `rcm/claims.py` `receive` (replay-safe) | L3 (own simulator) | Real clearinghouse variants | Same | `test_rcm.py` |
+| X12 270/271, 276/277 | Out/in | `rcm/claims.py` `check_eligibility`, `status_inquiry` | L2 (simulator) | Real clearinghouse | Same | `test_rcm.py` |
+| Signed webhooks | Out | `outbox/` | L3 | Customer endpoint registration UI | Exactly-once booking proved with a receiver that honours Idempotency-Key | `test_outbox.py` |
+| NHCX (India) | In/out | None; `market.py` lists it as not built | L0 | Specification, participant registration | See [INDIA_TPA_VALIDATION.md](INDIA_TPA_VALIDATION.md) | none |
+| Controlled RPA | In/out | None | L0 | Bot framework choice, credential vault, session recording, kill switch | One scoped bot, recorded, with a human approval for every write | none |
+
+## Order of work (M13)
+
+1. **FHIR R4 in, plus SMART Backend Services, against a public EHR sandbox.** Epic, Oracle Health and athenahealth all
+   offer developer sandboxes. Pick the one a design partner uses. This gives notes, encounters and coverage without
+   PHI in the sandbox.
+2. **HL7 v2 MDM^T02 and ADT in, DFT out**, through an interface-engine feed (Mirth/NextGen Connect or the partner's
+   engine). Many hospitals deliver notes this way.
+3. **C-CDA parsing**, for document exchange and for practices without FHIR document access.
+4. **FHIR write-back** of codes and claims, validated against the same sandbox.
+5. **Clearinghouse** (paid; see US sandbox document).
+6. **Controlled RPA** only for a named customer system with no interface.
+
+## Per-capability record
+
+| | |
+|---|---|
+| Existing code and integration path | Inbound: `intake.py` and `ingest/` produce note text, then `ws.submit` runs the flow, and `case_registry.attach_intake` links the case. Outbound: `claimout.py`, `rcm/fhir.py`, `rcm/x12.py`, delivered through `outbox/` or `rcm/adapters.py` |
+| Maturity | L2 overall: files, API and outbound formats exist; no live EHR |
+| Missing | FHIR in, SMART, HL7 v2, C-CDA, interface-engine deployment, RPA, real sandboxes |
+| Dependencies | A design partner's EHR and interface team; developer sandbox accounts (free for most vendors, but registration is the owner's); BAA before any PHI |
+| Acceptance criteria (M13 exit) | One EHR sandbox round trip: notes in via FHIR or HL7, coded, reviewed, codes back via FHIR or DFT, with the EHR accepting the write. Plus one live pilot under a BAA |
+| Tests | As listed per interface; new adapters each get parser and contract tests with public example messages |
+| Production blockers | No partner EHR; PHI-capable hosting (M14) |
+| Milestone | M13 |
