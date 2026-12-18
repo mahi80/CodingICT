@@ -1,0 +1,28 @@
+{
+ "resourceType": "Composition",
+ "id": "demo-in-1",
+ "status": "final",
+ "title": "Progress note",
+ "date": "2026-12-10",
+ "type": {
+  "text": "Progress note"
+ },
+ "subject": {
+  "reference": "Patient/demo-in-1",
+  "display": "Demo Patient"
+ },
+ "author": [
+  {
+   "display": "Dr Demo (fictional)"
+  }
+ ],
+ "section": [
+  {
+   "title": "Note",
+   "text": {
+    "status": "generated",
+    "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p>SYNTHETIC DEMO NOTE, not a real patient.</p><p>VISIT TYPE: Established patient office visit</p><p>SPECIALTY: Endocrinology</p><p>CHIEF COMPLAINT: follow-up of underactive thyroid</p><p>HPI: 51-year-old male presents for evaluation. He reports follow-up of underactive thyroid. Negative for abdominal pain, shortness of breath.</p><p>PAST MEDICAL HISTORY: hypothyroid</p><p>MEDICATIONS: levothyroxine as directed</p><p>VITALS: BP 163/71, HR 91, BMI 22.5</p><p>ASSESSMENT AND PLAN:</p><p>1. Hypothyroidism - worsening. Monitor.</p></div>"
+   }
+  }
+ ]
+}

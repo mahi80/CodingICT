@@ -63,32 +63,49 @@ def smoke_landing(page: Page, base: str, out: Path) -> None:
     page.wait_for_url("**/welcome**", timeout=30_000)
     page.get_by_role("heading", name="Medical coding you can see inside.").wait_for(timeout=30_000)
 
-    video = page.locator("video").first
-    video.wait_for(state="visible", timeout=30_000)
-    for _ in range(3):
-        state = video.evaluate(
-            "v => ({ready: v.readyState, width: v.videoWidth, paused: v.paused, t: v.currentTime, d: v.duration})"
-        )
-        if state["ready"] >= 2 and state["width"] > 0 and state["d"] > 1:
-            break
-        page.wait_for_timeout(1_000)
-    check(state["ready"] >= 2 and state["width"] > 0, f"video did not load: {state}")
-    check(state["d"] > 1, f"video has no playable duration: {state}")
+    # Two walkthroughs side by side (India, United States). One plays by itself; the other waits.
+    videos = page.locator("video")
+    videos.first.wait_for(state="visible", timeout=30_000)
+    check(videos.count() == 2, f"expected two walkthrough videos, found {videos.count()}")
     page.wait_for_function(
-        """() => {
-            const v = document.querySelector("video");
-            return !!v && !v.paused && v.currentTime > 0.1;
-        }""",
+        """() => [...document.querySelectorAll("video")].some((v) => !v.paused && v.currentTime > 0.1)""",
         timeout=30_000,
     )
+    states = page.evaluate(
+        """() => [...document.querySelectorAll("video")].map((v) => ({ready: v.readyState, width: v.videoWidth,
+            paused: v.paused, t: v.currentTime, d: v.duration, src: v.currentSrc}))"""
+    )
+    playing = [i for i, st in enumerate(states) if not st["paused"]]
+    check(len(playing) == 1, f"exactly one video should be playing: {states}")
+    video = videos.nth(playing[0])
+    state = states[playing[0]]
+    check(state["ready"] >= 2 and state["width"] > 0, f"video did not load: {state}")
+    check(state["d"] > 1, f"video has no playable duration: {state}")
     t0 = video.evaluate("v => v.currentTime")
     page.wait_for_timeout(700)
     t1 = video.evaluate("v => v.currentTime")
     check(t1 > t0, f"video did not advance while playing ({t0} -> {t1})")
 
-    resp = page.request.get(f"{base}/walkthrough.mp4", headers={"Range": "bytes=0-1023"})
-    check(resp.status in (200, 206), f"walkthrough.mp4 returned HTTP {resp.status}")
-    check(resp.headers.get("content-type", "").startswith("video/mp4"), f"unexpected content-type {resp.headers.get('content-type')}")
+    # Starting the other one hands over: the first stops, so two voices never talk over each other.
+    other = videos.nth(1 - playing[0])
+    other.evaluate("v => v.play()")
+    page.wait_for_function(
+        """(i) => { const v = document.querySelectorAll("video"); return !v[1 - i].paused && v[1 - i].currentTime > 0.1 && v[i].paused; }""",
+        arg=playing[0], timeout=30_000,
+    )
+    d = other.evaluate("v => v.duration")
+    check(d > 1, f"the second video has no playable duration: {d}")
+
+    for name in ("walkthrough.mp4", "walkthrough-us.mp4"):
+        resp = page.request.get(f"{base}/{name}", headers={"Range": "bytes=0-1023"})
+        check(resp.status in (200, 206), f"{name} returned HTTP {resp.status}")
+        check(resp.headers.get("content-type", "").startswith("video/mp4"), f"{name}: unexpected content-type {resp.headers.get('content-type')}")
+
+    # The door for other systems is reachable without a person signed in, and shut without a key.
+    for headers in ({}, {"Authorization": "Bearer not-a-key"}, {"Authorization": "Bearer cik_default_000000000000_" + "0" * 48}):
+        resp = page.request.post(f"{base}/inbound/documents", data="MSH|^~\\&|SMOKE", headers=headers, max_redirects=0)
+        check(resp.status == 401, f"/inbound/documents without a valid key returned HTTP {resp.status}")
+        check(resp.json() == {"detail": "missing or invalid integration key"}, f"unexpected body: {resp.text()[:200]}")
 
     page.goto(f"{base}/flows", wait_until="domcontentloaded")
     page.wait_for_url("**/welcome**", timeout=30_000)
@@ -97,7 +114,8 @@ def smoke_landing(page: Page, base: str, out: Path) -> None:
     page.goto(f"{base}/welcome", wait_until="domcontentloaded")
     page.get_by_role("heading", name="Medical coding you can see inside.").wait_for(timeout=30_000)
     page.screenshot(path=str(out / "landing.png"), full_page=True)
-    print(f"PASS landing: video playing at {t1:.2f}s, protected routes redirect to /welcome")
+    print(f"PASS landing: one of two videos playing at {t1:.2f}s and handing over, the door for other systems is shut "
+          "without a key, protected routes redirect to /welcome")
 
 
 def smoke_workbench(page: Page, base: str, out: Path) -> None:

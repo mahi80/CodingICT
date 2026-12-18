@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { auth, AUTH_DISABLED, PROVIDERS, signIn } from "@/auth";
-import IntroVideo from "@/components/IntroVideo";
+import IntroVideos from "@/components/IntroVideos";
 import Avatar from "@/components/Avatar";
 import EvidenceNote from "@/components/EvidenceNote";
 import HowTrust from "@/components/HowTrust";
@@ -56,19 +56,21 @@ export default async function Welcome({ searchParams }: { searchParams: Promise<
         <a href="#how">How it works</a>
       </nav>
 
-      <header className="land-hero">
+      <header className="land-hero two-up">
         <div className="land-copy">
-          <div className="hero-ira"><Avatar mood="happy" size={96} label="Ira, the CodingICT guide, waving hello" /></div>
           <h1>Medical coding you can see inside.</h1>
-          <p className="lede">
-            CodingICT reads the clinical note and produces the claim: ICD-10-CM diagnoses and the E/M visit level.
-            Every code shows its evidence, and a person decides whenever the system is unsure.
-          </p>
-          {sp.error && <p className="err">Sign-in failed ({sp.error}). Try again or contact the administrator.</p>}
-          {buttons}
-          <p className="muted small">Access is by approval. Your first sign-in sends a request to the administrator.</p>
+          <div className="land-say">
+            <div className="hero-ira"><Avatar mood="happy" size={84} label="Ira, the CodingICT guide, waving hello" /></div>
+            <p className="lede">
+              CodingICT reads the clinical note and produces the claim. Every code shows its evidence, and a person
+              decides whenever the system is unsure. Watch it at work in India and in the United States.
+            </p>
+            {sp.error && <p className="err">Sign-in failed ({sp.error}). Try again or contact the administrator.</p>}
+            {buttons}
+            <p className="muted small">Access is by approval. Your first sign-in sends a request to the administrator.</p>
+          </div>
         </div>
-        <div className="hero-film"><IntroVideo /></div>
+        <div className="hero-film"><IntroVideos /></div>
       </header>
       </div>
 

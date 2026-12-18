@@ -8,14 +8,14 @@ uncertain or conflicting goes to a human coder. Coder reviews then train the
 model further through reinforcement learning (GRPO), behind a gate that blocks
 regressions.
 
-### ▶ Watch the intro (1 min 38 s)
+### ▶ Watch the intro (two films, about 2 minutes each)
 
 <!-- To get a full video player with sound here: edit this file on github.com, drag web/public/walkthrough.mp4
      onto the line below this comment, and commit. GitHub uploads it and shows a player. -->
 
 [![CodingICT showcase walkthrough: click to open the narrated video](docs/img/intro-preview.gif)](web/public/walkthrough.mp4)
 
-*Preview above (silent, sampled). The narrated version with captions is [`web/public/walkthrough.mp4`](web/public/walkthrough.mp4) and plays on the app's landing page. Filmed on 18 Dec 2026 from a production build with the market set to India, on synthetic data only; how it was made is in [`scripts/walkthrough/README.md`](scripts/walkthrough/README.md).*
+*Preview above (silent, sampled, India). Two narrated films with captions play side by side on the app's landing page: India ([`web/public/walkthrough.mp4`](web/public/walkthrough.mp4)) and the United States ([`web/public/walkthrough-us.mp4`](web/public/walkthrough-us.mp4)). Each shows the market's own screens, another system sending a note in with its own key and the finished claim going out signed, and three questions to ask of any tool that codes charts without people. Filmed on 18 Dec 2026 from a production build, on synthetic data only, with no accuracy claim; how they were made is in [`scripts/walkthrough/README.md`](scripts/walkthrough/README.md). Connecting your own systems: [`docs/INTEGRATION_GUIDE.md`](docs/INTEGRATION_GUIDE.md).*
 
 * **Neuro-symbolic pipeline**: a label-wise-attention transformer (PyTorch, optional JEPA pretraining) and a TF-IDF model extract clinical concepts; ICD-10-CM guideline rules and MDM rules turn them into billable codes and the E/M level.
 * **AutoML everywhere**: the extractor blend, decision threshold, router model family (logistic regression, random forest, extra trees, HistGradientBoosting, LightGBM, MLP) and router threshold are all chosen on held-out data.
@@ -220,11 +220,12 @@ ml/tests/         pytest suite
 web/              Next.js 16 app: landing, workbench, flow editor, review queue, data, metrics, learning, admin
 artifacts/models/ trained demo model (synthetic-v1)
 experiments/      LLM audit and GRPO feedback experiments
+scripts/integration/  a sender and a stand-in billing receiver, for connecting other systems (docs/INTEGRATION_GUIDE.md)
 video/            narration script, frame renderer and ffmpeg assembly for the landing-page video
 docs/             ARCHITECTURE.md, BLUEPRINT.md, COMPETITIVE.md, SCALING.md
 render.yaml       Render Blueprint
 ```
 
-The landing-page video is generated: `scripts/walkthrough/record3.py` records `web/public/walkthrough.mp4` from a production build of the real app with voice-over and captions. The older slideshow pipeline remains in `video/` (`node video/frames.js video/build/frames`, `python video/tts.py --out video/build/vo`, `python video/build.py --frames video/build/frames --vo video/build/vo --out web/public`).
+The landing-page videos are generated: `scripts/walkthrough/record7.py` records `web/public/walkthrough.mp4` (India) and `web/public/walkthrough-us.mp4` (United States) from a production build of the real app, with voice-over and captions (see `scripts/walkthrough/README.md`). The older slideshow pipeline remains in `video/` (`node video/frames.js video/build/frames`, `python video/tts.py --out video/build/vo`, `python video/build.py --frames video/build/frames --vo video/build/vo --out web/public`).
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how it works, [docs/BLUEPRINT.md](docs/BLUEPRINT.md) for what is built against the platform blueprint, [docs/COMPETITIVE.md](docs/COMPETITIVE.md) for positioning against Optum's public products and the claims this project does not make, and [docs/SCALING.md](docs/SCALING.md) for the path to production.

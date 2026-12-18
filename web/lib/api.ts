@@ -337,6 +337,30 @@ export type SecondLook = {
   trace: { id: string; steps: { tool: string; output: any; error: { kind: string; message: string } | null }[] };
 };
 
+export type ConnectionState = "ready" | "needs_setup" | "sandbox" | "not_built";
+export type ConnectionLine = { id: string; system: string; carries: string; standard: string; state: ConnectionState; detail: string;
+  address?: string; try_it?: boolean; counts?: Record<string, number> };
+/** A sending system's key. `key` is present once only, in the reply that made it. */
+export type IntegrationKey = { id: string; name: string; created: number; created_by: string | null; revoked: number | null;
+  revoked_by: string | null; last_used: number | null; uses: number; active: boolean; key?: string };
+export type IntegrationKeys = { keys: IntegrationKey[]; door: string; max_in_use: number; per_minute: number };
+export type InboundMessage = { id: string; key_id: string; source: string; received: number; sha256: string; bytes: number;
+  format: string | null; document_type: string | null; source_ref: string | null;
+  status: "received" | "coded" | "route_to_person" | "rejected" | "failed"; reason: string | null;
+  encounter_id: string | null; encounter_status: string | null };
+export type InboundLog = { messages: InboundMessage[]; keys_in_use: number; messages_total: number; messages_last_day: number;
+  last_received: number | null };
+export type OutboxMessage = { id: string; state: "pending" | "sending" | "acknowledged" | "dead"; attempts: number;
+  last_status: number | null; last_error: string | null; duplicate?: boolean };
+export type Connections = { markets: string[]; coming_in: ConnectionLine[]; going_out: ConnectionLine[]; inside: ConnectionLine[];
+  counts: Record<ConnectionState, number>; note: string };
+export type ConnectionSample = { id: string; label: string; format: string; synthetic: boolean; text: string };
+export type InboundDocument = { source_format: string; note_text: string; date_of_service: string | null; setting: string;
+  payer: string | null; document_type: string | null; unresolved: string[]; findings?: unknown[] };
+export type InteropCoded = { document: InboundDocument; status: "coded" | "route_to_person"; reason?: string; payer?: string | null;
+  notes?: string[]; encounter?: { encounter_id?: string; status?: string; result?: { decision?: string; codes?: { code: string; title?: string }[];
+    em?: { code?: string } | null; reasons?: string[] } } };
+
 export const api = {
   secondLook: (id: string, dos?: string) =>
     req<SecondLook>(`/intelligence/check/${encodeURIComponent(id)}${dos ? `?date_of_service=${dos}` : ""}`, { method: "POST" }),
@@ -381,6 +405,16 @@ export const api = {
   assurance: () => req<AssuranceReport>("/assurance"),
   opsAlerts: () => req<OpsAlerts>("/ops/alerts"),
   dashboard: () => req<Dashboard>("/intelligence/dashboard"),
+  connections: () => req<Connections>("/connections"),
+  connectionSamples: () => req<ConnectionSample[]>("/connections/samples"),
+  connectionKeys: () => req<IntegrationKeys>("/connections/keys"),
+  makeConnectionKey: (name: string) => req<IntegrationKey>("/connections/keys", { method: "POST", ...body({ name }) }),
+  revokeConnectionKey: (id: string) => req<IntegrationKey>(`/connections/keys/${id}/revoke`, { method: "POST" }),
+  connectionReceived: () => req<InboundLog>("/connections/received"),
+  sendToBilling: (eid: string) => req<OutboxMessage>(`/encounters/${eid}/send`, { method: "POST" }),
+  outbox: () => req<{ counts: Record<string, number>; messages: OutboxMessage[]; signing_configured: boolean }>("/outbox?limit=100"),
+  interopRead: (text: string) => req<InboundDocument>("/interop/read", { method: "POST", body: text, headers: { "Content-Type": "text/plain" } }),
+  interopCode: (text: string) => req<InteropCoded>("/interop/code", { method: "POST", body: text, headers: { "Content-Type": "text/plain" } }),
   customerConfig: () => req<ConfigOverview>("/customer-config"),
   configDraft: (record: unknown) => req<ConfigRecord>("/customer-config/drafts", { method: "POST", ...body({ record }) }),
   configStep: (ref: string, step: "submit-review" | "approve" | "publish") =>

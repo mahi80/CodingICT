@@ -41,6 +41,10 @@ STATE_STORES = (
      "store": "PostgreSQL table tpa_alerts_sent when DATABASE_URL is set, else artifacts/alerts.sqlite"},
     {"name": "claim outbox", "module": "outbox/outbox.py",
      "store": "PostgreSQL table billing_outbox when DATABASE_URL is set, else artifacts/outbox.sqlite"},
+    {"name": "keys of sending systems (hashes only) and the record of what they sent (no note text)",
+     "module": "integrations.py",
+     "store": "PostgreSQL tables integration_keys, inbound_messages when DATABASE_URL is set, else "
+              "artifacts/integrations.sqlite"},
     {"name": "QA audit sample", "module": "qa.py",
      "store": "PostgreSQL table qa_items when DATABASE_URL is set, else artifacts/qa.sqlite; audits also in "
               "artifacts/qa_audits.jsonl"},
@@ -132,6 +136,16 @@ DATA_FLOWS = (
     {"id": "F10", "name": "Sign-in identity provider", "source": "browser", "destination": "Google or Microsoft Entra",
      "data": "authentication claims (no clinical data)", "phi": False, "transport": "HTTPS", "storage": "provider",
      "controls": "OAuth/OIDC via Auth.js; Microsoft domain auto-approval disabled"},
+    {"id": "F11", "name": "Documents from another system", "source": "a hospital system, EHR or interface engine",
+     "destination": "web /inbound/documents, then API /inbound/documents",
+     "data": "one HL7 v2, FHIR R4 or C-CDA document: a clinical note with its date of service and payer", "phi": True,
+     "transport": "HTTPS, then the private network",
+     "storage": "the note with its encounter (as F04); integration_keys and inbound_messages (PostgreSQL) or "
+                "artifacts/integrations.sqlite hold key hashes and, per message, size, SHA-256, format and outcome, "
+                "never the text",
+     "controls": "a key per sending system, shown once and kept as a SHA-256; the key opens this one path and no "
+                 "other, names its workspace, and is revoked at once; 2 MB limit; 60 messages a minute per key; the "
+                 "same bytes are coded once; the web route passes on nothing else from the caller"},
 )
 
 _PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (

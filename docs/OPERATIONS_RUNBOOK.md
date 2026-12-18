@@ -87,6 +87,8 @@ Set these through the hosting secret store/environment, never in git:
 - **Outbox/alerts:** `BILLING_WEBHOOK_URL`, `OUTBOX_SIGNING_SECRET`, `OUTBOX_WORKER_SECONDS`;
   `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `ALERT_FROM`, `ALERT_TO`,
   `ALERT_EVERY_SECONDS` (alerts only run when both `SMTP_HOST` and `ALERT_EVERY_SECONDS > 0` are set).
+- **Other systems:** `INBOUND_PER_MINUTE` (default 60) limits each sending system's key on
+  `POST /inbound/documents`. The keys themselves are made on the Connections page, not set here (section 4a).
 - **Optional market/TPA:** `CODINGICT_WHO_ICD10`, `CODINGICT_INDIA_RATES`, `CODINGICT_TPA_LIMITS`,
   `CODINGICT_TDS_PCT`, `ELIGIBILITY_URL`, `MULTI_TENANT=1` when serving isolated tenants.
 
@@ -141,6 +143,8 @@ shared/persistent and `DATABASE_URL` points to managed PostgreSQL.
 4. Run the workbench and flow-builder golden path signed in; verify login redirect, pending-user
    handling and role restrictions.
 5. Confirm background workers you rely on: outbox worker and alert loop log no repeated errors.
+6. `curl -s -o /dev/null -w '%{http_code}' -X POST https://<site>/inbound/documents` answers `401`: the door for
+   other systems is up and shut to a caller without a key.
 
 ## 4. Monitoring and routine checks
 
@@ -174,6 +178,39 @@ shared/persistent and `DATABASE_URL` points to managed PostgreSQL.
   Resolve with a note saying what was done; the same alert is raised again if the problem returns.
 - **Model/rules:** model promotion only moves `champion.json` after the promotion gate. Published rule
   versions are immutable; create a new version and retire/supersede the old one.
+
+## 4a. Connecting other systems
+
+`docs/INTEGRATION_GUIDE.md` is what to give the owner of the other system. On this server:
+
+**A system that sends documents (hospital system, EHR, interface engine)**
+
+1. Sign in as an admin, open **Connections**, name the system and press **Make a key**. Copy the key at once: it is
+   shown one time and only its hash is kept.
+2. Give the key to the system's owner over a channel fit for a password, with the address shown on the page
+   (`https://<site>/inbound/documents`).
+3. Ask them to send a test message. It appears under **Received from your systems** within a few seconds, with what
+   the coding flow did. The system's line under **Coming in** turns to "Works here" once a key is in use.
+4. A key that is lost, or a system that is retired: press **Revoke**. It stops at once. Make a new key if needed;
+   there is no way to show an old one again.
+
+Every document a system sends runs through the coding flow named `autonomous-coding`. If that flow has the AI
+second-opinion step and the provider is an outside one, each document's note text leaves the server (flow F07).
+Check that before giving a key to a system that sends patient data.
+
+`401` for a system that worked yesterday means its key was revoked or mistyped. `429` means it is sending more than
+`INBOUND_PER_MINUTE` messages a minute. The record of arrivals is on the Connections page and in
+`GET /connections/received`.
+
+**A billing system that receives claims**
+
+1. Set `BILLING_WEBHOOK_URL` (https) and `OUTBOX_SIGNING_SECRET` on the API service and restart it. Share the secret
+   with the receiver's owner.
+2. Try it first against the stand-in: `scripts/integration/receive_claims.py` (the guide has the commands).
+3. A coder sends a finished claim from its page (**Send to the billing system**). The outbox worker delivers it;
+   `GET /outbox` and the **Going out** column on the Connections page show what was delivered, what waits and what
+   was set aside. A message set aside raises an alert; after fixing the receiver, send it again with
+   `POST /outbox/{id}/requeue`.
 
 ## 5. Backup, restore and drill
 
@@ -266,7 +303,8 @@ Things to know:
 - For a specific upload, remove the write-once original with
   `python -c "from codingict import privacy; print(privacy.delete_original(r'<artifacts>', '<sha256>'))"`
   from `ml/`, then remove related rows/files in `cases.sqlite`, encounter/TPA/outbox stores and flow
-  backups according to the data agreement. Record the action in the operator log.
+  backups according to the data agreement. Record the action in the operator log. The record of what other
+  systems sent (`inbound_messages`) holds no note text, only sizes, hashes and encounter ids.
 - Remember that backups and logs are separate copies: expire rotated backups and scan job logs before
   archiving or sharing.
 

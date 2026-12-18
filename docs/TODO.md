@@ -18,7 +18,7 @@ Everything measured so far is synthetic. Nothing here claims real-world accuracy
 | 9 | Tokenization vault, Presidio PHI detection, regional data planes | §23, §30 | Open |
 | 10 | Layout-aware OCR (Docling / PaddleOCR) benchmarked on Indian and US documents | §23 | Open |
 | 11 | NHCX / ABDM FHIR profiles for pre-auth, claim, discharge | §29 | Open (needs the official guide and sandbox) |
-| 12 | X12 837I, HL7 v2, SFTP intake with malware scan | §29 | Open |
+| 12 | X12 837I, HL7 v2, SFTP intake with malware scan | §29 | Partial: HL7 v2 (MDM, ORU), FHIR R4 and C-CDA are read, and another system can post them over HTTPS with its own key (item 79). 837I, MLLP and SFTP are open |
 | 13 | LCD/NCD medical-necessity checks | §26.1 | Open |
 | 14 | Modifier logic checked against documentation support | §26.1 | Partial (NCCI modifier indicators only) |
 | 15 | Pre-bill claim completeness check (unbilled services, missing fields) | Optum Claims Manager | Partial (`missing` list on FHIR/X12) |
@@ -128,6 +128,12 @@ Gaps the handoff names that the backlog did not already cover. Owner: A = this b
 | 74 | Send denial letters, payment advice and missing-document letters to the hospital or patient (email first) | IN | Follow-up | **Done** (`tpa/letters.py`: denial, settlement with deductions, payment advice, missing documents; hospital/patient emails on the claim; each send logged); needs SMTP on Render; SMS open | A |
 | 75 | Live bank/finance connector for payment instructions and confirmations | IN | WP-05.6 | Medium | A (needs owner's bank/finance partner) |
 | 76 | Live insurer/TPA member and policy lookup at pre-auth | IN | WP-05.1 | Medium | A (needs partner API) |
+| 79 | Other systems send documents: a key per sending system and one door, `POST /inbound/documents` (HL7 v2, FHIR R4, C-CDA over HTTPS); Connections page with the true state of each link; a person sends a finished claim to the billing system | Both | Owner request | **Done** (`integrations.py`, `inbound_api.py`, `/admin/connections`, `docs/INTEGRATION_GUIDE.md`); tested on synthetic messages, no customer system connected | A |
+| 80 | HL7 v2 over MLLP (a listener or a small relay) for hospital networks without an interface engine | Both | Follow-up to 79 | Medium | A |
+| 81 | A program signing in to read results and queues back (service accounts with scopes); today results come back in the reply and as signed claims | Both | Follow-up to 79 | Medium | A |
+| 82 | Send finished claims by themselves once a billing address is set, off by default | Both | Follow-up to 79 | Small | O decides (it is an external submission) |
+| 83 | A sending system posting scans and files (PDF, images), not only documents as messages | Both | Follow-up to 79 | Small | A |
+| 84 | Coding screens follow the market: under India they still say ICD-10-CM and show an E/M level; the WHO ICD-10 set is a starter subset | IN | Found 18 Dec | Medium | A (needs the WHO files from the owner) |
 
 ### Owner decisions added by v4
 

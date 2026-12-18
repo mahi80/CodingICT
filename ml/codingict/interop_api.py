@@ -9,6 +9,7 @@ The body is the raw document. `format` is optional (fhir, hl7v2, ccda); otherwis
 from __future__ import annotations
 
 from fastapi import APIRouter, Header, HTTPException, Request
+from starlette.concurrency import run_in_threadpool
 
 from . import interop
 
@@ -36,23 +37,29 @@ async def read(request: Request, format: str | None = None) -> dict:
 @router.post("/code")
 async def code(request: Request, format: str | None = None, flow_id: str = "autonomous-coding",
                x_user_email: str | None = Header(default=None)) -> dict:
+    doc = await _read(request, format)
+    return {"document": doc.to_dict()} | await run_in_threadpool(code_document, doc, flow_id, x_user_email)
+
+
+def code_document(doc: interop.Inbound, flow_id: str, actor: str | None) -> dict:
+    """What happens to a document once it is read: the coding flow runs on its note, with the document's own date of
+    service and payer, and the encounter is put in its case. It takes seconds, so it runs on a worker thread. `actor`
+    is the person who posted it, or the sending system (see inbound_api.py)."""
     from .api import _guard, ws
     from .case_registry import attach_encounter
-    doc = await _read(request, format)
-    out = {"document": doc.to_dict()}
     if doc.setting in ("inpatient", "emergency"):
-        return out | {"status": "route_to_person",
-                      "reason": f"{doc.setting} coding is not supported; a coder must handle this document"}
+        return {"status": "route_to_person",
+                "reason": f"{doc.setting} coding is not supported; a coder must handle this document"}
     if len(doc.note_text) < 20:
-        return out | {"status": "route_to_person", "reason": "the document has no note text to code"}
+        return {"status": "route_to_person", "reason": "the document has no note text to code"}
     w = ws()
     payer, notes, payer_record = _payer(w.root, doc.payer, doc.date_of_service)
-    res = _guard(w.submit, doc.note_text[:50000], flow_id, None, x_user_email, payer, doc.date_of_service, None)
+    res = _guard(w.submit, doc.note_text[:50000], flow_id, None, actor, payer, doc.date_of_service, None)
     if res.get("encounter_id"):
-        res["case_id"] = attach_encounter(w, res["encounter_id"], x_user_email, payer, doc.date_of_service)
+        res["case_id"] = attach_encounter(w, res["encounter_id"], actor, payer, doc.date_of_service)
     if doc.setting == "unknown":
         notes.append("the source did not say the visit was outpatient; check the setting")
-    return out | {"status": "coded", "payer": payer, "payer_record": payer_record, "notes": notes, "encounter": res}
+    return {"status": "coded", "payer": payer, "payer_record": payer_record, "notes": notes, "encounter": res}
 
 
 def _payer(root, name: str | None, as_of: str | None) -> tuple[str | None, list[str], str | None]:
@@ -68,7 +75,7 @@ def _payer(root, name: str | None, as_of: str | None) -> tuple[str | None, list[
         pack = rec["content"].get("edit_pack")
         if pack:
             return pack, [], rec["record_id"]
-        return None, [(f"the source's payer {name!r} is {rec['record_id']} in the payer master, which names no edit "
+        return None, [(f"the source's payer {name!r} is in the payer master ({rec['record_id']}), which names no edit "
                        "pack; payer policy checks were not applied")], rec["record_id"]
     key = name.strip().lower()
     if key in PAYERS:

@@ -1,8 +1,10 @@
 // Every page needs a signed-in, approved user. /api/* is checked again in its route handler.
+// /inbound is the one path with no person behind it: its route handler lets nothing through without a sending
+// system's own key (app/inbound/documents/route.ts).
 import { NextResponse } from "next/server";
 import { auth, AUTH_DISABLED } from "@/auth";
 
-const PUBLIC = ["/welcome", "/signin", "/api/auth", "/walkthrough.mp4", "/walkthrough-poster.jpg", "/nuclei.png"];
+const PUBLIC = ["/welcome", "/signin", "/api/auth", "/walkthrough.mp4", "/walkthrough-poster.jpg", "/walkthrough-us.mp4", "/walkthrough-us-poster.jpg", "/nuclei.png", "/inbound"];
 
 export default auth((req) => {
   if (AUTH_DISABLED) return NextResponse.next();

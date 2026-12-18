@@ -1,0 +1,28 @@
+{
+ "resourceType": "Composition",
+ "id": "demo-us-1",
+ "status": "final",
+ "title": "Progress note",
+ "date": "2026-12-10",
+ "type": {
+  "text": "Progress note"
+ },
+ "subject": {
+  "reference": "Patient/demo-us-1",
+  "display": "Demo Alex"
+ },
+ "author": [
+  {
+   "display": "Dr Demo (fictional)"
+  }
+ ],
+ "section": [
+  {
+   "title": "Note",
+   "text": {
+    "status": "generated",
+    "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p>SYNTHETIC DEMO NOTE, not a real patient.</p><p>VISIT TYPE: Established patient office visit</p><p>SPECIALTY: Primary care</p><p>CHIEF COMPLAINT: follow-up of diarrhea, unspecified, chronic sinusitis</p><p>HPI: 22-year-old female presents for evaluation. She reports follow-up of diarrhea, unspecified. She reports follow-up of chronic sinusitis, unspecified. No abdominal pain, dysuria.</p><p>PAST MEDICAL HISTORY: chronic sinusitis; remote history of CKD stage 5</p><p>MEDICATIONS: none</p><p>FAMILY HISTORY: Father with acne.</p><p>VITALS: BP 116/78, HR 74, BMI 26.7</p><p>ASSESSMENT AND PLAN:</p><p>1. Diarrhea - new onset, uncomplicated. Supportive care with fluids and rest, OTC analgesics as needed.</p><p>2. Chronic sinusitis - exacerbation noted. Increase fluticasone nasal spray.</p><p>3. Possible vitamin D deficiency; workup as above.</p></div>"
+   }
+  }
+ ]
+}

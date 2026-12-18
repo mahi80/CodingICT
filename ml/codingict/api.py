@@ -43,6 +43,7 @@ from .releases_api import router as releases_router
 from .assurance_api import router as assurance_router
 from .ingest_api import router as ingest_router
 from .demo_api import router as demo_router
+from .connections_api import router as connections_router
 from .preflight_api import router as preflight_router
 from .tpa_api import router as tpa_router
 from .market_api import router as market_router
@@ -52,6 +53,7 @@ from .tenants_api import router as tenants_router
 from .cases_api import router as case_router
 from .intelligence_api import router as intelligence_router
 from .policies_api import router as policy_registry_router
+from .inbound_api import router as inbound_router
 from .interop_api import router as interop_router
 from .customer_config_api import router as customer_config_router
 from . import access_log, flow_versions, refdata
@@ -96,6 +98,7 @@ app.include_router(assurance_router)
 app.include_router(ingest_router)
 app.include_router(demo_router)
 app.include_router(preflight_router)
+app.include_router(connections_router)
 app.include_router(tpa_router)
 app.include_router(market_router)
 app.include_router(rcm_router)
@@ -105,6 +108,7 @@ app.include_router(case_router)
 app.include_router(intelligence_router)
 app.include_router(policy_registry_router)
 app.include_router(interop_router)
+app.include_router(inbound_router)
 app.include_router(customer_config_router)
 
 
@@ -112,6 +116,10 @@ def _permission_for(method: str, path: str) -> str | None:
     """Permission needed for a request; None means public once the backend token is valid."""
     if path in ("/health", "/auth/users/login"):
         return None
+    if path.startswith("/inbound/"):
+        return None                   # no person is signed in: the sending system's own key is checked by the handler
+    if path.startswith("/connections") and method != "GET":
+        return "admin:tenant"         # making and revoking the keys of sending systems
     if path.startswith("/auth/users/") and method == "GET":
         return None
     if path.startswith("/auth/users/") and path.endswith("/role"):
@@ -160,7 +168,15 @@ async def require_backend_token(request: Request, call_next):
                 _permission_gate(request.headers.get("x-user-email"), permission)
             except HTTPException as e:
                 return JSONResponse({"detail": e.detail}, status_code=e.status_code)
-    if tenancy.enabled():
+    if request.url.path.startswith("/inbound/"):
+        # A sending system has no email. Its key names its workspace; the handler then checks the key there.
+        from .inbound_api import REFUSED, workspace_named
+        named = workspace_named(request.headers.get("x-integration-key"), ARTIFACTS)
+        if named is None:
+            return JSONResponse({"detail": REFUSED}, status_code=401)
+        if tenancy.enabled():
+            tenancy.current.set(named)
+    elif tenancy.enabled():
         email = request.headers.get("x-user-email")
         if memberships.source() == "membership":  # a verified assignment, never the email domain
             from .tenants_api import directory
