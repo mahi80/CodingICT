@@ -180,8 +180,9 @@ def main() -> None:
         write_samples(test, out)
         (out / "report.json").write_text(json.dumps({**rep, "self_training": report, "train_seconds": round(time.time() - t0, 1)}, indent=2))
     if promoted and a.champion:
-        a.champion.write_text(json.dumps({"model": a.out.name, "previous": a.base.name, "promoted_at": time.time(),
-                                          "reason": "self-training round passed the promotion gate"}))
+        from .releases import gate_passed
+        print(gate_passed(a.champion, a.out, "self-training", "self-training round passed the offline promotion gate",
+                          {"gate": report["decision"]}, base=a.base.name))
     print(f"{'promoted' if promoted else 'not promoted'}: {report['decision']}  ({round(time.time() - t0)}s) -> {a.out}")
 
 

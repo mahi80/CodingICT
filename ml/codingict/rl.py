@@ -222,9 +222,9 @@ def main() -> None:
                   "train_seconds": round(time.time() - t0, 1)}
         (out / "report.json").write_text(json.dumps(report, indent=2))
     if promoted and args.champion:
-        args.champion.write_text(json.dumps({"model": args.out.name, "previous": args.base.name, "promoted_at": time.time(),
-                                             "reason": "GRPO feedback update passed the promotion gate"}))
-        print(f"champion -> {args.out.name}")
+        from .releases import gate_passed
+        print(gate_passed(args.champion, args.out, "autolearn", "GRPO feedback update passed the offline promotion gate",
+                          {"gate": decision}, base=args.base.name))
     print(f"done in {report['train_seconds']}s -> {args.out}")
 
 

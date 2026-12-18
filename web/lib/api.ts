@@ -298,6 +298,13 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
 
 const body = (b: unknown) => ({ body: JSON.stringify(b) });
 
+export type ReleaseEntry = { seq: number; at: number; action: string; model: string; previous?: string | null; by: string;
+  approved_by?: string | null; reason: string; fingerprint?: string | null; evidence?: Record<string, unknown> };
+export type ReleaseStatus = { mode: "approval" | "auto"; min_shadow_cases: number; live: string; live_fingerprint: string | null;
+  pending: ReleaseEntry[]; history: ReleaseEntry[] };
+export type ShadowReport = { candidate: string; live: string; cases: number; live_correct: number; candidate_correct: number;
+  candidate_only_correct: number; live_only_correct: number; agreement: number | null; verdict: string };
+
 export type SecondLook = {
   encounter_id: string; decision: string; reasons: string[]; case_id: string | null;
   plan: { tool: string; why: string; required: boolean }[];
@@ -345,6 +352,12 @@ export const api = {
   audit: (id: string) => req<AuditEvent[]>(`/encounters/${id}/audit`),
   reviewReasons: () => req<{ reasons: Record<string, string>; trainable: string[] }>("/review-reasons"),
   autolearn: () => req<AutoLearn>("/autolearn"),
+  releases: () => req<ReleaseStatus>("/releases"),
+  releaseShadow: (m: string) => req<ShadowReport>(`/releases/${encodeURIComponent(m)}/shadow`, { method: "POST" }),
+  releaseNominate: (m: string) => req<ReleaseEntry>(`/releases/${encodeURIComponent(m)}/nominate`, { method: "POST", ...body({}) }),
+  releaseApprove: (m: string) => req<ReleaseEntry>(`/releases/${encodeURIComponent(m)}/approve`, { method: "POST", ...body({}) }),
+  releaseReject: (m: string) => req<ReleaseEntry>(`/releases/${encodeURIComponent(m)}/reject`, { method: "POST", ...body({}) }),
+  releaseRollback: (reason: string) => req<ReleaseEntry>("/releases/rollback", { method: "POST", ...body({ reason }) }),
   runAutolearn: () => req<Job>("/autolearn/run", { method: "POST" }),
   llm: () => req<LlmSettings>("/settings/llm"),
   draftQuery: (id: string, issues?: string[]) =>

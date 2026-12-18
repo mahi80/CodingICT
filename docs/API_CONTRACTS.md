@@ -137,6 +137,12 @@ by `GET /intake/limits` (`MAX_BYTES`, pages, CSV rows, OCR availability, accepte
 | GET | `/jobs/{jid}` | Job metadata, log and exit code |
 | GET | `/autolearn` | Autolearn state and runs |
 | POST | `/autolearn/run` | Start a GRPO run manually (`admin:tenant`) |
+| GET | `/releases` | Live model and fingerprint, promotion mode, candidates waiting for approval, release ledger |
+| POST | `/releases/{model}/shadow?limit=` | Candidate vs live on coder-verified encounters recorded after the candidate was trained (`admin:tenant`) |
+| POST | `/releases/{model}/nominate` | Put a trained model up for release (`admin:tenant`) |
+| POST | `/releases/{model}/approve` | Make it live; `409` unless nominated by someone else, shadow eligible and files unchanged (`admin:tenant`) |
+| POST | `/releases/{model}/reject` | Withdraw a nomination (`admin:tenant`) |
+| POST | `/releases/rollback` | `{reason, to?}` back to the previous or a named release; `409` if its files changed (`admin:tenant`) |
 | GET | `/stp/{model}` | Stored straight-through-processing report and any running job |
 | POST | `/stp/{model}` | Start STP computation from held-out test (`202`; poll GET) |
 

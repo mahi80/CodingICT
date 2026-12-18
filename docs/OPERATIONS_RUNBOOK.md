@@ -211,8 +211,14 @@ After restoring, start the API and run the smoke checks in section 1 and `/prefl
 
 ## 8. Rollback
 
-- **Model:** point `champion.json` back to the previous model name or redeploy the previous image/artifact
-  snapshot; champion changes are logged and previous model directories are retained.
+- **Model:** Learning → Releases → "Roll back to the previous release" (or `POST /releases/rollback` with a
+  reason; `to` names an earlier release). It refuses if the target's files no longer match the fingerprint recorded
+  when it was released, and it records who rolled back and why in `releases.jsonl`. Do not edit `champion.json` by
+  hand: that bypasses the ledger. Previous model directories are retained.
+- **Model promotion:** with `CODINGICT_PROMOTION=approval` (default) a model that passes the offline gate is only
+  nominated. An admin runs the shadow comparison (`CODINGICT_SHADOW_MIN` verified encounters recorded after the
+  candidate was trained, default 20); a different admin approves. The shadow loads a second model in memory: on a
+  2 GB instance, run it when traffic is low.
 - **Rules:** published rule versions cannot be edited. Publish a new corrected version with an earlier
   effective date or retire the bad version according to the security and policy procedures; do not edit
   the registry file by hand.
