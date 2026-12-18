@@ -1,0 +1,13 @@
+{
+  "study_id": "CODINGICT-M11-<partner>-<yyyy>-<nn>",
+  "registered_on": "YYYY-MM-DD",
+  "predictions_frozen_on": "YYYY-MM-DD",
+  "data_source": "de-identified partner charts (Safe Harbor or Expert Determination)",
+  "frozen_split_sha256": "<sha256 of gold.jsonl, computed by the partner before CodingICT sees any chart>",
+  "model_fingerprint": "<fingerprint from the release ledger (GET /releases) of the model scored>",
+  "specialties": ["<specialty A>", "<specialty B>"],
+  "min_per_specialty": 300,
+  "primary_bar": {"claim_exact_match": 0.0, "on": "lower_95"},
+  "selective_risk_ceiling": 0.02,
+  "signed_by": ["<partner study lead>", "<CodingICT owner>"]
+}
