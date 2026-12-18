@@ -1,0 +1,88 @@
+"""Milestone 2: the LLM's objections are checked by explicit rules; by default they still send claims to a person."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from codingict import llm as llm_mod
+from codingict.intelligence.verifier import verify
+
+CASES = {c["key"]: c["text"] for c in json.loads(
+    (Path(__file__).resolve().parents[2] / "data/demo/showcase/cases.json").read_text())["cases"]}
+
+
+def _by_code(r):
+    return {o["code"]: o for o in r["objections"]}
+
+
+def test_v3_insulin_and_v4_as_written_on_the_endocrine_case():
+    r = verify(CASES["auto-endocrine"], ["E11.29", "N18.31", "Z79.4"],
+               {"unsupported_codes": ["Z79.4"], "missing_codes": ["E11.22"], "em_agree": True})
+    o = _by_code(r)
+    assert o["Z79.4"]["outcome"] == "rejected" and o["Z79.4"]["rule"] == "V3" and "insulin" in o["Z79.4"]["quote"]
+    assert o["E11.22"]["outcome"] == "rejected" and o["E11.22"]["rule"] == "V4"
+    assert r["all_rejected"] and r["standing"] == []
+
+
+def test_v2_uncertain_diagnosis_is_not_added():
+    r = verify(CASES["bill-estimate"], ["E11.21", "E78.00"], {"missing_codes": ["I10"], "em_agree": True})
+    assert _by_code(r)["I10"]["rule"] == "V2" and r["all_rejected"]
+
+
+def test_v2_does_not_apply_when_the_condition_is_also_stated_plainly():
+    note = "ASSESSMENT: Probable high blood pressure last visit. Today: essential hypertension, start lisinopril."
+    r = verify(note, ["E11.9"], {"missing_codes": ["I10"], "em_agree": True})
+    assert _by_code(r)["I10"]["outcome"] == "unresolved" and not r["all_rejected"]
+
+
+def test_v3_confirms_the_objection_for_type_1_only():
+    note = "MEDICATIONS: insulin lispro with meals\nASSESSMENT: type 1 diabetes"
+    r = verify(note, ["E10.9", "Z79.4"], {"unsupported_codes": ["Z79.4"], "em_agree": True})
+    assert _by_code(r)["Z79.4"]["outcome"] == "confirmed" and r["standing"] == ["unsupported Z79.4"]
+
+
+def test_no_insulin_in_medications_leaves_it_to_a_person():
+    note = "MEDICATIONS: metformin\nPLAN: discussed insulin if A1c rises"
+    r = verify(note, ["E11.9", "Z79.4"], {"unsupported_codes": ["Z79.4"], "em_agree": True})
+    assert _by_code(r)["Z79.4"]["outcome"] == "unresolved"
+
+
+def test_em_disagreement_always_stands_and_empty_verdict_is_not_all_rejected():
+    r = verify("note", ["I10"], {"em_agree": False, "suggested_em": "99214"})
+    assert r["standing"] == ["em 99214"] and not r["all_rejected"]
+    assert verify("note", ["I10"], {"em_agree": True})["all_rejected"] is False
+
+
+# --- in the flow ---------------------------------------------------------------------------------------------------
+from tests.test_calibrated_gate import _autonomous_with_threshold, _workspace, pipe  # noqa: E402,F401
+
+
+def _objecting(note, codes, em, settings):
+    return {"agree": False, "confidence": 0.9, "em_agree": True, "suggested_em": em, "missing_codes": ["I10"],
+            "unsupported_codes": [], "rationale": "fake", "provider": "fake", "model": "fake"}
+
+
+def test_flow_records_the_check_and_by_default_still_sends_to_review(pipe, tmp_path, monkeypatch):  # noqa: F811
+    p, encs = pipe
+    ws = _workspace(p, tmp_path)
+    _autonomous_with_threshold(ws)
+    monkeypatch.setattr(llm_mod, "review_codes", _objecting)
+    import codingict.intelligence.verifier as ver
+    monkeypatch.setattr(ver, "verify", lambda *a: {"objections": [{"objection": "missing", "code": "I10",
+                        "outcome": "rejected", "rule": "V2", "reason": "uncertain", "quote": ""}],
+                        "all_rejected": True, "standing": []})
+    monkeypatch.delenv("CODINGICT_LLM_OBJECTIONS", raising=False)
+    out = ws.submit(encs[0].text, "autonomous-coding")
+    assert out["status"] == "pending_review"
+    assert out["result"]["llm"]["verification"]["all_rejected"] is True
+    assert any("Independent check (V2)" in r for r in out["result"]["reasons"])
+
+    monkeypatch.setenv("CODINGICT_LLM_OBJECTIONS", "verified")
+    out2 = ws.submit(encs[0].text, "autonomous-coding")
+    assert out2["status"] == "finalized" and out2["result"]["llm"]["agree_after_verification"] is True
+    assert any("set aside by rule V2" in w for w in out2["result"]["watch"])
+
+    monkeypatch.setattr(ver, "verify", lambda *a: {"objections": [], "all_rejected": False, "standing": ["missing I10"]})
+    assert ws.submit(encs[0].text, "autonomous-coding")["status"] == "pending_review"

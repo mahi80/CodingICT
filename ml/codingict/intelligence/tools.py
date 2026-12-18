@@ -216,3 +216,30 @@ register(ToolSpec(name="appeal_draft_generator", description="Draft a reconsider
                   input_model=AppealIn, output_model=AppealDraft, permission="encounters:write",
                   side_effect=SideEffect.DRAFT, markets=("US",), timeout_s=10, fn=_appeal,
                   audit_event="tool.appeal_draft_generator"))
+
+
+class ObjectionsIn(BaseModel):
+    note: str = Field(max_length=200_000)
+    proposed: list[str] = Field(max_length=100)
+    unsupported_codes: list[str] = Field(default_factory=list, max_length=50)
+    missing_codes: list[str] = Field(default_factory=list, max_length=50)
+    em_agree: bool = True
+    suggested_em: str | None = None
+    date_of_service: str | None = None
+
+
+class ObjectionsOut(BaseModel):
+    objections: list[dict]
+    all_rejected: bool
+    standing: list[str]
+
+
+def _objections(a: ObjectionsIn) -> dict:
+    from .verifier import verify
+    return verify(a.note, a.proposed, a.model_dump(), a.date_of_service)
+
+
+register(ToolSpec(name="llm_objection_verifier", description="Check an LLM second opinion's objections against "
+                  "explicit, cited coding rules: each is confirmed, rejected with the reason, or left to a person.",
+                  input_model=ObjectionsIn, output_model=ObjectionsOut, markets=("US",), timeout_s=5, retries=1,
+                  fn=_objections, audit_event="tool.llm_objection_verifier"))
