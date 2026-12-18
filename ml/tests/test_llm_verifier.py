@@ -56,7 +56,7 @@ def test_em_disagreement_always_stands_and_empty_verdict_is_not_all_rejected():
 
 
 # --- in the flow ---------------------------------------------------------------------------------------------------
-from tests.test_calibrated_gate import _autonomous_with_threshold, _workspace, pipe  # noqa: E402,F401
+from test_calibrated_gate import _autonomous_with_threshold, _workspace, pipe  # noqa: E402,F401
 
 
 def _objecting(note, codes, em, settings):
