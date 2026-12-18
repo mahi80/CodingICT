@@ -77,10 +77,31 @@ def _verdict(objection: str, code: str, outcome: str, rule: str | None, reason: 
     return {"objection": objection, "code": code, "outcome": outcome, "rule": rule, "reason": reason, "quote": quote}
 
 
+
+
+def _one_code(item: str) -> str | None:
+    """The single ICD-10-CM code an objection names, or None when the model answered with free text holding no code
+    or several codes (e.g. "I12.9 IS NOT NEEDED BUT E11.22 ..."). Such an answer is never decided by a rule."""
+    text = str(item or "").strip().upper()
+    if re.fullmatch(r"[A-TV-Z][0-9][0-9A-Z](\.[0-9A-Z]{1,4})?", text):
+        return text
+    return None
+
+
 def verify(note: str, proposed: list[str], llm: dict, date_of_service: str | None = None) -> dict:
     """Check each objection in an LLM verdict. Returns per-objection outcomes and whether any objection still stands."""
     proposed = [c.upper() for c in proposed]
     out: list[dict] = []
+    for kind in ("unsupported_codes", "missing_codes"):
+        clean = []
+        for item in llm.get(kind) or []:
+            code = _one_code(item)
+            if code:
+                clean.append(code)
+            else:
+                out.append(_verdict("unsupported" if kind == "unsupported_codes" else "missing", str(item)[:120],
+                                    "unresolved", None, "the second opinion did not name one code; a coder reads it"))
+        llm = {**llm, kind: clean}
     for code in llm.get("unsupported_codes") or []:
         if code == "Z79.4":
             meds = _medication_section(note)
