@@ -57,7 +57,11 @@ def span_context(text: str, start: int, end: int) -> dict:
     ls = text.rfind("\n", 0, start) + 1
     le = text.find("\n", end)
     le = len(text) if le < 0 else le
-    before = text[ls:start].lower()[-60:]
+    # A cited span can itself start with the cue ("Denies chest pain", "History of DVT"). Read the span's first two
+    # words as part of the lead-in, but no further: a cue later in the span ("chest pain without radiation") is not
+    # about the condition at its start.
+    head = " ".join(text[start:end].lower().split()[:2])
+    before = (text[ls:start].lower() + head)[-60:]
     after = text[end:le].lower()
     sec = section_at(text, start)
     if sec in FAMILY_SECTIONS or _FAMILY.search(before):

@@ -305,6 +305,11 @@ export type ReleaseStatus = { mode: "approval" | "auto"; min_shadow_cases: numbe
 export type ShadowReport = { candidate: string; live: string; cases: number; live_correct: number; candidate_correct: number;
   candidate_only_correct: number; live_only_correct: number; agreement: number | null; verdict: string };
 
+export type AssuranceReport = { week: string; reverified: number; with_hard_findings: number; hard_rate: number | null;
+  findings_by_rule: Record<string, number>; hard_by_family: Record<string, number>; llm_disagreement_rate: number | null;
+  controls: { families: Record<string, { reason: string; at: number }>; all: { reason: string; at: number } | null };
+  chain: { ok: boolean; entries: number } };
+
 export type SecondLook = {
   encounter_id: string; decision: string; reasons: string[]; case_id: string | null;
   plan: { tool: string; why: string; required: boolean }[];
@@ -353,6 +358,10 @@ export const api = {
   reviewReasons: () => req<{ reasons: Record<string, string>; trainable: string[] }>("/review-reasons"),
   autolearn: () => req<AutoLearn>("/autolearn"),
   releases: () => req<ReleaseStatus>("/releases"),
+  assurance: () => req<AssuranceReport>("/assurance"),
+  assuranceRun: () => req<{ reverified: number; demoted: string[] }>("/assurance/run", { method: "POST" }),
+  assuranceRestore: (family: string | null, reason: string) =>
+    req<unknown>("/assurance/restore", { method: "POST", ...body({ family, reason }) }),
   releaseShadow: (m: string) => req<ShadowReport>(`/releases/${encodeURIComponent(m)}/shadow`, { method: "POST" }),
   releaseNominate: (m: string) => req<ReleaseEntry>(`/releases/${encodeURIComponent(m)}/nominate`, { method: "POST", ...body({}) }),
   releaseApprove: (m: string) => req<ReleaseEntry>(`/releases/${encodeURIComponent(m)}/approve`, { method: "POST", ...body({}) }),

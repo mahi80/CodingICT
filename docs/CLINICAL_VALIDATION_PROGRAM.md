@@ -60,6 +60,24 @@ Maturity: **L2.** The harness is there; no study has run, and no real chart has 
 
 ## Part B. Intelligence Assurance (M12)
 
+**Built 18 Dec 2026** (`ml/codingict/assurance/`, `assurance_api.py`, QA audit page). What is in place:
+
+- a separate worker that reads through a read-only workspace view;
+- its own append-only, hash-chained log (`<workspace>/assurance/log.jsonl`);
+- re-verification of every auto-coded, finalized claim;
+- automatic demotion of a code family after a hard finding, and of the whole workspace after
+  `CODINGICT_ASSURANCE_TENANT_LIMIT` families (default 3);
+- restore by an admin only, with a reason that is logged;
+- a weekly report with findings by rule, LLM disagreement rate and code-mix drift;
+- a background run every `CODINGICT_ASSURANCE_SECONDS`.
+
+Building it found a real gap in the in-path check: a cited span that itself began with a cue ("Denies chest pain")
+read as affirmed. The context check now reads the span's first two words (`safety.py`).
+
+Not yet done: a separate database role, so the coding process *cannot* write the assurance store (today the
+separation is by code path and the log is tamper-evident, not access-controlled), and calibration monitoring
+per family, which needs QA volume. M12's exit also needs real traffic to show the monitors work in practice.
+
 ### Why separate
 
 Today the checks that guard a decision run inside the same request that makes it:
@@ -118,8 +136,8 @@ finished work, re-verifies it independently, watches for drift, and can stop aut
 | | |
 |---|---|
 | Existing code and integration path | Pieces above, all inside the request path. Integration: a new `ml/codingict/assurance/` package run by the existing worker pattern (`outbox/worker.py` style), reading through `ws.view` / `ws.encounters` with a read-only DB role on PostgreSQL |
-| Maturity | L2 |
-| Missing | The separate worker and store, the monitors, the authority to demote a family, the weekly report, a read-only DB role |
+| Maturity | L3 (built and tested on synthetic data) |
+| Missing | A read-only DB role and OS-level separation of the store; per-family calibration monitoring; real traffic |
 | Dependencies | M9 releases (done); QA volume for the human arm; real traffic for drift baselines |
 | Acceptance criteria | The coding path cannot write to the IA store (test with the DB role); every auto-coded claim re-verified within a set time; a seeded fault (for example a negated span coded) is caught and demotes the family in a test; weekly report generated |
 | Tests | Existing: `test_orchestrator.py`, `test_llm_verifier.py`, `test_qa.py`, `test_releases.py`. New ones listed in the acceptance criteria |

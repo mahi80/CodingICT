@@ -142,6 +142,10 @@ by `GET /intake/limits` (`MAX_BYTES`, pages, CSV rows, OCR availability, accepte
 | POST | `/releases/{model}/nominate` | Put a trained model up for release (`admin:tenant`) |
 | POST | `/releases/{model}/approve` | Make it live; `409` unless nominated by someone else, shadow eligible and files unchanged (`admin:tenant`) |
 | POST | `/releases/{model}/reject` | Withdraw a nomination (`admin:tenant`) |
+| GET | `/assurance` | This week's assurance report: claims re-verified, findings by rule, paused families, log chain check (`409` if the log was altered) |
+| GET | `/assurance/report?week=` | Report for an ISO week, e.g. `2026-W51` |
+| POST | `/assurance/run` | Re-verify auto-coded claims not yet checked (`admin:tenant`) |
+| POST | `/assurance/restore` | `{family?, reason}` turn auto-coding back on for a family or the workspace; logged (`admin:tenant`) |
 | POST | `/releases/rollback` | `{reason, to?}` back to the previous or a named release; `409` if its files changed (`admin:tenant`) |
 | GET | `/stp/{model}` | Stored straight-through-processing report and any running job |
 | POST | `/stp/{model}` | Start STP computation from held-out test (`202`; poll GET) |
