@@ -142,6 +142,7 @@ by `GET /intake/limits` (`MAX_BYTES`, pages, CSV rows, OCR availability, accepte
 | POST | `/releases/{model}/nominate` | Put a trained model up for release (`admin:tenant`) |
 | POST | `/releases/{model}/approve` | Make it live; `409` unless nominated by someone else, shadow eligible and files unchanged (`admin:tenant`) |
 | POST | `/releases/{model}/reject` | Withdraw a nomination (`admin:tenant`) |
+| POST | `/intelligence/understand` | `{request, encounter_id?, case_id?, document_text?}` gives intent (task, authority, setting, supported), context from records (date of service, payer, case, earlier reviews, policies in force, unresolved) and the next step; read-only |
 | GET | `/audit/access?record=&actor=&limit=` | Who read which patient record (admins); `409` if the log was altered |
 | GET | `/assurance` | This week's assurance report: claims re-verified, findings by rule, paused families, log chain check (`409` if the log was altered) |
 | GET | `/assurance/report?week=` | Report for an ISO week, e.g. `2026-W51` |

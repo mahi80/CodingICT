@@ -20,7 +20,7 @@ These four workstreams come before any further AI features:
 |---|---|---|---|---|---|
 | 0 | Re-baseline | CI green on SQLite and PostgreSQL; status audit | Reproducible baseline | **Yes** | n/a |
 | 1 | Security and canonical case | Startup guard, tenant isolation on every case query, membership directory, market separation, case registry | Isolation tests pass | **Yes** (tests); membership mode off on live | Owner turns on `TENANT_SOURCE=membership` when tenants exist |
-| 2 | Intelligence orchestrator | Tool registry with permissions and approval, traces, verifier V1–V6, decision engine, second look on the review screen, LLM planner with the fixed plan as floor | Deterministic tools traced and verified | **Yes** | n/a (planner on live since 18 Dec 2026) |
+| 2 | Intelligence orchestrator | Intent understanding and context resolution from records (§4.1–4.2), tool registry with permissions and approval, traces, verifier V1–V6, decision engine, second look on the review screen, LLM planner with the fixed plan as floor | Deterministic tools traced and verified | **Yes** | n/a (planner on live since 18 Dec 2026) |
 | 3 | MultiCubeRAG v2 | Retrieval tools, evaluation harness | Retrieval evaluation on a labelled set | Partly; see `RAG_EVALUATION.md` | A labelled set from real guidelines |
 | 4 | Clinical coding intelligence | Evidence check, documentation gaps with query drafts sent from the review screen, verified LLM objections | Measured against adjudicated charts | **No** | M11 |
 | 5 | Payer intelligence | Policy engine and admin registry | Policies sourced and approved | Partly | Real payer policies entered with maker-checker |
