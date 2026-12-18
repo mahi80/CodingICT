@@ -310,6 +310,15 @@ type Sec = { source?: string; error?: string; [k: string]: any }; // eslint-disa
 export type Dashboard = { generated_at: number; note: string; automation: Sec; quality: Sec; documentation: Sec;
   us_claims: Sec; india_claims: Sec; model: Sec; sources: Sec; alerts: Sec; revenue_opportunities: { source: string; note: string } };
 
+// Customer setup (GET /customer-config): provider and payer masters and coding conventions, with their review trail.
+export type ConfigKind = "provider" | "payer" | "convention";
+export type ConfigRecord = { record_id: string; id: string; version: string; kind: ConfigKind; market: string; title: string; source: string;
+  effective_from: string; effective_to: string | null; status: "draft" | "review" | "approved" | "published" | "superseded" | "retired";
+  author: string; reviewer: string | null; approver: string | null; supersedes?: string | null;
+  content: Record<string, any> }; // eslint-disable-line @typescript-eslint/no-explicit-any
+export type ConfigOverview = { markets: string[]; kinds: ConfigKind[]; convention_types: string[]; edit_packs: string[];
+  in_force: { as_of: string; fingerprint: string | null; counts: Record<ConfigKind, number> }; waiting: Record<string, number>; records: ConfigRecord[] };
+
 export type OpsAlerts = { open: number; channels: { webhook: boolean; email: boolean };
   alerts: { key: string; severity: string; title: string; detail: string; source: string; open: boolean; count: number; last: number }[] };
 
@@ -371,6 +380,14 @@ export const api = {
   assurance: () => req<AssuranceReport>("/assurance"),
   opsAlerts: () => req<OpsAlerts>("/ops/alerts"),
   dashboard: () => req<Dashboard>("/intelligence/dashboard"),
+  customerConfig: () => req<ConfigOverview>("/customer-config"),
+  configDraft: (record: unknown) => req<ConfigRecord>("/customer-config/drafts", { method: "POST", ...body({ record }) }),
+  configStep: (ref: string, step: "submit-review" | "approve" | "publish") =>
+    req<ConfigRecord>(`/customer-config/${encodeURIComponent(ref)}/${step}`, { method: "POST", ...body({}) }),
+  configRevise: (ref: string, changes: unknown) =>
+    req<ConfigRecord>(`/customer-config/${encodeURIComponent(ref)}/revise`, { method: "POST", ...body(changes) }),
+  configRetire: (ref: string, reason: string) =>
+    req<ConfigRecord>(`/customer-config/${encodeURIComponent(ref)}/retire`, { method: "POST", ...body({ reason }) }),
   opsAlertResolve: (key: string, note: string) => req<unknown>("/ops/alerts/resolve", { method: "POST", ...body({ key, note }) }),
   assuranceRun: () => req<{ reverified: number; demoted: string[] }>("/assurance/run", { method: "POST" }),
   assuranceRestore: (family: string | null, reason: string) =>

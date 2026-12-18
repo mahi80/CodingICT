@@ -74,7 +74,8 @@ export default function Nav({ admin = false }: { admin?: boolean }) {
     return out;
   });
   const links = admin
-    ? [...visible, { href: "/admin", label: "Access approvals", group: "Admin", icon: I(<><circle cx="9" cy="8" r="3.5" /><path d="M2.5 20c.6-3.5 3.2-5.5 6.5-5.5s5.9 2 6.5 5.5M17 11l2 2 3-4" /></>) }]
+    ? [...visible, { href: "/admin", label: "Access approvals", group: "Admin", icon: I(<><circle cx="9" cy="8" r="3.5" /><path d="M2.5 20c.6-3.5 3.2-5.5 6.5-5.5s5.9 2 6.5 5.5M17 11l2 2 3-4" /></>) },
+       { href: "/admin/setup", label: "Customer setup", group: undefined, icon: I(<><path d="M4 6h16M4 12h16M4 18h10" /><circle cx="18" cy="18" r="2.5" /></>) }]
     : visible;
   // sections: a group label and the links under it, each section can be collapsed (remembered in this browser)
   const sections: { name: string; items: typeof links }[] = [];
@@ -82,7 +83,7 @@ export default function Nav({ admin = false }: { admin?: boolean }) {
     if (l.group || !sections.length) sections.push({ name: l.group ?? "", items: [] });
     sections[sections.length - 1].items.push(l);
   }
-  const isActive = (href: string) => (href === "/" ? path === "/" : path.startsWith(href));
+  const isActive = (href: string) => (href === "/" || href === "/admin" ? path === href : path.startsWith(href));
   // opening a page unfolds its section once; after that the person's click decides
   const activeSection = sections.find((sec) => sec.items.some((l) => isActive(l.href)))?.name;
   useEffect(() => {

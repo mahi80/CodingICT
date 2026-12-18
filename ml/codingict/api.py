@@ -53,6 +53,7 @@ from .cases_api import router as case_router
 from .intelligence_api import router as intelligence_router
 from .policies_api import router as policy_registry_router
 from .interop_api import router as interop_router
+from .customer_config_api import router as customer_config_router
 from . import access_log, flow_versions, refdata
 from . import identity_guard
 from . import memberships
@@ -104,6 +105,7 @@ app.include_router(case_router)
 app.include_router(intelligence_router)
 app.include_router(policy_registry_router)
 app.include_router(interop_router)
+app.include_router(customer_config_router)
 
 
 def _permission_for(method: str, path: str) -> str | None:
@@ -120,6 +122,8 @@ def _permission_for(method: str, path: str) -> str | None:
         return "admin:platform"
     if path.startswith(("/policy-registry", "/policies/registry")):
         return "admin:tenant"
+    if path.startswith("/customer-config") and method != "GET":
+        return "admin:tenant"         # reads of drafts and the review trail are gated in the handlers
     if method == "GET":
         return "read"
     if path.startswith("/flows"):

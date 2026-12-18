@@ -54,7 +54,7 @@ live interoperability. An adapter that exists in code is not an integration unti
 |---|---|
 | Existing code and integration path | Inbound: `intake.py` and `ingest/` produce note text, then `ws.submit` runs the flow, and `case_registry.attach_intake` links the case. Outbound: `claimout.py`, `rcm/fhir.py`, `rcm/x12.py`, delivered through `outbox/` or `rcm/adapters.py` |
 | Maturity | L2 overall: files, API and outbound formats exist; no live EHR |
-| Built 18 Dec 2026 | Readers for FHIR R4, HL7 v2 and C-CDA into one shape (`interop/`): note text, date of service, setting, payer, source ids. No demographics are copied, no URL is fetched, and inpatient or emergency documents go to a person. The payer is used only when it matches a configured payer id; otherwise it is reported as unmapped |
+| Built 18 Dec 2026 | Readers for FHIR R4, HL7 v2 and C-CDA into one shape (`interop/`): note text, date of service, setting, payer, source ids. No demographics are copied, no URL is fetched, and inpatient or emergency documents go to a person. A payer name is matched exactly against the payer master's names and aliases (`customer_config`), then against the built-in payer ids; otherwise it is reported as not in the master |
 | Missing | FHIR client and SMART auth, MLLP or interface-engine feed with ACK, DFT out, SMART launch, RPA, real sandboxes |
 | Dependencies | A design partner's EHR and interface team; developer sandbox accounts (free for most vendors, but registration is the owner's); BAA before any PHI |
 | Acceptance criteria (M13 exit) | One EHR sandbox round trip: notes in via FHIR or HL7, coded, reviewed, codes back via FHIR or DFT, with the EHR accepting the write. Plus one live pilot under a BAA |

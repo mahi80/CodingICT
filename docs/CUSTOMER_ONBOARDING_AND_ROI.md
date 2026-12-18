@@ -18,29 +18,53 @@ today.
 | Organisations (hospitals, TPAs, insurers), memberships, service accounts | `orgs.py`, `memberships.py`, `tenants_api.py` | Platform admin | Event log | Verified by a second person |
 | TPA desk: approval limits by role, TDS rate, alert email | `tpa_api.py` `settings` | Environment variables | No | Deploy |
 | Bill risk limits by hospital tier | `bill_risk.py` (`limits=`) | Code | No | Code review |
-| US claim: billing provider, NPI, payer, subscriber | Per claim in `rcm/claims.py` | Entered per claim | Claim events | n/a |
+| US claim: billing provider, NPI, payer, subscriber | Per claim in `rcm/claims.py`, checked against the masters below when they exist | Entered per claim | Claim events | n/a |
+| Provider master, payer master, coding conventions | `customer_config/`, `/customer-config`, Customer setup screen (`/admin/setup`) | Admin screen or API | Immutable versions with an effective-date window | Reviewer and approver other than the author, each taken from the sign-in |
 
-### Missing
+### Built 18 Dec 2026: provider master, payer master and conventions
 
-- **Customer coding conventions.** Client-specific rules (for example "always code laterality from the imaging
-  report", "do not auto-code behavioural health") as versioned, approved rule records. They would run through the
-  same engine as `policies/registry.py`.
-- **Provider master.** Rendering and billing providers with NPI (Luhn check exists in `x12.npi_valid`), taxonomy,
-  credentials, locations and payer enrolment. Claims would pick them from the master instead of free text.
-- **Payer master.** Payer IDs per clearinghouse, plan types, timely-filing limits (today one default of 365 days),
-  prior-authorisation rules and contract links for underpayment detection.
-- **Configuration as one versioned, approved bundle per tenant**, with diff, effective date, rollback, and an export
-  for the customer's own audit.
+Records live in `customer_config.json` in the workspace and follow the policy registry's lifecycle
+(draft → reviewed → approved → published; a change is a new version with a later start date). All data used to
+build and test this is synthetic. No customer's lists have been loaded.
+
+| Record | What it holds | What the product does with it |
+|---|---|---|
+| Provider (US) | Name, NPI (check digit verified), role (billing, rendering or both), taxonomy, tax id, credentials, specialty, address, locations, payer enrolment | Once any provider is in force, a US claim whose billing NPI is not in the master for its date of service is `incomplete`. So is one billed under a rendering-only provider, or under a provider not enrolled with the claim's payer |
+| Provider (India) | Name, registration number, specialty | Stored and exported; not yet used by the TPA desk |
+| Payer | Name, other names it goes by, clearinghouse payer ids, filing limit in days, which claim-edit pack applies, plan types | A US claim takes its filing limit from the payer's record (a limit typed on the claim wins; 365 days when there is no record). An unknown payer id makes the claim `incomplete` once any payer is in force. A payer name in an EHR document maps to the edit pack by exact name or alias |
+| Convention | One of two enforceable rules: never finalize codes with given prefixes without a coder; or a coder reviews any note that mentions given phrases. Each has the reason the coder is shown and an optional review queue | A matching claim is held for a coder on **every** coding flow: a hold gate sits in front of each "Finalize claim" step, so the flow's shape cannot route around it. A matching claim that reaches a coder for any reason goes to the convention's queue, and the coder is told which convention applies |
+
+How the acceptance criteria are met:
+
+| Criterion | How | Test |
+|---|---|---|
+| A change needs a second person | The reviewer and the approver must differ from the author; each is the signed-in caller, and a name in the request is refused. Nothing is in force before publication | `test_a_record_needs_a_second_person_and_cannot_change_once_published`, `test_the_lifecycle_over_http_uses_the_signed_in_people` |
+| Every claim records the version it used | An encounter stores the snapshot (record versions and a fingerprint) for its date of service in its first event and its state. A US claim stores the provider and payer records it was checked against | `test_a_convention_holds_a_claim_on_a_flow_without_a_router_and_replays`, `test_a_claim_is_checked_against_the_masters_and_keeps_the_versions_used` |
+| Replaying an old claim gives the same answer | `customer_config.replay` and `GET /customer-config/replay/{encounter}` work from the recorded versions, not today's. A published record edited outside the lifecycle fails the fingerprint check and holds the claim | `test_snapshot_and_replay_use_the_exact_record_versions`, `test_a_published_record_edited_behind_the_lifecycle_holds_the_claim` |
+
+Also in place: a field-by-field diff between two versions, an audit export of everything in force on a date with
+who wrote, reviewed and approved it, and an independent Intelligence Assurance check that flags any auto-coded claim
+a convention said to hold.
+
+### Still missing
+
+- **Conventions that instruct rather than hold.** A rule such as "always code laterality from the imaging report"
+  is refused today, because nothing would enforce it. Showing such instructions to the coder is not built.
+- **Prior-authorisation rules and contract links** on the payer record (needed for underpayment detection, M8).
+- **Claims filled from the master.** A claim is checked against the masters; the biller still types the provider
+  and payer details. Picking them from the master, server-side, is not built.
+- **Masters on the India TPA desk.** Indian provider and payer records are stored but not yet read by the desk.
+- **One bundle for all configuration.** Flows, thresholds and TPA settings are versioned separately from these
+  records. There is no single rollback across them.
 - **Settings in the UI** instead of environment variables (TPA limits, TDS).
 
 | | |
 |---|---|
-| Integration path | A `customer_config` package holding provider and payer masters and conventions as records with the `policies/registry.py` lifecycle (draft → review → approve → effective window). The pipeline, edits, RCM and TPA read the effective version for the date of service |
-| Maturity | L2 |
+| Integration path | `customer_config/registry.py` (records and checks), `customer_config/apply.py` (snapshot, holds, lookups, replay, diff, export), read by `flow.py` (hold gate), `graph.py` (snapshot per encounter), `rcm/claims.py` (masters), `interop_api.py` (payer names), `assurance/checks.py` |
+| Maturity | L3: built and tested on synthetic data in CI. No customer lists loaded; nothing exercised on real traffic |
 | Dependencies | A design partner's provider and payer lists; clearinghouse payer IDs (M6) |
-| Acceptance criteria | A change needs a reviewer and an approver; every claim records the config version it used; replaying an old claim with its recorded version gives the same edits |
-| Tests | Existing: `test_policy_engine.py`, `test_rule_registry.py`, `test_flow_versions.py`, `test_market.py`, `test_orgs.py`. New: config replay test |
-| Production blockers | None to build; real lists from a partner |
+| Tests | `test_customer_config.py` (32), plus `test_policy_engine.py`, `test_rule_registry.py`, `test_signed_in_approvals.py` |
+| Production blockers | Real lists from a partner; at least two admins, since one person cannot publish a record alone |
 | Milestone | M15 |
 
 ## Part B. Onboarding, support, SLA, pricing and ROI (M16)
@@ -52,7 +76,7 @@ today.
 | 1. Discovery | Specialties, volumes, EHR, clearinghouse, payers, current KPIs (baseline) | `preflight.py` is a demo check only |
 | 2. Contracts | MSA, BAA, DPA, DUA for validation data | No |
 | 3. Tenant setup | Tenant, market, organisations, users and roles | Yes (`tenants_api.py`, `users.py`) |
-| 4. Configuration | Provider and payer masters, conventions, flows | Partial (Part A) |
+| 4. Configuration | Provider and payer masters, conventions, flows | Yes for masters, conventions and flows (Part A); the lists themselves come from the customer |
 | 5. Integration | EHR and clearinghouse connections | No (M13) |
 | 6. Baseline and validation | Customer's current KPIs measured; adjudicated sample per [CLINICAL_VALIDATION_PROGRAM.md](CLINICAL_VALIDATION_PROGRAM.md) | Harness only |
 | 7. Shadow period | Flow autonomy `shadow`: coders confirm every claim; agreement tracked with Wilson lower bound | Yes (`flow.py` autonomy, `/autolearn` shadow stats) |

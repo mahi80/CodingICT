@@ -17,6 +17,7 @@ PATTERNS: list[tuple[str, re.Pattern, str]] = [(m, re.compile(p), k) for m, p, k
     ("GET", r"^/encounters/([^/]+)(?:/(?:graph|audit|claim/fhir|claim/x12|edits/replay|query-thread))?$", "encounter"),
     ("POST", r"^/encounters/([^/]+)/(?:advise|query)$", "encounter"),
     ("POST", r"^/intelligence/check/([^/]+)$", "encounter"),
+    ("GET", r"^/customer-config/replay/([^/]+)$", "encounter"),
     ("GET", r"^/qa/items/([^/]+)/note$", "encounter"),
     ("GET", r"^/ingest/extractions/([0-9a-f]{64})$", "document"),
     ("GET", r"^/ingest/cases/([^/]+)$", "intake_case"),

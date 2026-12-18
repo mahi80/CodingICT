@@ -51,6 +51,8 @@ Permission rules in order (`_permission_for`):
 - `POST /encounters/{eid}/review` and `POST /encounters/{eid}/query/answer`: `review:write`.
 - `POST /tpa/claims/{cid}/{approve|deny|settle|pay|assign}` and `POST /tpa/reconcile`: `review:write`.
 - `POST /rcm/claims/{cid}/{close|appeal|write-off/approve|write-off/reject}`: `review:write`.
+- Non-GET `/customer-config*`: `admin:tenant`. Its GETs that show drafts or the review trail check `admin:tenant` in
+  the handler; `GET /customer-config/effective` and `/customer-config/replay/{eid}` need only `read`.
 - Everything else (non-GET): `encounters:write`.
 
 Additional in-handler owner/admin gates exist: training/dataset/autolearn actions use `admin:tenant`;
@@ -290,6 +292,37 @@ approve, deny, settle and instruct-payment. A new pre-auth returns `case_id`.
 | POST | `/rcm/claims/{cid}/write-off/reject` | `{reason}` turns the request down or withdraws it; the claim stays as it was (`review:write`) |
 
 A typed approver name is no longer accepted: an `approver` field on `/close` is ignored.
+
+## 9b. Customer setup: providers, payers and conventions
+
+`ml/codingict/customer_config/` and `customer_config_api.py`. Records follow the policy registry's lifecycle. With
+sign-in on, the author, reviewer and approver are the signed-in callers; `acting_as` in a body is refused unless it
+is the caller's own name (it exists for local development, where there is no sign-in).
+
+| Method | Path | Contract |
+|---|---|---|
+| GET | `/customer-config` | Admin. `{markets, kinds, convention_types, edit_packs, in_force: {as_of, fingerprint, counts}, waiting, records}`: every record with its status and review trail |
+| GET | `/customer-config/records?kind=&status=&market=`, `/customer-config/records/{ref}` | Admin. Records, drafts included. `ref` is `id` (latest version) or `id@version` |
+| GET | `/customer-config/effective?as_of=&kind=` | Any reader. `{snapshot: {as_of, records, fingerprint} or null, records}` in force on a date; no tax ids and no review trail |
+| GET | `/customer-config/export?as_of=` | Admin. Everything in force on a date with author, reviewer, approver and content: the customer's audit copy |
+| GET | `/customer-config/diff?a=&b=` | Admin. Field-by-field changes between two versions of one record |
+| GET | `/customer-config/replay/{eid}` | Any reader. `{recorded, then: {records, holds, edit_pack}, today: {...}, same}`: what the records the encounter was decided under said, beside today's records for the same date of service. No note text. The read is in the access log |
+| POST | `/customer-config/drafts` | Admin. `{record: {kind, market?, id?, title?, source, effective_from, effective_to?, content}}`. `kind` is `provider`, `payer` or `convention`. 422 lists every problem with the content |
+| PUT | `/customer-config/drafts/{ref}` | Admin. Change a draft; 409 once it is past draft |
+| POST | `/customer-config/{ref}/submit-review`, `/approve` | Admin. The caller becomes the reviewer or approver; 409 for the author |
+| POST | `/customer-config/{ref}/publish` | Admin. Puts an approved record in force from its start date; the previous version ends the day before |
+| POST | `/customer-config/{ref}/revise` | Admin. `{effective_from, content?, source?, title?}`: a new draft version; `effective_from` must be after the current version's |
+| POST | `/customer-config/{ref}/retire` | Admin. `{reason, effective_to?}` |
+
+Content by kind: provider (US) `{name, npi, role, taxonomy?, tax_id?, credentials?, specialty?, address?, locations?,
+payer_enrolment?}`; provider (IN) `{name, registration_no?, specialty?}`; payer `{name, aliases?, plan_types?}` plus,
+for US, `{payer_ids?, edit_pack?, timely_filing_days?}`; convention `{type: never_auto_code, code_prefixes, reason,
+queue?}` or `{type: review_when_note_mentions, phrases, reason, queue?}`. Unknown fields are refused.
+
+Effects elsewhere: an encounter view carries `customer_config` (its snapshot) and, when held, `pending.reasons`
+names the convention; `waiting_on` shows the "Finalize claim" step. A US claim carries `customer_config`
+(`records`, `payer`, `provider`), `filing_limit_source` and any master `issues`. `/interop/code` returns
+`payer_record`.
 
 ## 10. Outbox
 

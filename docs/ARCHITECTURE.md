@@ -103,6 +103,11 @@ version, LLM provider/model, timestamp. The same versions are stored with every 
 
 ## Human in the loop and learning
 
+Every `output.claim` step has a hold gate in front of it that is not in the palette and cannot be removed. A claim
+no coder has decided is checked there against Intelligence Assurance pauses and the customer's conventions
+(`customer_config`); a held claim pauses for a coder in the queue the rule names, or `holds`. The gate leaves no
+mark on the trace when nothing is held.
+
 `review.human` pauses the thread; `POST /encounters/{id}/review` resumes it with
 `Command(resume=…)`. A coder can **approve**, **edit** (a reason is required), **reject** (no claim; the
 note becomes a provider query) or **escalate** (the thread stays paused, now in the supervisor queue).

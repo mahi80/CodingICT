@@ -58,6 +58,8 @@ class FlowState(TypedDict, total=False):
     result: dict
     review: dict
     claim: dict
+    customer_config: dict   # the snapshot of customer configuration records this encounter is decided under
+    hold: dict              # set when a claim that would finalize without a coder is held (see _hold_gate)
     status: str
     ports: Annotated[dict, _merge]
     outputs: Annotated[dict, _merge]
@@ -208,6 +210,48 @@ def _arr(s: dict, key: str):
     return np.array(s[key]) if s.get(key) is not None else None
 
 
+def _holds(s: dict, ctx) -> list[dict]:
+    """Why this claim may not be finalized without a coder, whatever the flow looks like: an Intelligence Assurance
+    pause, or a customer convention from the configuration snapshot the encounter started with."""
+    from . import customer_config
+    from .assurance.controls import forced_review
+    root = ctx.feedback_path.parent if getattr(ctx, "feedback_path", None) is not None else None
+    codes = list(s["rules"]["codes"])
+    out = []
+    paused = forced_review(root, codes)
+    if paused:
+        out.append({"source": "assurance", "record": None, "queue": None, "reason": paused})
+    return out + customer_config.holds(root, s.get("customer_config"), codes, s.get("text") or "")
+
+
+def _held_routing(routing: dict, held: list[dict]) -> dict:
+    out = {**routing, "decision": "review", "holds": held,
+           "reasons": list(routing.get("reasons") or []) + [h["reason"] for h in held]}
+    paused = next((h["reason"] for h in held if h["source"] == "assurance"), None)
+    if paused:
+        out["assurance_hold"] = paused
+    return out
+
+
+def _hold_gate(s, cfg, ctx):
+    """Runs in front of every 'Finalize claim' step. A claim a coder has already decided passes. Anything else is
+    checked against the holds, so no flow shape can finalize a held claim on its own."""
+    if s.get("review"):
+        return {"_port": "clear"}
+    held = _holds(s, ctx)
+    if not held:
+        return {"_port": "clear"}
+    base = s.get("routing") or {"router_score": None, "router_threshold": None, "watch": []}
+    routing = _held_routing(base, held)
+    queue = next((h["queue"] for h in held if h.get("queue")), None) or "holds"
+    return {"routing": routing, "hold": {"queue": queue, "holds": held}, "result": _present(s, ctx, routing),
+            "_port": "held"}
+
+
+def _hold_review(s, cfg, ctx):
+    return _review(s, {"queue": (s.get("hold") or {}).get("queue") or "holds"}, ctx)
+
+
 @node("route.automl", "AutoML router", "logic",
       "Predicts P(claim fully correct) with the model family AutoML selected (logistic, forests, boosting, LightGBM or MLP). "
       "High scores go straight to billing only when every proposed code family clears its QA-calibrated bar, the charge is "
@@ -236,14 +280,13 @@ def _router(s, cfg, ctx):
                          charge_cap=cap, llm=s.get("llm"), require_llm=not shadow and not auto_llm)
     routing["would_auto"] = routing["decision"] == "auto"
     if routing["decision"] == "auto":
-        # Intelligence Assurance can pause auto-coding for a code family or the whole workspace (assurance/controls.py).
-        # The router only reads that decision; a person restores automation.
-        from .assurance.controls import forced_review
-        root = ctx.feedback_path.parent if getattr(ctx, "feedback_path", None) is not None else None
-        held = forced_review(root, list(s["rules"]["codes"]))
+        # Intelligence Assurance can pause auto-coding for a code family or the whole workspace (assurance/controls.py),
+        # and a customer convention can say a coder must see this claim (customer_config). The router only reads those
+        # decisions; people make and lift them. Checking here saves the steps after the router; the hold gate in front
+        # of every 'Finalize claim' step is what guarantees it for every flow shape.
+        held = _holds(s, ctx)
         if held:
-            routing = {**routing, "decision": "review", "assurance_hold": held,
-                       "reasons": list(routing.get("reasons") or []) + [held]}
+            routing = _held_routing(routing, held)
     if shadow:
         routing["autonomy"] = "shadow"
         if routing["decision"] == "auto":
@@ -429,6 +472,14 @@ def _review(s, cfg, ctx):
         reasons = [f"Routed to the '{queue}' queue by this flow"] + list(s["rules"]["flags"])
         result = _present(s, ctx, {"decision": "review", "router_score": None, "router_threshold": None,
                                    "reasons": reasons, "watch": []})
+    # A customer convention that matches this claim names the queue it is reviewed in, whatever sent it to review,
+    # and the coder is told the convention applies. It is worked out from the encounter's own snapshot, so it is the
+    # same every time this step runs again.
+    matched = [h for h in _holds(s, ctx) if h["source"] == "customer_convention"]
+    queue = next((h["queue"] for h in matched if h.get("queue")), None) or queue
+    unsaid = [h["reason"] for h in matched if h["reason"] not in (result.get("reasons") or [])]
+    if unsaid:
+        result = {**result, "reasons": list(result.get("reasons") or []) + unsaid}
     while True:
         decision = interrupt({"encounter_id": s["encounter_id"], "queue": queue, "reasons": result["reasons"],
                               "proposed_codes": s["rules"]["codes"], "proposed_em": s.get("em")})
@@ -703,6 +754,35 @@ def compile_flow(flow: dict, ctx: Ctx, checkpointer=None):
             return run
 
         g.add_node(nid, make())
+
+    # Every 'Finalize claim' step gets a hold gate in front of it, and a review step the gate sends held claims to.
+    # They are not in the palette: a flow cannot be drawn without them.
+    claims = [nid for nid, n in nodes.items() if n["type"] == "output.claim"]
+    for cid in claims:
+        def gate(state: FlowState, cid=cid) -> dict:
+            upd = _hold_gate(state, {}, ctx)
+            port = upd.pop("_port")
+            upd["ports"] = {hold_gate_id(cid): port}
+            if port == "held":  # a clear gate leaves no mark on the trace
+                upd["trace"] = [{"node": hold_gate_id(cid), "type": "gate.hold", "label": "Hold check", "port": port,
+                                 "ms": 0.0}]
+            return upd
+
+        def held_review(state: FlowState, cid=cid) -> dict:
+            upd = _hold_review(state, {}, ctx)
+            upd["trace"] = [{"node": hold_review_id(cid), "type": "review.hold", "label": "Held for a coder",
+                             "port": None, "ms": 0.0}]
+            return upd
+
+        g.add_node(hold_gate_id(cid), gate)
+        g.add_node(hold_review_id(cid), held_review)
+        g.add_conditional_edges(hold_gate_id(cid), lambda s, cid=cid: s["ports"][hold_gate_id(cid)],
+                                {"clear": cid, "held": hold_review_id(cid)})
+        g.add_edge(hold_review_id(cid), cid)
+
+    def target(nid: str) -> str:
+        return hold_gate_id(nid) if nid in claims else nid
+
     entry = next(nid for nid, n in nodes.items() if n["type"] == "input.note")
     g.add_edge(START, entry)
     for nid, n in nodes.items():
@@ -710,10 +790,30 @@ def compile_flow(flow: dict, ctx: Ctx, checkpointer=None):
         if not nt.outputs:
             g.add_edge(nid, END)
         elif len(nt.outputs) == 1:
-            g.add_edge(nid, out[nid][nt.outputs[0]])
+            g.add_edge(nid, target(out[nid][nt.outputs[0]]))
         else:
-            g.add_conditional_edges(nid, lambda s, nid=nid: s["ports"][nid], dict(out[nid]))
+            g.add_conditional_edges(nid, lambda s, nid=nid: s["ports"][nid],
+                                    {port: target(t) for port, t in out[nid].items()})
     return g.compile(checkpointer=checkpointer)
+
+
+HOLD_GATE, HOLD_REVIEW = "__hold", "__hold_review"
+
+
+def hold_gate_id(claim_node: str) -> str:
+    return claim_node + HOLD_GATE
+
+
+def hold_review_id(claim_node: str) -> str:
+    return claim_node + HOLD_REVIEW
+
+
+def flow_node(node_id: str) -> str:
+    """The flow step a graph node belongs to: the hold gate and its review step belong to their 'Finalize claim'."""
+    for suffix in (HOLD_REVIEW, HOLD_GATE):
+        if node_id.endswith(suffix):
+            return node_id[: -len(suffix)]
+    return node_id
 
 
 def palette() -> list[dict]:

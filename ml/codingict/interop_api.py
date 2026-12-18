@@ -45,23 +45,32 @@ async def code(request: Request, format: str | None = None, flow_id: str = "auto
                       "reason": f"{doc.setting} coding is not supported; a coder must handle this document"}
     if len(doc.note_text) < 20:
         return out | {"status": "route_to_person", "reason": "the document has no note text to code"}
-    payer, notes = _payer(doc.payer)
     w = ws()
+    payer, notes, payer_record = _payer(w.root, doc.payer, doc.date_of_service)
     res = _guard(w.submit, doc.note_text[:50000], flow_id, None, x_user_email, payer, doc.date_of_service, None)
     if res.get("encounter_id"):
         res["case_id"] = attach_encounter(w, res["encounter_id"], x_user_email, payer, doc.date_of_service)
     if doc.setting == "unknown":
         notes.append("the source did not say the visit was outpatient; check the setting")
-    return out | {"status": "coded", "payer": payer, "notes": notes, "encounter": res}
+    return out | {"status": "coded", "payer": payer, "payer_record": payer_record, "notes": notes, "encounter": res}
 
 
-def _payer(name: str | None) -> tuple[str | None, list[str]]:
-    """The configured payer id matching the source's payer name, if any. A name is never guessed into an id."""
+def _payer(root, name: str | None, as_of: str | None) -> tuple[str | None, list[str], str | None]:
+    """(edit pack, notes, payer master record) for the source's payer name. The name is matched exactly (case and
+    spacing aside) against the payer master's names and aliases in force on the date of service, then against the
+    built-in payer ids. A name is never guessed into an id."""
+    from . import customer_config
     from .edits import PAYERS
     if not name:
-        return None, []
+        return None, [], None
+    rec = customer_config.payer_by_name(root, name, as_of)
+    if rec is not None:
+        pack = rec["content"].get("edit_pack")
+        if pack:
+            return pack, [], rec["record_id"]
+        return None, [(f"the source's payer {name!r} is {rec['record_id']} in the payer master, which names no edit "
+                       "pack; payer policy checks were not applied")], rec["record_id"]
     key = name.strip().lower()
     if key in PAYERS:
-        return key, []
-    return None, [(f"the source's payer {name!r} is not mapped to a configured payer; payer policy checks were not "
-                  "applied")]
+        return key, [], None
+    return None, [f"the source's payer {name!r} is not in the payer master; payer policy checks were not applied"], None

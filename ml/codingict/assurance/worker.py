@@ -56,7 +56,7 @@ def run_once(ws, market: str, limit: int = 200) -> dict:
         if not view or (view.get("claim") or {}).get("source") != "autonomous":
             continue
         dos = _dos(ro, eid)
-        findings = reverify(view, dos, market)
+        findings = reverify(view, dos, market, ro.root)
         llm = (view.get("result") or {}).get("llm") or {}
         store.append("reverified", {"encounter_id": eid, "date_of_service": dos, "market": market,
                                     "codes": [d["code"] for d in (view.get("claim") or {}).get("icd10") or []],

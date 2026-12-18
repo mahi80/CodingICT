@@ -150,7 +150,8 @@ def seed_claims(ws, cases: list[dict], spec: dict, before: list[dict] | None = N
                 ("us-denied", "denied_necessity", "US claim: denied, then worked",
                  "The same kind of claim denied as not medically necessary (CO-50). Draft the appeal from the chart "
                  "evidence, or send a corrected claim.", "denied")):
-            c = us.create(ACTOR, {**base, "sandbox_scenario": scen}, {**enc, "encounter_id": auto["encounter_id"]})
+            c = us.create(ACTOR, {**base, "sandbox_scenario": scen}, {**enc, "encounter_id": auto["encounter_id"]},
+                          masters=False)   # fictional payer and provider: not checked against a customer's masters
             us.submit(c["id"], ACTOR)
             us.dispatch(SandboxAdapter(us))
             c = us.get(c["id"])

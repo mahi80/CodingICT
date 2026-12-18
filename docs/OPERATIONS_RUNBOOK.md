@@ -227,8 +227,17 @@ After restoring, start the API and run the smoke checks in section 1 and `/prefl
   reason; `to` names an earlier release). It refuses if the target's files no longer match the fingerprint recorded
   when it was released, and it records who rolled back and why in `releases.jsonl`. Do not edit `champion.json` by
   hand: that bypasses the ledger. Previous model directories are retained.
+- **Rolling the application back past 18 Dec 2026:** a claim held by the hold gate (a convention's queue, or
+  `holds`) is paused at a step older builds do not have. Review those claims first. If you cannot, they stay paused
+  and can be resumed only after the newer build is restored. Claims paused at a flow's own review step are not
+  affected in either direction.
+- **Customer setup (providers, payers, conventions):** change records on Admin → Customer setup. A record needs a
+  second admin to review and approve it before it can be published; one person cannot do it alone. To undo a
+  change, retire the record or publish a new version: never edit `customer_config.json` by hand. Encounters check
+  the fingerprint of the records they were decided under, and an edited published record sends their claims to
+  review. Claims held by a convention wait in the queue it names, or in `holds`.
 - **Intelligence Assurance hold:** when assurance pauses a code family (QA audit page, or `GET /assurance`), its
-  claims go to review. Read the findings, fix the cause, have the family re-audited, then restore it on the QA audit
+  claims go to review on every flow, in the `holds` queue when the flow has no review step of its own. Read the findings, fix the cause, have the family re-audited, then restore it on the QA audit
   page with a reason. Never edit `assurance/controls.json` or `assurance/log.jsonl` by hand: the log is hash-chained
   and `/assurance` returns 409 if it was altered. Background checks run every `CODINGICT_ASSURANCE_SECONDS`.
 - **Model promotion:** with `CODINGICT_PROMOTION=approval` (default) a model that passes the offline gate is only
