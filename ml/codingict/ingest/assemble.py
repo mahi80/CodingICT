@@ -12,11 +12,12 @@ from __future__ import annotations
 import datetime as dt
 import json
 import re
-import sqlite3
 import threading
 import time
 import uuid
 from pathlib import Path
+
+from ..db import DB, tenant_of
 
 _NAME = re.compile(r"(?:patient(?:'s)?\s*name|name of (?:the )?patient|pt\.?\s*name|^name)\s*[:\-]\s*(?:mrs\.?|mr\.?|ms\.?|master|baby)?\s*([A-Za-z][A-Za-z .']{1,60}?)\s*(?:$|\||,|\s{2,}|age\b|uhid\b|mrn\b|ip\b|sex\b|gender\b)", re.I | re.M)
 _HID = re.compile(r"\b(?:uhid|mrn|mr\s*no|ip\s*no|ipd\s*no|reg(?:istration)?\s*no|hospital\s*id|patient\s*id)\.?\s*[:\-#]?\s*([A-Z0-9][A-Z0-9/\-]{3,24})", re.I)
@@ -120,31 +121,38 @@ def _same(case: dict, ident: dict) -> tuple[bool, str | None, bool]:
 class Cases:
     def __init__(self, path: Path):
         self.lock = threading.Lock()
-        self.db = sqlite3.connect(str(path), check_same_thread=False, timeout=30)
-        self.db.execute("CREATE TABLE IF NOT EXISTS cases (id TEXT PRIMARY KEY, created REAL, body TEXT)")
-        self.db.commit()
+        # PostgreSQL when DATABASE_URL is set (the workspace's old cases.sqlite is carried over once), else the file.
+        self.db = DB(Path(path), tenant=tenant_of(Path(path).parent))
+        self.t = "intake_cases" if self.db.kind == "postgres" else "cases"
+        self.db.store_table(self.t, "id TEXT NOT NULL, created REAL, body TEXT", key="id")
+        self.db.adopt_sqlite(Path(path), "intake_cases", {self.t: ("cases", ("id", "created", "body"))})
 
-    def _all(self) -> list[dict]:
-        return [json.loads(b) for (b,) in self.db.execute("SELECT body FROM cases ORDER BY created DESC").fetchall()]
+    def _all(self, ex=None) -> list[dict]:
+        rows = (ex or self.db).execute(f"SELECT body FROM {self.t} ORDER BY created DESC").fetchall()
+        return [json.loads(b) for (b,) in rows]
 
-    def _save(self, c: dict) -> None:
-        self.db.execute("INSERT INTO cases VALUES (?,?,?) ON CONFLICT(id) DO UPDATE SET body=excluded.body",
-                        (c["id"], c["created"], json.dumps(c)))
+    def _save(self, c: dict, ex) -> None:
+        ex.execute(f"INSERT INTO {self.t} (id, created, body) VALUES (?,?,?) "
+                   f"ON CONFLICT({self.db.key('id')}) DO UPDATE SET body=excluded.body",
+                   (c["id"], c["created"], json.dumps(c)))
 
     def list(self) -> list[dict]:
         return [{k: c.get(k) for k in ("id", "created", "patient", "hospital_id", "abha", "admission", "flags")}
                 | {"documents": len(c["documents"])} for c in self._all()]
 
-    def get(self, cid: str) -> dict:
-        r = self.db.execute("SELECT body FROM cases WHERE id=?", (cid,)).fetchone()
+    def get(self, cid: str, ex=None) -> dict:
+        r = (ex or self.db).execute(f"SELECT body FROM {self.t} WHERE id=?", (cid,)).fetchone()
         if not r:
             raise LookupError(f"no case {cid}")
         return json.loads(r[0])
 
     def attach(self, doc: dict, ident: dict) -> dict:
         """doc: {sha256, filename, type, pages?}. Returns {case, how, duplicate, conflict, new}."""
-        with self.lock:
-            cases = self._all()
+        # One transaction, and one attach at a time per workspace (in every process): the cases are read, one is chosen
+        # and it is saved, without another upload changing them in between.
+        with self.lock, self.db.transaction() as tx:
+            tx.lock("intake_cases")
+            cases = self._all(tx)
             for c in cases:
                 if any(d["sha256"] == doc["sha256"] and d.get("pages") == doc.get("pages") for d in c["documents"]):
                     return {"case": c, "how": "same file", "duplicate": True, "conflict": False, "new": False}
@@ -158,7 +166,7 @@ class Cases:
                     if conflict:
                         c["flags"].append(f"{doc['filename']}: same {how} but the name reads '{ident.get('name')}', not "
                                           f"'{c['patient']}'. Check before coding.")
-                    self._save(c); self.db.commit()
+                    self._save(c, tx)
                     return {"case": c, "how": how, "duplicate": False, "conflict": conflict, "new": False}
             flags = [] if (ident.get("hospital_id") or ident.get("abha") or ident.get("name_key")) else \
                 [f"{doc['filename']}: no patient name or ID found; attach it to the right case by hand."]
@@ -166,17 +174,19 @@ class Cases:
                  "name_key": ident.get("name_key"), "hospital_id": ident.get("hospital_id"), "abha": ident.get("abha"),
                  "admission": ident.get("admission"), "flags": flags,
                  "documents": [{**doc, "at": time.time(), "matched_by": "new case", "identity": ident}]}
-            self._save(c); self.db.commit()
+            self._save(c, tx)
             return {"case": c, "how": "new case", "duplicate": False, "conflict": False, "new": True}
 
     def move(self, cid: str, sha256: str, to: str) -> dict:
         """A person moves a document to another case (the fix for a wrong or missing match)."""
-        with self.lock:
-            src, dst = self.get(cid), self.get(to)
+        with self.lock, self.db.transaction() as tx:      # both cases change together or not at all
+            tx.lock("intake_cases")
+            src, dst = self.get(cid, tx), self.get(to, tx)
             doc = next((d for d in src["documents"] if d["sha256"] == sha256), None)
             if not doc:
                 raise LookupError("that document is not in this case")
             src["documents"] = [d for d in src["documents"] if d is not doc]
             dst["documents"].append({**doc, "matched_by": "moved by a person", "at": time.time()})
-            self._save(src); self._save(dst); self.db.commit()
+            self._save(src, tx)
+            self._save(dst, tx)
             return dst

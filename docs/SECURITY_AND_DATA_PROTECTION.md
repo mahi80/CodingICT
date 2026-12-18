@@ -33,7 +33,9 @@ Limits and open gaps that operators must not overlook:
   context and links for intake, encounter, e2e, TPA claim, claim export and outbox; owner-A still wires
   the actual stores.
 - **SQLite has no row-level security.** It relies on per-tenant roots and application scoping;
-  PostgreSQL RLS is only effective when enabled on the created tables.
+  PostgreSQL RLS is only effective when enabled on the created tables. On PostgreSQL it is forced on the encounter
+  tables and, since 18 Dec 2026, on QA audits, intake cases, TPA alert records and the billing outbox. US claims and
+  TPA claims are still SQLite files in the tenant's folder.
 - **No built-in encryption at rest.** Disk, PostgreSQL volume and backup encryption are the host or
   managed-service responsibility.
 - **No scheduled purge daemon.** The retention sweep is a command an operator schedules.

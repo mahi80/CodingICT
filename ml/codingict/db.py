@@ -1,9 +1,11 @@
 """One small adapter so the same SQL runs on SQLite (local dev, tests) or PostgreSQL (production).
 
 Set DATABASE_URL (for example Render's internal Postgres URL) and CodingICT keeps encounters, the
-audit log, sign-in approvals and the LangGraph checkpoints (paused review threads) in Postgres, under
-its own schema (CODINGICT_DB_SCHEMA, default "codingict") so it can share an existing database.
-Without DATABASE_URL it uses SQLite files under the artifacts directory, as before.
+audit log, sign-in approvals, the LangGraph checkpoints (paused review threads) and the per-workspace
+stores that use this module (QA audits, intake cases, TPA alert records, the billing outbox) in
+Postgres, under its own schema (CODINGICT_DB_SCHEMA, default "codingict") so it can share an existing
+database. Without DATABASE_URL it uses SQLite files under the artifacts directory: local development
+and tests.
 
 Models, flows and coder-feedback files stay on the artifacts disk: they are files the training jobs
 read directly.
@@ -19,6 +21,8 @@ import os
 import re
 import sqlite3
 import threading
+import time
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -38,15 +42,43 @@ def db_schema() -> str:
     return s
 
 
+def tenant_of(root: Path | str) -> str:
+    """The tenant a workspace folder belongs to: <artifacts>/tenants/<tenant>, or the shared 'default' workspace."""
+    p = Path(root)
+    return p.name if p.parent.name == "tenants" else DEFAULT_TENANT
+
+
 class _Rows:
-    def __init__(self, rows: list[tuple]):
+    def __init__(self, rows: list[tuple], rowcount: int = -1):
         self._rows = rows
+        self.rowcount = rowcount          # rows changed by an INSERT, UPDATE or DELETE
 
     def fetchone(self):
         return self._rows[0] if self._rows else None
 
     def fetchall(self):
         return list(self._rows)
+
+    def __iter__(self):
+        return iter(self._rows)
+
+
+def _rows(cur) -> _Rows:
+    return _Rows(cur.fetchall() if cur.description else [], getattr(cur, "rowcount", -1))
+
+
+class _Tx:
+    """What DB.transaction() yields: execute(sql, params) on the one connection the transaction runs on, and
+    lock(name), which makes every other transaction that locks the same name wait until this one ends. On SQLite the
+    store's own lock already does that within the process, and a SQLite file has one process."""
+
+    def __init__(self, run, lock):
+        self.execute = run
+        self.lock = lock
+
+
+_READY: set[tuple] = set()      # (database, schema, table) already created and secured by this process
+_READY_LOCK = threading.Lock()
 
 
 class DB:
@@ -83,15 +115,109 @@ class DB:
     def execute(self, sql: str, params: Any = ()) -> _Rows:
         if self.kind == "sqlite":
             with self._lock:  # one statement at a time on this connection, committed before the lock is released
-                rows = self.conn.execute(sql, tuple(params)).fetchall()
+                out = _rows(self.conn.execute(sql, tuple(params)))
                 self.conn.commit()
-                return _Rows(rows)
+                return out
         with self.pool.connection() as conn:
             # Session-scoped, but set on every checkout before the statement so a pooled connection never
             # carries another request's tenant. RLS compares rows with current_setting('app.tenant').
             conn.execute("SELECT set_config('app.tenant', %s, false)", (self.current_tenant(),))
-            cur = conn.execute(sql.replace("?", "%s"), tuple(params))
-            return _Rows(cur.fetchall() if cur.description else [])
+            return _rows(conn.execute(sql.replace("?", "%s"), tuple(params)))
+
+    @contextmanager
+    def transaction(self):
+        """Several statements that all happen or none do. Use only the yielded object inside the block:
+
+            with db.transaction() as tx:
+                tx.execute("UPDATE ...", (...))
+                tx.execute("INSERT ...", (...))
+
+        On PostgreSQL this is one connection and one transaction. On SQLite the store's single connection is held
+        for the block and committed at the end. An exception rolls everything back and is raised again."""
+        if self.kind == "sqlite":
+            with self._lock:
+                try:
+                    yield _Tx(lambda sql, params=(): _rows(self.conn.execute(sql, tuple(params))), lambda name: None)
+                    self.conn.commit()
+                except BaseException:
+                    self.conn.rollback()
+                    raise
+            return
+        with self.pool.connection() as conn, conn.transaction():
+            tenant = self.current_tenant()
+            conn.execute("SELECT set_config('app.tenant', %s, false)", (tenant,))
+            yield _Tx(lambda sql, params=(): _rows(conn.execute(sql.replace("?", "%s"), tuple(params))),
+                      lambda name: conn.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
+                                                (f"{self.schema}:{tenant}:{name}",)))
+
+    # ------------------------------------------------------------------ per-workspace stores
+    # Stores that used to be one SQLite file per workspace (claims, QA audits, the billing outbox...) share these.
+    # On PostgreSQL every such table carries the tenant, the tenant is part of every key, and row-level security keeps
+    # tenants apart, so the store's own SQL does not have to mention tenants at all.
+
+    def key(self, columns: str) -> str:
+        """The columns of a unique key as this database has it: for PRIMARY KEY, UNIQUE and ON CONFLICT targets."""
+        return f"tenant_id, {columns}" if self.kind == "postgres" else columns
+
+    def store_table(self, table: str, columns: str, key: str, unique: tuple[str, ...] = ()) -> None:
+        """Create one table of a per-workspace store if it is not there. Write the columns SQLite style."""
+        if not _SCHEMA_OK.match(table):
+            raise ValueError(f"invalid table identifier: {table!r}")
+        if self.kind == "sqlite":
+            extra = "".join(f", UNIQUE ({u})" for u in unique)
+            self.execute(f"CREATE TABLE IF NOT EXISTS {table} ({columns}, PRIMARY KEY ({key}){extra})")
+            return
+        ready = (self.url, self.schema, table)
+        with _READY_LOCK:
+            if ready in _READY:
+                return
+            cols = re.sub(r"\bREAL\b", "DOUBLE PRECISION", columns)    # PostgreSQL's REAL is 4 bytes: too coarse for times
+            extra = "".join(f", UNIQUE (tenant_id, {u})" for u in unique)
+            self.execute(f"CREATE TABLE IF NOT EXISTS {table} ({cols}, "
+                         "tenant_id TEXT NOT NULL DEFAULT current_setting('app.tenant', true), "
+                         f"PRIMARY KEY (tenant_id, {key}){extra})")
+            apply_rls(self.pool, self.schema, [table])
+            _READY.add(ready)
+
+    def adopt_sqlite(self, path: Path, store: str, tables: dict[str, tuple[str, tuple[str, ...]]]) -> int:
+        """PostgreSQL only. Once per store and tenant, copy the rows of the workspace's old SQLite file in, in one
+        transaction, and record that it was done. The file is left as it was. `tables` maps the table name in
+        PostgreSQL to (its name in the file, its columns). Returns the rows copied: 0 when there was no file, or it
+        was already done."""
+        if self.kind != "postgres":
+            return 0
+        tenant = self.current_tenant()
+        done = (self.url, self.schema, f"adopted:{store}:{tenant}")
+        with _READY_LOCK:
+            if done in _READY:
+                return 0
+        self.store_table("store_adoptions", "store TEXT NOT NULL, at REAL NOT NULL, row_count INTEGER NOT NULL, "
+                                            "source TEXT", key="store")
+        copied = 0
+        with self.transaction() as tx:
+            tx.lock(f"adopt:{store}")
+            if not tx.execute("SELECT 1 FROM store_adoptions WHERE store = ?", (store,)).fetchone():
+                if Path(path).is_file():
+                    # Read-only: the file is never changed. If it cannot be read, nothing is copied or marked and
+                    # the error is raised, so a store never starts empty beside data it failed to bring across.
+                    src = sqlite3.connect(f"file:{Path(path).as_posix()}?mode=ro", uri=True, timeout=30)
+                    try:
+                        for table, (old, columns) in tables.items():
+                            have = {r[1] for r in src.execute(f"PRAGMA table_info({old})")}
+                            use = [c for c in columns if c in have]
+                            if not use:
+                                continue                       # the file never had this table
+                            sql = (f"INSERT INTO {table} ({', '.join(use)}) VALUES ({', '.join('?' * len(use))}) "
+                                   "ON CONFLICT DO NOTHING")
+                            for row in src.execute(f"SELECT {', '.join(use)} FROM {old}"):
+                                copied += tx.execute(sql, row).rowcount
+                    finally:
+                        src.close()
+                tx.execute("INSERT INTO store_adoptions (store, at, row_count, source) VALUES (?, ?, ?, ?)",
+                           (store, time.time(), copied, Path(path).name))
+        with _READY_LOCK:
+            _READY.add(done)
+        return copied
 
     def enable_rls(self, tables: list[str]) -> None:
         """Tenant row-level security on Postgres: rows are visible only when tenant_id matches
@@ -188,6 +314,8 @@ def plain_pool(url: str, name: str, max_size: int = 2):
 
 @atexit.register
 def close_pools() -> None:
+    with _READY_LOCK:
+        _READY.clear()      # tests drop their schemas with the pools: a later pool must create its tables again
     with _POOL_LOCK:
         for pool in _POOLS.values():
             try:

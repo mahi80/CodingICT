@@ -151,7 +151,15 @@ shared/persistent and `DATABASE_URL` points to managed PostgreSQL.
   Schedule `--confirm` sweeps according to the client's retention agreement for `originals/`, `jobs/`,
   `e2e/`, `datasets/`.
 - **Disk/volume:** `/app/artifacts` holds uploads, models, jobs and SQLite files when Postgres is not
-  used; alert on capacity and back up before upgrades.
+  used; alert on capacity and back up before upgrades. With PostgreSQL configured, two stores still write SQLite
+  files there: `us_claims.sqlite` and `tpa.sqlite`.
+- **Stores carried over to PostgreSQL:** with `DATABASE_URL` set, QA audits, intake cases, TPA alert records and the
+  billing outbox live in PostgreSQL. The first time a workspace starts on a build with this change, each store
+  copies the rows of its old file (`qa.sqlite`, `cases.sqlite`, `alerts.sqlite`, `outbox.sqlite`) into PostgreSQL in
+  one transaction and records it in the `store_adoptions` table (store, time, rows). It never runs twice. The files
+  are only read and are left in place; after you have checked the counts you may archive them. If a file cannot be
+  read, nothing is copied and the store reports the error instead of starting empty. **Rolling back** to a build
+  from before 18 Dec 2026 makes those stores read the old files again, without anything written since.
 - **Workers:** outbox (`OUTBOX_WORKER_SECONDS`) and alerts (`ALERT_EVERY_SECONDS`) are daemon threads
   in the API process. If the API restarts, due work resumes on the next tick; check `GET /outbox` and
   `GET /tpa/alerts`.
