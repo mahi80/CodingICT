@@ -29,6 +29,7 @@ class RcmError(ValueError):
 
 class UsClaims:
     def __init__(self, path: Path):
+        self.root = Path(path).parent      # the workspace: its customer configuration lives beside the claims
         self.lock = threading.Lock()
         self.db = sqlite3.connect(str(path), check_same_thread=False, timeout=30)
         self.db.execute("CREATE TABLE IF NOT EXISTS us_claims (id TEXT PRIMARY KEY, created REAL, state TEXT, pcn TEXT, body TEXT)")
@@ -101,9 +102,28 @@ class UsClaims:
         return out
 
     # -------------------------------------------------------------- create
-    def create(self, actor: str, data: dict, encounter_claim: dict | None = None, audit: dict | None = None) -> dict:
+    def _masters(self, c: dict) -> None:
+        """Check the claim against the provider and payer masters in force on its date of service (customer_config), and
+        keep the record versions used. With no master set up, nothing changes. An unknown billing NPI or payer id is an
+        issue: the claim stays `incomplete` until it is fixed or the master is updated."""
+        from .. import customer_config
+        m = customer_config.for_us_claim(self.root, c)
+        c["issues"] = list(c.get("issues") or []) + m["issues"]
+        if m["snapshot"]:
+            c["customer_config"] = {**m["snapshot"], "payer": m["payer"], "provider": m["provider"]}
+        else:
+            c.pop("customer_config", None)
+        if c.get("filing_limit_source") != "claim":
+            if m["filing_limit_days"]:
+                c["filing_limit_days"], c["filing_limit_source"] = int(m["filing_limit_days"]), m["payer"]
+            else:
+                c["filing_limit_days"], c["filing_limit_source"] = DEFAULT_FILING_DAYS, "default"
+
+    def create(self, actor: str, data: dict, encounter_claim: dict | None = None, audit: dict | None = None,
+               masters: bool = True) -> dict:
         """data: billing_provider, subscriber, payer, service_date, place_of_service, lines[{code, charge, units, modifiers,
-        pointers}], optional diagnoses (else taken from the coded encounter). Nothing is invented: missing data is listed."""
+        pointers}], optional diagnoses (else taken from the coded encounter). Nothing is invented: missing data is listed.
+        `masters=False` is for the showcase's fictional claims only."""
         c = {**data}
         if encounter_claim:
             c.setdefault("diagnoses", [d["code"] for d in encounter_claim.get("icd10", [])][:12])
@@ -119,8 +139,11 @@ class UsClaims:
             c["created_by"] = actor
             c["total_charge"] = round(sum(float(l.get("charge") or 0) for l in c.get("lines") or []), 2)
             c["issues"] = x12.validate(c)
-            c["state"] = "ready" if not c["issues"] else "incomplete"
+            c["filing_limit_source"] = "claim" if c.get("filing_limit_days") else "default"
             c["filing_limit_days"] = int(c.get("filing_limit_days") or DEFAULT_FILING_DAYS)
+            if masters:
+                self._masters(c)
+            c["state"] = "ready" if not c["issues"] else "incomplete"
             if audit:
                 c["audit"] = audit
             self._save(c)
@@ -138,6 +161,9 @@ class UsClaims:
                 c[k] = changes[k]
         c["total_charge"] = round(sum(float(l.get("charge") or 0) for l in c.get("lines") or []), 2)
         c["issues"] = x12.validate(c)
+        if "filing_limit_days" in changes:
+            c["filing_limit_source"] = "claim"
+        self._masters(c)
         if c["state"] in ("incomplete", "ready"):
             c["state"] = "ready" if not c["issues"] else "incomplete"
         with self.lock:

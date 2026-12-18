@@ -69,6 +69,9 @@ The protocol, pre-registration template and scoring script are in [study/PROTOCO
 - re-verification of every auto-coded, finalized claim;
 - automatic demotion of a code family after a hard finding, and of the whole workspace after
   `CODINGICT_ASSURANCE_TENANT_LIMIT` families (default 3);
+- a pause that binds every coding flow: a hold gate in front of each "Finalize claim" step sends a paused family's
+  claims to a coder even in a flow with no router (before 18 Dec 2026 only the router read the pause);
+- a check that no auto-coded claim went out against a customer convention (`convention_bypassed`, a hard finding);
 - restore by an admin only, with a reason that is logged;
 - a weekly report with findings by rule, LLM disagreement rate and code-mix drift;
 - a background run every `CODINGICT_ASSURANCE_SECONDS`.

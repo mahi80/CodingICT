@@ -112,7 +112,7 @@ def test_api_read_and_code(client):
     r = client.post("/interop/code", content=(S / "ccda_structured.xml").read_bytes(), headers={"x-user-email": "c@x"})
     j = r.json()
     assert r.status_code == 200 and j["status"] == "coded" and j["encounter"]["encounter_id"]
-    assert j["encounter"].get("case_id") and j["payer"] is None and "not mapped" in j["notes"][0]
+    assert j["encounter"].get("case_id") and j["payer"] is None and "not in the payer master" in j["notes"][0]
 
 
 def test_api_routes_inpatient_and_emergency_to_a_person(client):

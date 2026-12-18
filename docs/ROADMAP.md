@@ -38,7 +38,7 @@ These four workstreams come before any further AI features:
 | 12 | Intelligence Assurance | L3: separate worker, hash-chained log, re-verification of every auto-coded claim, family and workspace demotion, admin restore with reason, weekly report, drift monitor | Separate worker and store the coding path cannot write; seeded faults caught and automation demoted; weekly report | **Partly**: seeded faults caught and demoted in tests; store separation is by code path, not yet by access control | Read-only DB role; real traffic | `CLINICAL_VALIDATION_PROGRAM.md` Part B |
 | 13 | EHR interoperability | L2 | One EHR sandbox round trip (FHIR or HL7 in, write-back accepted) and one live pilot under a BAA | **No** | Design partner's EHR; sandbox registration (owner) | `EHR_INTEGRATION_STRATEGY.md` |
 | 14 | Enterprise security and compliance | L2 (technical controls) | HIPAA risk analysis done and blockers closed; BAAs; SOC 2 Type I issued by an independent auditor; pen test closed | **No** | Owner decisions and budget (hosting with BAA, auditor, tools) | `ENTERPRISE_COMPLIANCE_ROADMAP.md` |
-| 15 | Customer configuration | L2 | Conventions, provider and payer masters as approved, versioned records; claims replay with their config version | **No** | A partner's lists | `CUSTOMER_ONBOARDING_AND_ROI.md` Part A |
+| 15 | Customer configuration | L3: provider and payer masters and two kinds of enforceable convention as versioned records approved by a second person; a hold gate on every flow; snapshot and replay per encounter and US claim | Conventions, provider and payer masters as approved, versioned records; claims replay with their config version | **Yes on synthetic data** (18 Dec 2026); no customer lists loaded | A partner's lists; two admins to publish | `CUSTOMER_ONBOARDING_AND_ROI.md` Part A |
 | 16 | Onboarding, support, SLA, pricing, ROI | L0–L1 | Pilot onboarded by checklist; SLA tracked for a month; ROI report accepted by the customer | **No** | Owner decisions on SLA and pricing; a pilot customer | `CUSTOMER_ONBOARDING_AND_ROI.md` Part B |
 | 17 | HCC and quality measures | L1 | HCC suggestions with MEAT evidence measured on an adjudicated set; measures match reference test decks | **No** | M11 gold sets; longitudinal data (M13) | `SPECIALTY_CODING_COVERAGE.md` Part B |
 | 18 | Specialty and setting coverage | L3 for outpatient office, 7 specialties | Each new specialty or setting validated per M11 before it is offered | **No** | M11 | `SPECIALTY_CODING_COVERAGE.md` Part A |
@@ -66,7 +66,9 @@ Work that costs nothing and needs no partner comes first within the priorities:
 4. **M13:** the FHIR R4, HL7 v2 and C-CDA readers were built on 18 Dec 2026 (`interop/`, `POST /interop/read` and
    `/interop/code`), tested on synthetic samples. Next: run them on the public HL7 example sets, then a FHIR client
    with SMART Backend Services against a public EHR sandbox (registration by the owner).
-5. **M15:** provider and payer masters and customer conventions on the policy-registry lifecycle.
+5. ~~**M15**~~ built 18 Dec 2026: provider and payer masters and conventions on the policy-registry lifecycle,
+   with a Customer setup screen. Remaining: instructions shown to coders, prior-authorisation rules, claims filled
+   from the master, masters on the India desk.
 
 Waiting on the owner: a data partner (M11, M4, M7, M8), a clearinghouse account (M6), hosting with a BAA and auditors
 (M14), SLA and pricing decisions (M16).

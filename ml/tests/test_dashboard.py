@@ -32,6 +32,8 @@ def test_every_section_has_a_source_and_figures_from_the_records(tmp_path):
     assert d["india_claims"]["claims"] == 1
     assert d["model"]["live"] == "synthetic-v1" and d["model"]["promotion"] == "approval"
     assert "FY2027" in d["sources"]["icd10cm_editions_loaded"]
+    assert d["sources"]["customer_setup"] == {"provider": 0, "payer": 0, "convention": 0}
+    assert d["sources"]["customer_setup_fingerprint"] is None
     assert d["revenue_opportunities"]["source"] == "not built"
     assert "Not a validated" in d["note"]
 

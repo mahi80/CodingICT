@@ -100,6 +100,8 @@ export default function Intelligence() {
           <Stat label="Next edition" value={s.next_edition_loaded ? "loaded" : "not loaded"} hint={`loaded: ${(s.icd10cm_editions_loaded ?? []).join(", ")}`} />
           <Stat label="Stale knowledge sources" value={n(s.stale_cubes?.length)} hint={s.stale_cubes?.length ? s.stale_cubes.join(", ") : "all within their dates"} />
           <Stat label="Payer policy rules" value={n(s.policy_rules)} hint={`market ${n(s.market)}`} />
+          <Stat label="Customer setup in force" value={s.customer_setup ? n(s.customer_setup.provider + s.customer_setup.payer + s.customer_setup.convention) : "—"}
+                hint={s.customer_setup ? `${s.customer_setup.provider} providers, ${s.customer_setup.payer} payers, ${s.customer_setup.convention} conventions` : undefined} />
         </div>
       </Section>
 

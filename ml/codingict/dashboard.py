@@ -126,7 +126,10 @@ def sources(ws) -> dict:
               "stale": bool(c.effective_to and c.effective_to < today.isoformat())} for c in CUBES.values()]
     reg = RuleRegistry(ws.root / "rule_registry.json").status()
     m = market.get(ws.root)["market"]
-    return {"source": "reference data, retrieval cubes, policy registry",
+    from . import customer_config
+    setup = customer_config.export(ws.root)
+    return {"source": "reference data, retrieval cubes, policy registry, customer setup",
+            "customer_setup": setup["counts"], "customer_setup_fingerprint": setup["fingerprint"],
             "icd10cm_editions_loaded": [f"FY{y}" for y in loaded], "icd10cm_edition_today": f"FY{need}",
             "icd10cm_today_loaded": need in loaded,
             "next_edition_loaded": (need + 1) in loaded,

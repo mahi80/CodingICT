@@ -29,9 +29,9 @@ No capability is above L3 today.
 | 1 | Coding coverage by specialty, care setting, code set and date | L3 (narrow: outpatient office, 303 ICD-10-CM codes, office E/M) | [SPECIALTY_CODING_COVERAGE.md](SPECIALTY_CODING_COVERAGE.md) | M18 | After 3, 4 |
 | 2 | HCC and quality-measure coding | L1 | [SPECIALTY_CODING_COVERAGE.md](SPECIALTY_CODING_COVERAGE.md#part-b-hcc-and-quality-measures) | M17 | After 3, 4 |
 | 3 | Independently adjudicated clinical validation programme | L2 (harness exists, no study) | [CLINICAL_VALIDATION_PROGRAM.md](CLINICAL_VALIDATION_PROGRAM.md) | M11 | **1** |
-| 4 | Intelligence Assurance as a separate verification subsystem | L2 (pieces exist inside the coding path) | [CLINICAL_VALIDATION_PROGRAM.md](CLINICAL_VALIDATION_PROGRAM.md#part-b-intelligence-assurance) | M12 | **2** |
-| 5 | Enterprise EHR interoperability | L2 (FHIR out, X12 837P, file intake; no HL7 v2, C-CDA, live EHR) | [EHR_INTEGRATION_STRATEGY.md](EHR_INTEGRATION_STRATEGY.md) | M13 | **3** |
-| 6 | Customer-specific coding, payer and provider configuration | L2 | [CUSTOMER_ONBOARDING_AND_ROI.md](CUSTOMER_ONBOARDING_AND_ROI.md#part-a-customer-configuration) | M15 | 5 |
+| 4 | Intelligence Assurance as a separate verification subsystem | L3 (separate worker and hash-chained log; its pause binds every flow; store separation is by code path, not yet by access control) | [CLINICAL_VALIDATION_PROGRAM.md](CLINICAL_VALIDATION_PROGRAM.md#part-b-intelligence-assurance) | M12 | **2** |
+| 5 | Enterprise EHR interoperability | L2 (FHIR out, X12 837P, file intake; FHIR, HL7 v2 and C-CDA readers tested on synthetic samples; no live EHR) | [EHR_INTEGRATION_STRATEGY.md](EHR_INTEGRATION_STRATEGY.md) | M13 | **3** |
+| 6 | Customer-specific coding, payer and provider configuration | L3 (masters and enforceable conventions, approved by a second person; synthetic data only) | [CUSTOMER_ONBOARDING_AND_ROI.md](CUSTOMER_ONBOARDING_AND_ROI.md#part-a-customer-configuration) | M15 | 5 |
 | 7 | Denial prediction, underpayment, A/R intelligence, charge recovery | L2 (denial categories and A/R ageing; no prediction or underpayment) | [REVENUE_INTELLIGENCE_DESIGN.md](REVENUE_INTELLIGENCE_DESIGN.md) | M8 | 6 |
 | 8 | SOC 2, ISO 27001, HIPAA, business continuity | L2 (technical controls; no programme, no assessment) | [ENTERPRISE_COMPLIANCE_ROADMAP.md](ENTERPRISE_COMPLIANCE_ROADMAP.md) | M14 | **4** |
 | 9 | Onboarding, tickets, SLA, pricing, ROI reporting | L0–L1 | [CUSTOMER_ONBOARDING_AND_ROI.md](CUSTOMER_ONBOARDING_AND_ROI.md) | M16 | 7 |

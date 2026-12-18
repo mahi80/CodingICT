@@ -23,7 +23,7 @@ from langgraph.types import Command
 
 from .codes import EM_LEVELS
 from .db import DB, DEFAULT_TENANT
-from .flow import Ctx, FlowError, compile_flow, default_flows, validate_flow
+from .flow import Ctx, FlowError, compile_flow, default_flows, flow_node, validate_flow
 from . import logsafe
 from .pipeline import CodingPipeline, specialty_of
 
@@ -224,7 +224,8 @@ class Workspace:
         status = "pending_review" if pending else v.get("status")
         return {
             "encounter_id": eid, "flow_id": fid, "status": status,
-            "waiting_on": list(snap.next), "pending": pending[0] if pending else None,
+            "waiting_on": list(dict.fromkeys(flow_node(n) for n in snap.next)),
+            "pending": pending[0] if pending else None, "customer_config": v.get("customer_config") or None,
             "text": v.get("text"), "result": v.get("result"), "review": v.get("review"),
             "claim": v.get("claim"), "outputs": v.get("outputs"), "trace": v.get("trace", []),
         }
@@ -301,12 +302,18 @@ class Workspace:
                 raise ValueError("charge must be a finite non-negative number")
             charge = float(charge)
         dos = date_of_service or time.strftime("%Y-%m-%d")
+        # The customer configuration in force on the date of service is fixed here, so the whole run, and any later
+        # replay, uses the same record versions.
+        from . import customer_config
+        config = customer_config.snapshot(self.root, dos)
         self._event(eid, "EncounterReceived", {"flow_id": flow_id, "chars": len(text), "payer": payer or "none",
-                                               "date_of_service": dos, "charge": charge}, actor)
+                                               "date_of_service": dos, "charge": charge,
+                                               "customer_config": config}, actor)
         started = time.perf_counter()
         with logsafe.protect(text):
             g.invoke({"encounter_id": eid, "flow_id": flow_id, "text": text, "payer": payer or "none",
-                      "date_of_service": dos, "charge": charge, "trace": [], "ports": {}, "outputs": {}},
+                      "date_of_service": dos, "charge": charge, "trace": [], "ports": {}, "outputs": {},
+                      "customer_config": config or {}},
                      self._cfg(eid))
             out = self._index(eid, flow_id, created)
             logger.info("encounter %s processed flow=%s chars=%d status=%s latency_ms=%.1f",

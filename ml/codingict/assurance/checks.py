@@ -23,7 +23,7 @@ def _f(rule: str, severity: str, code: str | None, detail: str) -> dict:
             "detail": detail}
 
 
-def reverify(view: dict, date_of_service: str | None, market: str) -> list[dict]:
+def reverify(view: dict, date_of_service: str | None, market: str, root=None) -> list[dict]:
     text = view.get("text") or ""
     r = view.get("result") or {}
     claim = view.get("claim") or {}
@@ -55,6 +55,13 @@ def reverify(view: dict, date_of_service: str | None, market: str) -> list[dict]
             if gap["severity"] == "query":
                 fam_code = gap["code"].split("+")[0]
                 out.append(_f("documentation_gap", "soft", fam_code, f"{gap['kind']}: {gap['detail']}"))
+    if root is not None and billed:
+        # The hold gate should make this impossible; assurance checks it independently all the same.
+        from .. import customer_config
+        for h in customer_config.holds(root, view.get("customer_config"), billed, text):
+            first = (h.get("matched") or [None])[0] if h.get("record") else None
+            out.append(_f("convention_bypassed", "hard", first if first in billed else None,
+                          "auto-coded although " + h["reason"]))
     standing = (((r.get("llm") or {}).get("verification") or {}).get("standing")) or []
     if standing:
         out.append(_f("llm_objection_unresolved", "hard", None, "auto-coded with AI objections no rule settled: "
