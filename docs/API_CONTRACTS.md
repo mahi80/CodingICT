@@ -189,10 +189,32 @@ by `GET /intake/limits` (`MAX_BYTES`, pages, CSV rows, OCR availability, accepte
 | GET | `/graph/reconcile` | Graph reconciliation report |
 | GET | `/retrieve` | Candidate ICD-10-CM codes for free text with parent/sibling graph hits |
 
-Rule registry (`ml/codingict/policies/registry.py`) is a library/CLI-level contract in this handoff:
-`RuleRegistry` methods `create_draft`, `update_draft`, `submit_review`, `approve`, `publish`, `revise`,
-`retire`, `effective`, `resolve`, `published`, `all`, `get`, `status`. There is no HTTP router for the
-registry yet.
+Policy registry (`ml/codingict/policies/registry.py`, `ml/codingict/policies_api.py`) is exposed over
+HTTP for admins only (`admin:tenant`), under `/policy-registry` and the alias `/policies/registry`:
+
+| Method | Path | Contract |
+|---|---|---|
+| GET | `/policy-registry` (or `/policies/registry`) | Registry status and published rules |
+| GET | `/policy-registry/status` | Counts by market and status |
+| GET | `/policy-registry/rules?market=&status=` | List registry records |
+| GET | `/policy-registry/published?market=` | List published records |
+| GET | `/policy-registry/effective?market=&as_of=&rule_id=&require=` | Effective rules for exactly one market on a date; never falls back to another market |
+| GET | `/policy-registry/rules/{ref}` | One rule by record id or id |
+| POST | `/policy-registry/drafts` | Create a draft `{rule, rule_id?, version?, author?}` |
+| PUT/PATCH | `/policy-registry/drafts/{ref}` | Update a draft before review |
+| POST | `/policy-registry/{ref}/submit-review` | Submit for independent review `{reviewer?}` |
+| POST | `/policy-registry/{ref}/approve` | Approve with a person other than the author `{approver?}` |
+| POST | `/policy-registry/{ref}/publish` | Publish an approved version (supersedes the previous one) |
+| POST | `/policy-registry/{ref}/revise` | Create a new draft version superseding a published one |
+| POST | `/policy-registry/{ref}/retire` | Retire a published rule with an effective end date |
+
+`POST /intake/policy-calc` accepts `{bill, policy, room_days}` for an inline schedule or
+`{bill, policy_ref|rule_id, market, as_of|service_date, payer?, product?, tenant?, admission_date?, policy_start?}`
+for a registered policy. The result separates `policy_interpretation`, `eligibility`,
+`benefit_calculation` and `payment_authorisation`; every step/line/check cites source, version, clause
+and effective date. Two applicable registered policies that disagree return HTTP 200 with
+`status: "conflict"`, `requires_human: true`, `queue: "policy_conflict"`, the conflicting terms and
+no calculated totals. `POST /e2e/run` accepts the same optional `policy_ref` and `market` fields.
 
 ## 8. End-to-end runs
 

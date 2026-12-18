@@ -84,10 +84,53 @@ async def hospital_bill(request: Request) -> dict:
 
 @router.post("/policy-calc")
 async def policy_calc(request: Request) -> dict:
-    """{"bill": <result of /intake/bill>, "policy": {...}, "room_days": 3} -> payable estimate with every step shown."""
-    from . import policy
+    """Bill estimate from a registered policy rule (policy_ref/rule_id) or inline policy schedule.
+
+    Returns the staged result: policy_interpretation, eligibility, benefit_calculation and
+    payment_authorisation. A conflict between applicable registered policies is returned as a
+    conflict state for a person, never resolved silently.
+    """
+    from .policies import estimate_bill, get_registry
+    from .policies.registry import NoEffectiveRule
+
+    def _run(body: dict) -> dict:
+        bill = body["bill"]
+        common = {
+            "market": body.get("market", "IN"),
+            "as_of": body.get("as_of"),
+            "service_date": body.get("service_date") or body.get("date_of_service"),
+            "payer": body.get("payer"),
+            "product": body.get("product"),
+            "tenant": body.get("tenant"),
+            "policy_ref": body.get("policy_ref") or body.get("rule_id"),
+            "admission_date": body.get("admission_date"),
+            "policy_start": body.get("policy_start"),
+            "history": body.get("history"),
+            "room_days": body.get("room_days"),
+        }
+        if body.get("policy") is not None:
+            return estimate_bill(bill, body["policy"], provenance=body.get("provenance"), **common)
+        import os
+        if (os.environ.get("CODINGICT_RULE_REGISTRY") or "").strip():
+            registry = get_registry()
+        else:
+            from .api import ws
+            registry = get_registry(ws().root)
+        try:
+            return estimate_bill(bill, registry=registry, **common)
+        except NoEffectiveRule:
+            if common.get("policy_ref"):
+                raise
+            if not body.get("use_registry"):
+                raise KeyError("policy")
+            raise
+
     try:
         body = await request.json()
-        return await run_in_threadpool(policy.calculate, body["bill"], body["policy"], body.get("room_days"))
+        if not isinstance(body, dict) or "bill" not in body:
+            raise KeyError("bill")
+        return await run_in_threadpool(_run, body)
+    except NoEffectiveRule as e:
+        raise HTTPException(404, str(e)) from e
     except (KeyError, TypeError, ValueError) as e:
-        raise HTTPException(422, f"Need bill and policy: {e}") from e
+        raise HTTPException(422, f"Need bill and policy or an effective policy rule: {e}") from e

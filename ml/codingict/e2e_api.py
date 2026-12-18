@@ -16,9 +16,11 @@ class E2ERun(BaseModel):
     date_of_service: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
     bill_text: str | None = Field(default=None, max_length=200_000)
     policy_id: str | None = Field(default=None, max_length=64)
+    policy_ref: str | None = Field(default=None, max_length=120)
     policy: dict | None = None
     policy_no: str | None = Field(default=None, max_length=80)
     room_days: int | None = Field(default=None, ge=0, le=365)
+    market: str = Field(default="IN", pattern=r"^(IN|US)$")
 
 
 def _call(fn, *a, **kw):
@@ -39,7 +41,8 @@ def policies() -> list[dict]:
 def run(req: E2ERun, x_user_email: str | None = Header(default=None)) -> dict:
     from .api import ws
     return _call(e2e.run, ws(), req.text, req.flow_id, x_user_email, req.payer, req.date_of_service,
-                 req.bill_text, req.policy, req.policy_id, req.policy_no, req.room_days)
+                 req.bill_text, req.policy, req.policy_id, req.policy_no, req.room_days,
+                 req.policy_ref, req.market)
 
 
 @router.get("/e2e/{eid}")
