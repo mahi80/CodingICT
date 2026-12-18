@@ -162,6 +162,12 @@ shared/persistent and `DATABASE_URL` points to managed PostgreSQL.
 
 ## 5. Backup, restore and drill
 
+**Encrypt every backup that holds real data.** Generate a key pair once, off the server: `age-keygen -o backup-key.txt`
+(keep this file offline; it is the only way to read the backups). Set `BACKUP_AGE_RECIPIENT` on the host to the public
+key it prints, and `BACKUP_ENCRYPT=required` so a plaintext backup is refused. Restore with
+`BACKUP_AGE_IDENTITY=backup-key.txt`. `scripts/backup_restore_drill.sh` checks that the ciphertext holds no plaintext
+and that a wrong or missing key restores nothing.
+
 ```bash
 # Back up artifacts and (when DATABASE_URL is set) the CodingICT schema
 ARTIFACTS=/app/artifacts DATABASE_URL=postgresql://... ./scripts/state_backup.sh backups/<stamp>

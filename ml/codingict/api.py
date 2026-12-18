@@ -12,6 +12,7 @@ Areas:
 from __future__ import annotations
 
 import json
+import logging
 import os
 import subprocess
 import sys
@@ -51,7 +52,7 @@ from .tenants_api import router as tenants_router
 from .cases_api import router as case_router
 from .intelligence_api import router as intelligence_router
 from .policies_api import router as policy_registry_router
-from . import flow_versions, refdata
+from . import access_log, flow_versions, refdata
 from . import identity_guard
 from . import memberships
 from . import market as market_mod
@@ -65,6 +66,7 @@ from .users import UserStore, permissions_for
 ARTIFACTS = Path(os.environ.get("CODINGICT_ARTIFACTS", Path(__file__).resolve().parents[2] / "artifacts"))
 DEFAULT_MODEL = os.environ.get("CODINGICT_MODEL", "synthetic-v1")
 BACKEND_TOKEN = os.environ.get("BACKEND_TOKEN", "")
+logger = logging.getLogger("codingict.api")
 identity_guard.check_startup()  # production never runs with the local-development identity shortcuts
 AUTOLEARN_EVERY = int(os.environ.get("CODINGICT_AUTOLEARN_EVERY", "0") or 0)
 
@@ -168,7 +170,14 @@ async def require_backend_token(request: Request, call_next):
     refusal = _market_refusal(request.url.path)
     if refusal:
         return JSONResponse({"detail": refusal}, status_code=403)
-    return await call_next(request)
+    response = await call_next(request)
+    if access_log.subject(request.method, request.url.path):
+        try:  # who saw which patient's data, in this tenant's own log
+            access_log.record(ws().root, request.method, request.url.path, request.headers.get("x-user-email"),
+                              response.status_code)
+        except Exception as e:  # noqa: BLE001 - never fail the read; say so loudly instead
+            logger.error("access log write failed for %s: %s", request.url.path, type(e).__name__)
+    return response
 
 
 def _market_refusal(path: str) -> str | None:
@@ -527,6 +536,18 @@ def edit_check(req: EditCheck) -> dict:
 @app.get("/encounters/{eid}/edits/replay")
 def edit_replay(eid: str, payer: str | None = None, date_of_service: str | None = None) -> dict:
     return _guard(ws().replay_edits, eid, payer, date_of_service)
+
+
+@app.get("/audit/access")
+def access_audit(record: str | None = None, actor: str | None = None, limit: int = 500,
+                 x_user_email: str | None = Header(default=None)) -> dict:
+    """Who saw which patient's data in this workspace (admins). 409 if the log was altered."""
+    _admin_gate(x_user_email)
+    from .assurance.store import TamperedError
+    try:
+        return access_log.query(ws().root, record, actor, max(1, min(limit, 5000)))
+    except TamperedError as e:
+        raise HTTPException(409, f"{e}: the access log has been altered; investigate before trusting it") from e
 
 
 @app.get("/encounters/{eid}/audit")

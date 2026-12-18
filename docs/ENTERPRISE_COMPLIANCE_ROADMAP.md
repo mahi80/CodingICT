@@ -34,8 +34,9 @@ These are evidence for future audits, not certifications.
 |---|---|---|---|
 | Security risk analysis (45 CFR 164.308(a)(1)) | Not done | **Yes** | Owner + security lead |
 | BAAs with every subprocessor that touches PHI (hosting, database, email, LLM) | None signed. The live demo sends synthetic notes to OpenRouter, which must not receive PHI without a BAA. Ollama on own hosts is the PHI-safe LLM path | **Yes** | Owner |
-| Hosting under a BAA, with encryption at rest for disk, database and backups | Not in place; backup scripts do not encrypt | **Yes** | Owner (may cost money) |
-| Access audit log: who viewed which note | Partial: events record actions, not reads | **Yes** | Engineering |
+| Hosting under a BAA, with encryption at rest for disk and database | Not in place | **Yes** | Owner (may cost money) |
+| Encrypted backups | **Built 18 Dec 2026**: `state_backup.sh` encrypts with age when `BACKUP_AGE_RECIPIENT` is set; `BACKUP_ENCRYPT=required` refuses plaintext; restore decrypts with `BACKUP_AGE_IDENTITY` only after checksums pass; the drill proves no plaintext and wrong-key refusal. Off-platform storage and a schedule are still needed | Partly | Engineering + owner (storage) |
+| Access audit log: who viewed which note | **Built 18 Dec 2026**: every read of a note, extraction, case or claim is recorded per tenant with actor, record and status (no content) in a hash-chained log; `GET /audit/access` for admins (`access_log.py`, `test_access_log.py`). Requests refused by the sign-in gate before routing are not yet recorded | Closed for reads that reach the API |  Engineering |
 | MFA for all workforce sign-ins | Delegated to Google/Microsoft accounts; not enforced by us | **Yes** | Engineering + owner |
 | Workforce training, sanctions policy, breach notification procedure | None | **Yes** | Owner |
 | Minimum necessary; de-identification for validation data | Designed in [CLINICAL_VALIDATION_PROGRAM.md](CLINICAL_VALIDATION_PROGRAM.md) | For M11 | Owner + partner |
@@ -47,7 +48,7 @@ These are evidence for future audits, not certifications.
 | Written policies: information security, access, change management, incident response, vendor management, data retention | None |
 | Change management evidence | Partly there: PRs, CI on every PR, deploy log on Render. Missing: branch protection (the default branch is not protected), required reviews, a written change policy |
 | Access reviews (quarterly), joiner/leaver process | None |
-| Vulnerability management: dependency scanning, container scanning, pen test | No scanner in CI; orjson has a pending advisory; no pen test |
+| Vulnerability management: dependency scanning, container scanning, secret scanning, pen test | **Dependency scanning in CI (18 Dec 2026)**: `dependency-audit` job fails on any known vulnerability in Python packages (pip-audit) or high/critical web packages (npm audit); exceptions need a reason and review date in `security/audit-exceptions.txt`. Clean on 18 Dec 2026. Not yet: container scanning, secret scanning, pen test |
 | Monitoring and alerting with on-call | Health checks only; no alerting |
 | Compliance automation platform (evidence collection) | None. **Costs money** |
 | Readiness assessment, then Type I, then a Type II observation period (usually 3–12 months), by a licensed CPA firm | Not started. **Costs money** |
@@ -67,7 +68,7 @@ Most SOC 2 policy and evidence work carries over to ISO 27001. Run them together
 | Item | Status |
 |---|---|
 | RTO and RPO per service | Not set. Proposal: RPO 24 h and RTO 8 h for the pilot; tighter for production |
-| Backups | Scripts and drill exist; not scheduled; not encrypted; not stored off-platform |
+| Backups | Scripts and drill exist; encryption with age built; not scheduled; not stored off-platform |
 | Multi-region or warm standby | None (single Render region) |
 | Restore drill on a schedule, with the result recorded | Drill script exists; no schedule |
 | BCP document: people, suppliers, communication | None |

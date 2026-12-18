@@ -1,0 +1,5 @@
+# Accepted dependency vulnerabilities, one per line:
+#   <advisory id>  <package>  <reason>  <review by YYYY-MM-DD>
+# Only the advisory id at the start of a line is read by CI (pip-audit --ignore-vuln). Every entry needs a reason
+# and a review date; remove it once a fixed version is installed. Empty today: pip-audit and npm audit report no
+# known vulnerabilities (18 Dec 2026).
