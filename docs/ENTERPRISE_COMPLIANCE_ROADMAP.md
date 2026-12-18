@@ -19,7 +19,7 @@ These are evidence for future audits, not certifications.
 | Verified organisations and memberships; hospital staff cannot approve or pay | `orgs.py`, `memberships.py`, `tpa_api.py` | `test_orgs.py`, `test_memberships.py`, `test_tpa_hospital_identity.py` |
 | Note text kept out of logs | `logsafe.py` | `test_logsafe.py` |
 | Threat model, data-flow inventory, PHI log scan, retention | `privacy.py`, [SECURITY_AND_DATA_PROTECTION.md](SECURITY_AND_DATA_PROTECTION.md) | `test_privacy.py` |
-| Backup and restore with SHA-256 manifest and drill | `scripts/state_backup.sh`, `state_restore.sh`, `backup_restore_drill.sh` | drill script |
+| Backup and restore with SHA-256 manifest and drill; the database can be backed up by the application's own login under row-level security (19 Dec 2026) | `scripts/state_backup.sh`, `state_restore.sh`, `backup_restore_drill.sh`, `ml/codingict/backup.py` | drill script (database leg run 19 Dec 2026, local), `ml/tests/test_backup.py` |
 | Signed model artifacts; release ledger with fingerprints; two-person promotion; rollback | `models/artifacts.py`, `releases.py` | `test_model_artifacts.py`, `test_releases.py` |
 | Signed, idempotent webhooks with replay guard | `outbox/` | `test_outbox.py` |
 | Maker-checker on money and on organisation verification | `tpa/claims.py`, `orgs.py` | `test_tpa_claims.py` |

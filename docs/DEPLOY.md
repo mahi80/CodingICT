@@ -13,7 +13,7 @@ Everything needed to rebuild the product is in this repository. What is delibera
 | Synthetic demo files | `data/demo/` (`scripts/make_demo_data.py` regenerates them) |
 | Container builds | `ml/Dockerfile`, `web/Dockerfile` |
 | Hosting recipes | `render.yaml`, `infra/azure-aca/` (Terraform), `infra/k8s/` (Kustomize for AKS, EKS or any cluster) |
-| Backup and restore of state | `scripts/state_backup.sh`, `scripts/state_restore.sh` |
+| Backup and restore of state | `scripts/state_backup.sh`, `scripts/state_restore.sh`; the database part for the application's own login is `ml/codingict/backup.py` |
 
 ## What is not in git, and why
 
@@ -55,10 +55,18 @@ Cluster creation itself (AKS or EKS) is not scripted here.
 
 ## Moving the data
 
-1. On the old host: `ARTIFACTS=<artifacts dir> DATABASE_URL=<old db> ./scripts/state_backup.sh`
+1. On the old host, at a quiet moment or with the API stopped:
+   `ARTIFACTS=<artifacts dir> DATABASE_URL=<old db> ./scripts/state_backup.sh`
+   With the application's own database login this needs Python with psycopg and no PostgreSQL client tools
+   (`pg_dump` cannot read tables under row-level security with that login; the script exports them tenant by tenant
+   and checks that no tenant was left out). With a superuser login it uses `pg_dump`.
 2. Deploy the new host as above, stop the API.
 3. `ARTIFACTS=<new artifacts dir> DATABASE_URL=<new db> CONFIRM=yes ./scripts/state_restore.sh backups/<folder>`
+   Use the login the application will use on the new host: what it restores, it owns.
 4. Start the API, sign in, check the review queue.
+
+The limits of the database export, and what to do when it refuses, are in
+[`OPERATIONS_RUNBOOK.md`](OPERATIONS_RUNBOOK.md) section 5.
 
 ## Not yet verified
 

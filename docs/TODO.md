@@ -24,7 +24,7 @@ Everything measured so far is synthetic. Nothing here claims real-world accuracy
 | 15 | Pre-bill claim completeness check (unbilled services, missing fields) | Optum Claims Manager | Partial (`missing` list on FHIR/X12) |
 | 16 | Model registry, signed artifacts, shadow/canary, rollback | §16 | Partial (flow versions, shadow flow) |
 | 17 | SBOM, dependency scanning, signed images | §15 | Open (versions are pinned) |
-| 18 | Backup/restore drill with RTO/RPO written down | §16 | Partial (scripts exist, no drill) |
+| 18 | Backup/restore drill with RTO/RPO written down | §16 | Partial. The drill ran with its database leg on 19 Dec 2026 (development machine, synthetic data; the restored copy compared row for row with the source), and the targets are written in `policies/business-continuity.md`. Open: backups are not scheduled and no off-platform store is chosen (owner); no drill on the production host; no restore time measured |
 | 19 | Two-domain multi-tenant test in production, cross-tenant red-team set | §15.1 | Partial (T-007 passes locally) |
 | 20 | Date-of-service-aware code sets (e.g. L30.81 and L30.89 valid from 2027-04-01) | §12 | Partly done: edition lookup by service date + /codeset/check; only FY2027 is loaded, FY2026 must be fetched |
 | 21 | Better retrieval ranking, or pgvector with an embedding model | §8 | Partial (TF-IDF plus graph) |
@@ -134,6 +134,8 @@ Gaps the handoff names that the backlog did not already cover. Owner: A = this b
 | 82 | Send finished claims by themselves once a billing address is set, off by default | Both | Follow-up to 79 | Small | O decides (it is an external submission) |
 | 83 | A sending system posting scans and files (PDF, images), not only documents as messages | Both | Follow-up to 79 | Small | A |
 | 84 | Coding screens follow the market: under India they still say ICD-10-CM and show an E/M level; the WHO ICD-10 set is a starter subset | IN | Found 18 Dec | Medium | A (needs the WHO files from the owner) |
+| 85 | A database backup the application's own login can take: under forced row-level security `pg_dump` refuses that login, and a managed database may give no other | Both | Found 18 Dec | **Done 19 Dec** (`codingict/backup.py`: every tenant read in one snapshot and checked against the database's own row counts; one-transaction restore that checks itself; `state_backup.sh` uses it for a bound login and keeps `pg_dump` otherwise; `test_backup.py`). Tables over about 230 MB are not counted exactly: use `pg_dump` with an unbound role there | A |
+| 86 | In PostgreSQL the flow checkpoints (the saved state of a paused note, its text included), the case registry (`canonical_cases`, `case_events`, `case_links`) and `users` are not under row-level security: the application's own queries keep tenants apart there, the database does not | Both | Found 19 Dec | Medium (the case registry can take the tenant policy as the claims stores did; the checkpoint tables belong to LangGraph and need a decision; `users` is shared by design, since sign-in comes before a tenant is known) | A |
 
 ### Owner decisions added by v4
 

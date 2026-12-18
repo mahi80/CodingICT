@@ -20,7 +20,7 @@ retention schedule and log-scan patterns as JSON.
 | T05 | Licensed code data (CPT, SNOMED, RxNorm, NCCI, WHO ICD-10) is committed | Git history and working tree | Licensed directories are gitignored; only public-domain ICD-10-CM and synthetic demo data are tracked | Implemented | `.gitignore`, `data/reference/README`, `scripts/fetch_ncci.py` |
 | T06 | Secrets (client secrets, API keys, signing keys) are committed | Repository and container images | Secrets come from environment or host secret stores; `web/.env*` and `backups/` are gitignored; Render uses `sync: false` | Implemented | `.gitignore`, `render.yaml`, `infra/k8s/base/secret.example.yaml` |
 | T07 | PHI leaves the deployment to an external LLM provider | `llm.py`, `ingest/llm_ocr.py` | LLM review and LLM OCR are off by default; offsite OCR needs `CODINGICT_OCR_LLM_ALLOW_OFFSITE=1`; local Ollama option | Implemented | `ml/codingict/llm.py`, `ml/codingict/ingest/llm_ocr.py` |
-| T08 | State is lost on host failure or migration | Artifacts disk and database | `state_backup.sh`/`state_restore.sh` with sha256 manifest, PostgreSQL custom dump, confirmation gate; drill script | Implemented with limits | `scripts/state_backup.sh`, `scripts/state_restore.sh`; backups contain PHI and are not encrypted by the scripts |
+| T08 | State is lost on host failure or migration | Artifacts disk and database | `state_backup.sh`/`state_restore.sh` with sha256 manifest, age encryption (`BACKUP_ENCRYPT=required` refuses plaintext), a database export the application's own login can take under row-level security (checked against the database's own row counts) or `pg_dump` for a login that is not bound, confirmation gate; drill script | Implemented with limits | `scripts/state_backup.sh`, `scripts/state_restore.sh`, `ml/codingict/backup.py`, `ml/tests/test_backup.py`; not scheduled and no off-platform store chosen; a table over about 230 MB cannot be counted exactly and needs `pg_dump` with an unbound role |
 | T09 | PHI is kept longer than retention allows | `originals/`, `jobs/`, `e2e/`, `datasets/` under artifacts | Retention schedule, dry-run plan, confirm-gated purge | Implemented with limits | Runs only when the operator schedules it; see section 4 |
 | T10 | Published coding rules or model artifacts are altered without review | Rule files, model directories, audit provenance | Rule registry draft/review/approve/publish lifecycle with immutable published versions, hashes in provenance, optional model artifact signing | Implemented with limits | `ml/codingict/policies/registry.py`, `ml/codingict/models/artifacts.py` |
 
@@ -139,10 +139,35 @@ Deletion runbook for a specific upload or data-subject request:
 
 ## 5. Backup and restore drill
 
-Scripts: `scripts/state_backup.sh` (tar of artifacts excluding models unless `INCLUDE_MODELS=1`,
-PostgreSQL custom dump when `DATABASE_URL` is set, `SHA256SUMS`) and `scripts/state_restore.sh`
-(checks checksums before extracting, restores artifacts, requires `CONFIRM=yes` for `pg_restore`).
-Backups contain emails and clinical text; keep them private and gitignored under `backups/`.
+Scripts: `scripts/state_backup.sh` (tar of artifacts excluding models unless `INCLUDE_MODELS=1`, the
+database when `DATABASE_URL` is set, `SHA256SUMS`) and `scripts/state_restore.sh` (checks checksums before
+decrypting or extracting, restores artifacts, requires `CONFIRM=yes` for the database).
+Backups contain emails and clinical text; keep them private and gitignored under `backups/`. Every file is written
+for its owner only, and with `BACKUP_AGE_RECIPIENT` set each is encrypted with age.
+
+**The database under row-level security** (since 19 Dec 2026). Forced row-level security hides every tenant's rows
+from the application's own login, so `pg_dump` refuses to run with it, and a managed database often gives no other
+login. `ml/codingict/backup.py` is the backup that login can take: it reads every tenant inside one snapshot, and
+for each tenant table compares the rows it wrote with the database's own count (`ANALYZE`, which row-level security
+does not bind), so a tenant it did not know about makes the backup fail instead of going missing. Restore is one
+transaction that puts row-level security back on and checks the tables and each tenant's rows before it commits.
+The script uses it when the login is bound and keeps `pg_dump` for a login that is not. What it cannot show (tables
+over about 230 MB, tables changing during the backup, tables owned by another role) it reports as not checked and
+refuses to keep unless told to; the runbook (section 5) lists these limits.
+
+- The export holds every tenant's rows together. It is as sensitive as the database itself and more so than any one
+  tenant's data: treat the archive and its key accordingly.
+- The tenant-by-tenant export is written in the clear to a private temporary folder before it is packed and
+  encrypted, then removed. Point `TMPDIR` at encrypted or memory-backed storage where that matters.
+- A backup is run when it is restored and decides every row of the restored database. The restore checks every file
+  against the manifest, sends one statement at a time and compares the result with the manifest: that catches damage
+  and accidents. It does not make a backup from an untrusted source safe to restore.
+- Tested by `ml/tests/test_backup.py` (23 tests, 22 of them on PostgreSQL in the `ml-postgres` job): the rows are the
+  ones a superuser reads; a tenant nobody named stops the backup; a claim arriving mid-backup is in none of its
+  tables; dates and numbers read back exactly even when the login is set to print them differently; a changed file
+  or manifest is refused before the database is touched; a failed restore changes nothing; the tables it makes are
+  the ones `pg_dump` describes; the application carries on from a restored database, paused notes included. Each of
+  30 safety checks in the module was removed in turn, and a test failed every time.
 
 Rehearsal:
 
@@ -157,21 +182,32 @@ DRILL_RESTORE_DATABASE_URL=postgresql://.../throwaway_target \
 bash scripts/backup_restore_drill.sh
 ```
 
-Result of the drill run on 2026-12-17 (local):
+Result of the drill run on 2026-12-19 (local, PostgreSQL 16, with the database leg):
 
 ```
-1/5 backup without models
-2/5 tampered backup is rejected
-3/5 restore without models
-4/5 backup and restore including models
-5/5 database dump and restore
-   skipped: set DRILL_DATABASE_URL and DRILL_RESTORE_DATABASE_URL (throwaway target) to exercise pg_dump/pg_restore
+1/7 backup without models
+2/7 tampered backup is rejected
+3/7 restore without models
+4/7 backup and restore including models
+5/7 encrypted backup leaves no plaintext and restores with the key
+6/7 wrong key or no key is refused and writes nothing
+7/7 database dump and restore
+   database exported tenant by tenant (database.tgz) and restored into DRILL_RESTORE_DATABASE_URL
 Backup/restore drill passed
 ```
 
-The artifact/checksum/tamper checks passed. The PostgreSQL dump/restore leg was skipped because no
-disposable Postgres target was available in this workspace; run it on a host with `pg_dump` and
-`pg_restore` before relying on database restore in production. After any restore, start the API and run
+The source was a schema made by the application itself (the showcase, a few coded notes, and claims of a second
+tenant: 23 tables, 563 rows), read with the application's own login. The drill's artifacts folder names no tenant,
+so the second one was found from the database (the email domain of a user). The target was a separate, empty
+database. Afterwards both were read with a superuser login and compared: every row of every table and the sequence
+value were identical, and `pg_dump --schema-only` printed the same 351 lines for both. In the restored copy
+row-level security was forced on the same 15 tables, and the application's login saw no claims until it named a
+tenant, then that tenant's two.
+
+What this drill does not show: it ran on a development machine with synthetic data, not on the production host or
+its database, and it measured no restore time. The recovery targets in
+[`policies/business-continuity.md`](policies/business-continuity.md) have not been tested against a real outage, and
+backups are not yet scheduled or stored off the platform. After any restore, start the API and run
 the smoke test in [`BASELINE_AUDIT.md`](BASELINE_AUDIT.md#live-smoke-test).
 
 ## Production identity guard
