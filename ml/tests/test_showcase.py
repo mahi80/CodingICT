@@ -17,9 +17,10 @@ def test_case_file_is_synthetic_and_complete():
 
 def test_seed_with_the_shipped_model_matches_every_story(tmp_path, monkeypatch):
     """Runs the real shipped model, so this fails loudly if a retrain changes what the showcase shows."""
+    import shutil
+
     from codingict import llm as llm_mod
     from codingict.graph import Workspace
-    import shutil
     monkeypatch.setattr(llm_mod, "review_codes", lambda *a, **k: {
         "agree": True, "missing_codes": [], "unsupported_codes": [], "em_agree": True, "suggested_em": None,
         "confidence": 1.0, "rationale": "test second opinion agrees", "provider": "test", "model": "test"})
@@ -41,9 +42,10 @@ def test_seed_with_the_shipped_model_matches_every_story(tmp_path, monkeypatch):
 
 
 def test_showcase_uses_a_current_flow_when_the_stored_one_predates_the_llm_gate(tmp_path, monkeypatch):
+    import shutil
+
     from codingict import llm as llm_mod
     from codingict.graph import Workspace
-    import shutil
     monkeypatch.setattr(llm_mod, "review_codes", lambda *a, **k: {
         "agree": True, "missing_codes": [], "unsupported_codes": [], "em_agree": True, "suggested_em": None,
         "confidence": 1.0, "rationale": "agrees", "provider": "test", "model": "test"})
@@ -68,7 +70,8 @@ def test_reset_reuses_untouched_claims(tmp_path, monkeypatch):
     class Fake:
         def __init__(self, *a): pass
         def get(self, cid): return {"state": "s"}
-    import codingict.rcm.claims as rc, codingict.tpa as tp
+    import codingict.rcm.claims as rc
+    import codingict.tpa as tp
     monkeypatch.setattr(rc, "UsClaims", Fake); monkeypatch.setattr(tp, "Claims", Fake)
     assert demo.seed_claims(ws, [], {}, first) == first
 
