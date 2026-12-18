@@ -7,7 +7,7 @@ plan's own exit condition is met, not just that code exists. All measurements so
 |---|---|---|---|---|---|
 | 0 | Re-baseline | CI green on SQLite and PostgreSQL; status audit | Reproducible baseline | **Yes** | n/a |
 | 1 | Security and canonical case | Startup guard, tenant isolation on every case query, membership directory, market separation, case registry | Isolation tests pass | **Yes** (tests); membership mode off on live | Owner turns on `TENANT_SOURCE=membership` when tenants exist |
-| 2 | Intelligence orchestrator | Tool registry with permissions and approval, traces, verifier V1–V6, decision engine, second look on the review screen | Deterministic tools traced and verified | **Yes**; LLM planner (§4.3) not built | Build the planner behind the same tool registry |
+| 2 | Intelligence orchestrator | Tool registry with permissions and approval, traces, verifier V1–V6, decision engine, second look on the review screen, LLM planner with the fixed plan as floor (off by default) | Deterministic tools traced and verified | **Yes** | Owner turns on `CODINGICT_PLANNER=llm` (paid per call) |
 | 3 | MultiCubeRAG v2 | Retrieval tools, evaluation harness (other bot) | Retrieval evaluation on a labelled set | Partly; see `RAG_EVALUATION.md` | A labelled set from real guidelines |
 | 4 | Clinical coding intelligence | Evidence check, documentation gaps and query drafts, verified LLM objections | Measured against adjudicated charts | **No** | De-identified, coder-adjudicated charts |
 | 5 | Payer intelligence | Policy engine and admin registry (other bot) | Policies sourced and approved | Partly | Real payer policies entered with maker-checker |
@@ -19,7 +19,7 @@ plan's own exit condition is met, not just that code exists. All measurements so
 
 ## Next, in order
 
-1. **Milestone 2 follow-up:** an LLM planner that only picks among registered tools, with the deterministic plan as fallback. No cost.
+1. ~~Milestone 2 follow-up: LLM planner~~ built 18 Dec 2026, off until the owner turns it on.
 2. **Milestone 4:** send documentation query drafts through the existing query flow, so a coder can send one from the review screen. No cost.
 3. **Milestone 9:** candidate shadow. Run a candidate model next to the live one on the same claims, record both, and promote only through an approval, with rollback to the previous version. No cost.
 4. **Milestone 6:** choose a clearinghouse sandbox. **Needs the owner's decision (paid).**
@@ -31,5 +31,6 @@ plan's own exit condition is met, not just that code exists. All measurements so
 |---|---|
 | Clearinghouse test account | Paid |
 | Stronger reviewer model on OpenRouter | Paid per call |
+| `CODINGICT_PLANNER=llm` on live | One extra OpenRouter call per second look |
 | `CODINGICT_HOSPITAL_IDENTITY=verified` on live | No hospitals are registered yet; turning it on would block the desk-keyed demo |
 | Data partner for validation | Needs an agreement; synthetic data is never validation |

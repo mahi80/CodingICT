@@ -69,7 +69,8 @@ def recent(limit: int = 50) -> list[dict]:
 
 
 @router.post("/check/{encounter_id}")
-def check(encounter_id: str, date_of_service: str | None = None, x_user_email: str | None = Header(default=None)) -> dict:
+def check(encounter_id: str, date_of_service: str | None = None, planner: str | None = None,
+          x_user_email: str | None = Header(default=None)) -> dict:
     """A read-only second look at a coded encounter: a typed plan of tools, the findings and the decision state."""
     from .api import ws
     from .case_registry import registry
@@ -82,7 +83,9 @@ def check(encounter_id: str, date_of_service: str | None = None, x_user_email: s
     except Exception:
         case_id = None
     out = check_encounter(view, actor=(x_user_email or "local-user").lower(), permissions=_permissions(x_user_email),
-                          market=_market(), date_of_service=date_of_service, case_id=case_id)
+                          market=_market(), date_of_service=date_of_service, case_id=case_id,
+                          planner="rules" if planner == "rules" else None)  # a caller can force the fixed plan;
+                          # only the server setting CODINGICT_PLANNER=llm turns on the (paid) LLM planner
     trace = out.pop("trace")
     save(trace)
     return {**out, "case_id": case_id, "trace": trace.to_dict()}

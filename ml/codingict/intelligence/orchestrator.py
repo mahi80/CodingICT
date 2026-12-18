@@ -86,6 +86,8 @@ def decide(view: dict, results: list[tuple[PlanStep, dict | None, dict | None]],
                 (documentation if g["severity"] == "query" else reasons).append(f"{g['kind']}: {g['detail']}")
         elif step.tool == "llm_objection_verifier" and out["standing"]:
             human.append("LLM objections no rule settles: " + ", ".join(out["standing"]))
+        elif step.tool == "coding_guideline_retrieval":
+            reasons.append(f"Guidance: {out['count']} passage(s) retrieved ({step.why})")
     status = view.get("status")
     if not date_of_service:
         reasons.append("No date of service given: code validity by edition was not checked")
@@ -107,9 +109,13 @@ def decide(view: dict, results: list[tuple[PlanStep, dict | None, dict | None]],
 
 
 def check_encounter(view: dict, *, actor: str, permissions: set[str], market: str,
-                    date_of_service: str | None = None, case_id: str | None = None) -> dict:
+                    date_of_service: str | None = None, case_id: str | None = None, planner: str | None = None) -> dict:
+    """planner: "rules" (the deterministic plan) or "llm" (an LLM orders it and adds optional steps; the
+    deterministic plan stays the floor). Default from CODINGICT_PLANNER, else rules."""
+    from .planner import plan as make_plan
     trace = Trace("check_encounter", actor, case_id)
-    plan = plan_for_encounter(view, date_of_service, market)
+    plan, planner_info = make_plan(view, date_of_service, market, planner)
+    trace.planner = planner_info
     results = []
     for step in plan:
         try:
@@ -120,4 +126,4 @@ def check_encounter(view: dict, *, actor: str, permissions: set[str], market: st
     decision, reasons = decide(view, results, date_of_service)
     trace.decide(decision.value, reasons, basis=[s.tool for s in plan])
     return {"encounter_id": view.get("encounter_id"), "decision": decision.value, "reasons": reasons,
-            "plan": [s.model_dump(exclude={"input"}) for s in plan], "trace": trace}
+            "plan": [s.model_dump(exclude={"input"}) for s in plan], "planner": planner_info, "trace": trace}

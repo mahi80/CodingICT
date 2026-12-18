@@ -13,7 +13,7 @@ stop a claim but never approve, pay or submit one, and it is never the only chec
 | Layer | Job | Built | Code |
 |---|---|---|---|
 | Intent and context | Work out the task, market, payer, date of service and case; resolve permissions from the signed-in user, never from text | Partly: market, tenant, role and case come from the request and the case registry | `api.py`, `case_registry.py`, `market.py` |
-| Planner | Turn a request into a typed plan of tool calls | Built for one task, checking a coded encounter: a rule-based plan of typed steps (no LLM, no executable code). The coding flow itself is still a fixed graph | `intelligence/orchestrator.py`, `flow.py` |
+| Planner | Turn a request into a typed plan of tool calls | Built for one task, checking a coded encounter. The rule-based plan is the floor; with `CODINGICT_PLANNER=llm` an LLM orders it and adds optional steps (see below). No executable code. The coding flow itself is still a fixed graph | `intelligence/orchestrator.py`, `intelligence/planner.py`, `flow.py` |
 | Tool registry | The only actions the system may take, each with a typed contract | Built | `intelligence/tools.py` |
 | Executor | Run a tool: check permission, market and input, enforce timeout and retries, validate output, trace | Built | `intelligence/tools.py` |
 | Verifier | Check proposals independently of the component that made them | Built for LLM objections | `intelligence/verifier.py` |
@@ -84,9 +84,26 @@ made with QA audit data in hand.
 
 It changes nothing on the encounter.
 
+## The LLM planner (plan §4.3)
+
+Off by default. The server setting `CODINGICT_PLANNER=llm` turns it on; a caller can only force the fixed plan
+(`?planner=rules`), never turn the LLM on, because each plan is a paid call.
+
+| The LLM may | Enforced by code |
+|---|---|
+| Pick tools from an allow-list of five (`code_validity`, `evidence_check`, `documentation_gap_detector`, `llm_objection_verifier`, `coding_guideline_retrieval`) and which of the encounter's codes each is for | The answer must fit a typed schema (`ProposedPlan`); anything else falls back to the fixed plan |
+| Order the checks | Every tool input is built by code from the encounter; the LLM writes no payload |
+| Add optional guideline retrieval for a code | Codes not on the encounter are dropped and recorded |
+| | Every required step of the fixed plan the LLM left out is added back and recorded |
+| | It never sees the note: only codes, titles, market, status and a count of the second opinion's objections |
+
+The response and the trace carry `planner`: `mode` (`llm` or `rules`), the model, the LLM's stated intent, each
+adjustment, and the fallback reason when the fixed plan ran instead. Because the required checks are the same,
+the decision cannot be weakened by the planner; it can only gain optional evidence (`Guidance: n passage(s)`).
+
 ## What comes next
 
-1. An LLM planner for open requests, constrained to emit the same typed plan; the rule-based plan stays the fallback.
+1. Use the LLM planner for open requests beyond checking an encounter, with the same typed plan and floor.
 2. Feed the decision state from the flow itself rather than a separate check. (The review screen's Second look panel already shows it.)
 3. Retrieval tools (coding guidance, payer policy) once Milestone 3 gives them evaluated, cited sources.
 4. Measure the verifier: how often each rule fires, and how often QA auditors agree with its rejections.
