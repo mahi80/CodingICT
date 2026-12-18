@@ -26,6 +26,14 @@ const BADGE: Record<string, [string, string]> = {
   query_sent: ["Query sent to provider", "#3b5bdb"],
 };
 
+// The claims shown follow the workspace's market, so the opening line names the ones that are actually there.
+const CLAIM_NAMES: Record<string, string> = { "us-paid": "US paid", "us-denied": "US denied", "india-cashless": "India cashless" };
+function claimsLine(claims?: ClaimCard[]): string {
+  const names = (claims ?? []).map((c) => CLAIM_NAMES[c.key]).filter(Boolean);
+  if (!names.length) return "";
+  return `, then ${["", "one claim", "two claims", "three claims"][names.length] ?? `${names.length} claims`} (${names.join(", ")})`;
+}
+
 export default function ShowcasePage() {
   const [data, setData] = useState<Showcase | null>(null);
   const [busy, setBusy] = useState(false);
@@ -70,7 +78,7 @@ export default function ShowcasePage() {
         <Avatar mood={mood} size={92} />
         <div>
         <h1>Showcase</h1>
-        <p className="muted">Five synthetic coding cases, then three claims (US paid, US denied, India cashless), in order, about fifteen minutes in all. Every note and bill here is invented; nothing is a real patient, and the numbers say nothing about accuracy on real charts.</p>
+        <p className="muted">Five synthetic coding cases{claimsLine(data?.claims)}, in order, about fifteen minutes in all. Every note and bill here is invented; nothing is a real patient, and the numbers say nothing about accuracy on real charts.</p>
         </div>
       </div>
       {err && <div className="err" role="alert">{err}</div>}

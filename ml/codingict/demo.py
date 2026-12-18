@@ -15,6 +15,20 @@ CASES = ROOT / "data" / "demo" / "showcase" / "cases.json"
 ACTOR = "showcase@codingict.demo"
 
 
+CLAIM_MARKET = {"us-paid": "US", "us-denied": "US", "us-claims": "US", "india-cashless": "IN"}    # showcase claim -> market
+
+
+class _OtherMarket(Exception):
+    """The workspace has chosen a market this claim does not belong to."""
+
+
+def _markets(ws) -> set[str]:
+    """The markets this workspace handles: both when none was chosen."""
+    from . import market
+    m = market.get(ws.root)["market"]
+    return {"US", "IN"} if m == "ALL" else {m}
+
+
 def _manifest(ws) -> Path:
     return ws.root / "showcase.json"
 
@@ -27,6 +41,9 @@ def load(ws) -> dict | None:
     for c in m["cases"]:                       # live status, so the page reflects what the presenter has done since
         v = ws.view(c["encounter_id"]) if c.get("encounter_id") else None
         c["status"] = (v or {}).get("status")
+    if m.get("claims"):                        # a claim made before the market was chosen is not shown for the other one
+        markets = _markets(ws)
+        m["claims"] = [c for c in m["claims"] if CLAIM_MARKET.get(c.get("key"), next(iter(markets))) in markets]
     return m
 
 
@@ -96,7 +113,9 @@ def seed_claims(ws, cases: list[dict], spec: dict, before: list[dict] | None = N
     Claims are never deleted (they carry an audit trail): a claim from the last reset that is still in the state the
     story starts from is shown again, so pressing Reset does not pile up copies; one that was worked is replaced."""
     out = []
-    prev = {c["key"]: c for c in (before or []) if c.get("ok") and c.get("claim_id")}
+    markets = _markets(ws)
+    wanted = [k for k in ("us-paid", "us-denied", "india-cashless") if CLAIM_MARKET[k] in markets]
+    prev = {c["key"]: c for c in (before or []) if c.get("ok") and c.get("claim_id") and c["key"] in wanted}
     try:
         from .rcm.claims import UsClaims
         from .tpa import Claims
@@ -110,8 +129,8 @@ def seed_claims(ws, cases: list[dict], spec: dict, before: list[dict] | None = N
                 prev.pop(key)
     except Exception:
         prev = {}
-    if len(prev) == 3:
-        return list(prev.values())
+    if len(prev) == len(wanted):
+        return [prev[k] for k in wanted]
 
     def add(key, title, story, link, state, ok, **extra):
         out.append({"key": key, "title": title, "story": story, "link": link, "state": state, "ok": ok, **extra})
@@ -127,6 +146,8 @@ def seed_claims(ws, cases: list[dict], spec: dict, before: list[dict] | None = N
 
     auto = next((c for c in cases if c["expect"] == "auto" and c.get("ok")), None)
     try:
+        if "US" not in markets:
+            raise _OtherMarket
         from .rcm.adapters import SandboxAdapter
         from .rcm.claims import UsClaims
         from .rcm_api import SYNTHETIC
@@ -165,9 +186,13 @@ def seed_claims(ws, cases: list[dict], spec: dict, before: list[dict] | None = N
                                metadata={"organisation_verified": False, "synthetic": True})
             add(key, title, story, "/rcm", c["state"], c["state"] == want, claim_id=c["id"],
                 pcn=c["patient_control_number"], case_id=case_id)
+    except _OtherMarket:
+        pass
     except Exception as e:  # the coding showcase must still load if a claim step fails
         add("us-claims", "US claims", "Could not prepare the US claims.", "/rcm", "error", False, error=str(e)[:200])
     try:
+        if "IN" not in markets:
+            raise _OtherMarket
         from .e2e import load_policy
         from .tpa import Claims
         tpa = Claims(ws.root / "tpa.sqlite")
@@ -190,6 +215,8 @@ def seed_claims(ws, cases: list[dict], spec: dict, before: list[dict] | None = N
             "their clauses, claim file complete, settled by the desk, and a payment instruction sent by finance. Confirm "
             "it with a bank reference, or paste a bank statement to match it.", "/tpa", k["state"],
             k["state"] == "payment_instructed", claim_id=k["id"], settled=k["settled_amount"], case_id=india_case)
+    except _OtherMarket:
+        pass
     except Exception as e:
         add("india-cashless", "India cashless claim", "Could not prepare the cashless claim.", "/tpa", "error", False, error=str(e)[:200])
     return out

@@ -76,6 +76,35 @@ def test_reset_reuses_untouched_claims(tmp_path, monkeypatch):
     assert demo.seed_claims(ws, [], {}, first) == first
 
 
+def test_the_showcase_shows_only_the_claims_of_the_chosen_market(tmp_path, monkeypatch):
+    """A workspace set to India has US claims switched off, so the showcase must not make or show them (and the reverse)."""
+    import shutil
+
+    from codingict import llm as llm_mod
+    from codingict import market
+    from codingict.graph import Workspace
+    monkeypatch.setattr(llm_mod, "review_codes", lambda *a, **k: {
+        "agree": True, "missing_codes": [], "unsupported_codes": [], "em_agree": True, "suggested_em": None,
+        "confidence": 1.0, "rationale": "agrees", "provider": "test", "model": "test"})
+    shutil.copytree(ROOT / "artifacts/models/synthetic-v1", tmp_path / "models/synthetic-v1")
+    ws = Workspace(tmp_path, default_model="synthetic-v1")
+    both = demo.seed(ws)                               # no market chosen: all three
+    assert [c["key"] for c in both["claims"]] == ["us-paid", "us-denied", "india-cashless"]
+
+    market.set_market(tmp_path, "IN", "admin@x.test")
+    assert [c["key"] for c in demo.load(ws)["claims"]] == ["india-cashless"]       # what was made earlier is hidden
+    india = demo.seed(ws)
+    assert [c["key"] for c in india["claims"]] == ["india-cashless"] and india["claims"][0]["link"] == "/tpa"
+    assert india["claims"][0]["claim_id"] == both["claims"][2]["claim_id"]         # untouched, so shown again
+    from codingict.rcm.claims import UsClaims
+    assert len(UsClaims(tmp_path / "us_claims.sqlite").list()) == 2                # and no new US claim was made
+
+    market.set_market(tmp_path, "US", "admin@x.test")
+    us = demo.seed(ws)
+    assert [c["key"] for c in us["claims"]] == ["us-paid", "us-denied"]
+    assert [c["key"] for c in demo.load(ws)["claims"]] == ["us-paid", "us-denied"]
+
+
 def test_a_case_stopped_by_an_unsettled_objection_is_explained(tmp_path):
     from codingict import demo
 
@@ -103,12 +132,11 @@ def test_showcase_claims_belong_to_cases(tmp_path, monkeypatch):
     out = demo.seed(api.ws())
     reg = CaseRegistry(tmp_path / "case_registry.sqlite", api.ws().tenant)
     claims = {c["key"]: c for c in out["claims"] if c.get("claim_id")}
-    assert set(claims) == {"us-paid", "us-denied", "india-cashless"}, out["claims"]
-    assert claims, out["claims"]
+    assert set(claims) == {"us-paid", "us-denied"}, out["claims"]          # a US workspace has no India claim
     for key in ("us-paid", "us-denied"):
-        if key in claims:
-            enc_case = reg.case_of("encounter", reg.get(claims[key]["case_id"])["links"][0]["source_id"])
-            assert claims[key]["case_id"] == enc_case and reg.get(enc_case)["market"] == "US"
-    if "india-cashless" in claims:
-        assert reg.get(claims["india-cashless"]["case_id"])["market"] == "IN"
+        enc_case = reg.case_of("encounter", reg.get(claims[key]["case_id"])["links"][0]["source_id"])
+        assert claims[key]["case_id"] == enc_case and reg.get(enc_case)["market"] == "US"
+    market.set_market(tmp_path, "IN", "admin@x")
+    india = {c["key"]: c for c in demo.seed(api.ws())["claims"] if c.get("claim_id")}
+    assert set(india) == {"india-cashless"} and reg.get(india["india-cashless"]["case_id"])["market"] == "IN"
     api.ws.cache_clear()
