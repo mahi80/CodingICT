@@ -19,6 +19,9 @@ Rules (each one narrow, with its source):
   V5 not documented  A suggestion to add a code whose required condition (heart failure for I11/I13/I50,
                   hypertension for I10/I12, CKD for N18, ...) the note never mentions in any form is rejected.
                   Source: codes describe documented conditions; a condition absent from the record cannot be coded.
+  V6 as written    An objection that a proposed code is unsupported is rejected when the note states that code's
+                  own description word for word (the whole title without "unspecified", or the distinctive part of
+                  a combination code). A partial match stays with a coder.
 Anything else is unresolved. E/M disagreements are always unresolved. V2 is an outpatient rule; the coding flow
 is outpatient professional coding, and inpatient coding would need its own rule (Guidelines II.H).
 """
@@ -101,9 +104,12 @@ def _one_code(item: str) -> str | None:
 
 # V5: a suggested code that requires a condition the note never mentions in any form. Narrow and explicit: each
 # family lists the words a note must contain for the code to be possible at all.
+_HF = ("heart failure", ["heart failure", "hf", "chf", "hfref", "hfpef", "cardiac failure"])
+_HTN = ("hypertension", ["hypertension", "htn", "high blood pressure", "elevated blood pressure"])
+REQUIRES_ALL = {"I11": [_HTN, _HF], "I13": [_HTN, _HF]}  # each listed condition must be mentioned
 REQUIRES = {
-    "I11": ("heart failure", ["heart failure", "hf", "chf", "hfref", "hfpef", "cardiac failure"]),
-    "I13": ("heart failure", ["heart failure", "hf", "chf", "hfref", "hfpef", "cardiac failure"]),
+    "I11": _HF,
+    "I13": _HF,
     "I50": ("heart failure", ["heart failure", "hf", "chf", "hfref", "hfpef", "cardiac failure"]),
     "I10": ("hypertension", ["hypertension", "htn", "high blood pressure", "elevated blood pressure"]),
     "I12": ("hypertension", ["hypertension", "htn", "high blood pressure", "elevated blood pressure"]),
@@ -114,11 +120,26 @@ REQUIRES = {
 
 
 def _never_mentioned(note: str, code: str) -> str | None:
-    need = REQUIRES.get(code[:3])
-    if not need:
-        return None
     low = " " + note.lower() + " "
-    return None if any(re.search(r"\b" + re.escape(w.strip()) + r"\b", low) for w in need[1]) else need[0]
+    for name, words in REQUIRES_ALL.get(code[:3]) or ([REQUIRES[code[:3]]] if code[:3] in REQUIRES else []):
+        if not any(re.search(r"\b" + re.escape(w.strip()) + r"\b", low) for w in words):
+            return name
+    return None
+
+
+def _documented_as_written(note: str, code: str) -> str:
+    """The note states this code's own description word for word: the whole title (without "unspecified"), or the
+    distinctive part after "with" of a combination code. Returns the matched text, or "" when it does not."""
+    if code not in ICD10:
+        return ""
+    title = ICD10[code].title.lower()
+    whole = re.sub(r",?\s*unspecified\b", "", title).strip(" ,")
+    flat = re.sub(r"\s+", " ", note)
+    if len(whole.split()) >= 2:
+        m = re.search(r"\b" + re.escape(whole) + r"\b", flat, re.I)
+        if m:
+            return m.group(0)
+    return _as_written(note, code)
 
 
 def verify(note: str, proposed: list[str], llm: dict, date_of_service: str | None = None) -> dict:
@@ -146,6 +167,12 @@ def verify(note: str, proposed: list[str], llm: dict, date_of_service: str | Non
             if any(c.startswith("E10") for c in proposed) and not any(c.startswith("E11") for c in proposed):
                 out.append(_verdict("unsupported", code, "confirmed", "V3", "Z79.4 is not coded with type 1 diabetes"))
                 continue
+        written = _documented_as_written(note, code) if code in proposed else ""
+        if written:
+            out.append(_verdict("unsupported", code, "rejected", "V6",
+                                f"The note states {code}'s description as written ({ICD10[code].title.lower()})",
+                                written))
+            continue
         out.append(_verdict("unsupported", code, "unresolved", None, "no rule decides this objection; a coder will"))
     for code in llm.get("missing_codes") or []:
         if date_of_service:
