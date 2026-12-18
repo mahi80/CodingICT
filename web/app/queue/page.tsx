@@ -7,6 +7,7 @@ import ClaimExport from "@/components/ClaimExport";
 import Guidance from "@/components/Guidance";
 import QueryThread from "@/components/QueryThread";
 import ResultView from "@/components/ResultView";
+import SecondLook from "@/components/SecondLook";
 import { api, pct, type AuditEvent, type EncounterRow, type EncounterView, type ReviewAction } from "@/lib/api";
 
 type Catalog = Awaited<ReturnType<typeof api.catalog>>;
@@ -178,6 +179,7 @@ function Queue() {
           {view && view.status === "pending_review" && (
             <ReviewPanel view={view} catalog={catalog} onDone={(v) => { setView(v); load(); }} onSelect={(c, e) => setPick({ id: view.encounter_id, codes: c, em: e })} />
           )}
+          {view && <SecondLook id={view.encounter_id} key={`look-${view.encounter_id}`} />}
           {view && <QueryThread id={view.encounter_id} status={view.status} onOpen={(id) => { setSel(id); load(); }} />}
           {view && <Guidance view={view} codes={view.status === "pending_review" && pick?.id === view.encounter_id ? pick.codes : undefined} em={view.status === "pending_review" && pick?.id === view.encounter_id ? pick.em : undefined} />}
           {view && <ResultView view={view} />}

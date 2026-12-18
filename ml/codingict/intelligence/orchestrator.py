@@ -21,6 +21,17 @@ class PlanStep(BaseModel):
     why: str = Field(max_length=200)
 
 
+def _rule_spans(text: str, c: dict) -> list[dict]:
+    """Codes a guideline rule adds carry no model span. Find the note text the rule read, where it has one:
+    a BMI value for Z68 (rule R9)."""
+    import re
+    if str(c.get("code", "")).startswith("Z68"):
+        m = re.search(r"\bBMI\b[:\s]*\d{2}(\.\d)?", text, re.I)
+        if m:
+            return [{"start": m.start(), "end": m.end(), "text": m.group(0)}]
+    return []
+
+
 def plan_for_encounter(view: dict, date_of_service: str | None, market: str = "US") -> list[PlanStep]:
     r = view.get("result") or {}
     text = view.get("text") or ""
@@ -30,8 +41,15 @@ def plan_for_encounter(view: dict, date_of_service: str | None, market: str = "U
         if date_of_service and market == "US":  # ICD-10-CM editions are a US code set
             steps.append(PlanStep(tool="code_validity", why=f"{c['code']} valid on the date of service",
                                   input={"code": c["code"], "date_of_service": date_of_service}))
+        spans = c.get("evidence") or _rule_spans(text, c)
+        if c.get("source") == "rule" and not spans:
+            continue  # added by a guideline rule from other coded facts; the rule's audit entry is its support
         steps.append(PlanStep(tool="evidence_check", why=f"note text behind {c['code']}",
-                              input={"text": text, "code": c["code"], "spans": c.get("evidence") or []}))
+                              input={"text": text, "code": c["code"], "spans": spans}))
+    if codes and market == "US":
+        steps.append(PlanStep(tool="documentation_gap_detector", why="what the note does not say that the claim needs",
+                              input={"note": text, "codes": [{"code": c["code"], "evidence": c.get("evidence") or []}
+                                                             for c in codes]}))
     llm = r.get("llm") or {}
     if not llm.get("agree", True) and not llm.get("error") and market == "US":
         steps.append(PlanStep(tool="llm_objection_verifier", why="check the LLM's objections with explicit rules",
@@ -46,7 +64,7 @@ def plan_for_encounter(view: dict, date_of_service: str | None, market: str = "U
 def decide(view: dict, results: list[tuple[PlanStep, dict | None, dict | None]],
            date_of_service: str | None) -> tuple[Decision, list[str]]:
     reasons: list[str] = []
-    rejected, insufficient, clarify, human = [], [], [], []
+    rejected, insufficient, clarify, human, documentation = [], [], [], [], []
     for step, out, err in results:
         if err:
             (human if step.required else reasons).append(f"{step.tool} could not run ({err['kind']}): {step.why}")
@@ -63,6 +81,9 @@ def decide(view: dict, results: list[tuple[PlanStep, dict | None, dict | None]],
                 clarify.append(f"{out['code']}: the note states it only as uncertain")
             else:
                 insufficient.append(f"{out['code']}: no note text supports it")
+        elif step.tool == "documentation_gap_detector":
+            for g in out["gaps"]:
+                (documentation if g["severity"] == "query" else reasons).append(f"{g['kind']}: {g['detail']}")
         elif step.tool == "llm_objection_verifier" and out["standing"]:
             human.append("LLM objections no rule settles: " + ", ".join(out["standing"]))
     status = view.get("status")
@@ -72,6 +93,8 @@ def decide(view: dict, results: list[tuple[PlanStep, dict | None, dict | None]],
         return Decision.REJECTED_BY_VALIDATION, rejected + reasons
     if status in ("query_sent", "awaiting_query") or (view.get("waiting_on") == "query"):
         return Decision.NEEDS_DOCUMENTATION, ["A provider query is open"] + reasons
+    if documentation:
+        return Decision.NEEDS_DOCUMENTATION, documentation + reasons
     if clarify:
         return Decision.NEEDS_CLINICAL_CLARIFICATION, clarify + reasons
     if insufficient:

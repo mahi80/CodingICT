@@ -86,3 +86,12 @@ def test_flow_records_the_check_and_by_default_still_sends_to_review(pipe, tmp_p
 
     monkeypatch.setattr(ver, "verify", lambda *a: {"objections": [], "all_rejected": False, "standing": ["missing I10"]})
     assert ws.submit(encs[0].text, "autonomous-coding")["status"] == "pending_review"
+
+
+def test_free_text_objections_are_never_decided_by_a_rule():
+    """Seen live: the model put sentences in its code lists. Such an item stays with a coder, never 'rejected'."""
+    llm = {"unsupported_codes": ["Z79.4 IS NOT ALLOWED FOR TYPE 2 DIABETES"],
+           "missing_codes": ["I12.9 IS NOT NEEDED BUT E11.22 IS A MORE SPECIFIC CODE"], "em_agree": True}
+    r = verify(CASES["auto-endocrine"], ["E11.29", "Z79.4"], llm, "2026-12-01")
+    assert {o["outcome"] for o in r["objections"]} == {"unresolved"} and not r["all_rejected"]
+    assert len(r["standing"]) == 2

@@ -298,7 +298,15 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
 
 const body = (b: unknown) => ({ body: JSON.stringify(b) });
 
+export type SecondLook = {
+  encounter_id: string; decision: string; reasons: string[]; case_id: string | null;
+  plan: { tool: string; why: string; required: boolean }[];
+  trace: { id: string; steps: { tool: string; output: any; error: { kind: string; message: string } | null }[] };
+};
+
 export const api = {
+  secondLook: (id: string, dos?: string) =>
+    req<SecondLook>(`/intelligence/check/${encodeURIComponent(id)}${dos ? `?date_of_service=${dos}` : ""}`, { method: "POST" }),
   health: () => req<{ ok: boolean; models: string[]; default_model: string }>("/health"),
   catalog: () => req<{ icd10: { code: string; title: string; category: string }[]; em: { code: string; title: string }[] }>("/catalog"),
   palette: () => req<PaletteNode[]>("/palette"),

@@ -333,3 +333,24 @@ register(ToolSpec(name="payer_policy_retrieval",
                   input_model=RetrievalIn, output_model=RetrievalOut, markets=("US", "IN"), timeout_s=20,
                   retries=1, fn=lambda a: _retrieval_tool("payer_policy", a),
                   audit_event="tool.payer_policy_retrieval"))
+
+class GapsIn(BaseModel):
+    note: str = Field(max_length=200_000)
+    codes: list[dict] = Field(max_length=100)
+
+
+class GapsOut(BaseModel):
+    gaps: list[dict]
+    blocking: int
+
+
+def _gaps(a: GapsIn) -> dict:
+    from .documentation import find_gaps
+    g = find_gaps(a.note, a.codes)
+    return {"gaps": g, "blocking": sum(1 for x in g if x["severity"] == "query")}
+
+
+register(ToolSpec(name="documentation_gap_detector", description="What the note does not say that the claim needs "
+                  "(specificity, laterality, conflicting or uncertain diagnoses), each with a neutral provider-query "
+                  "draft. Never edits the note.", input_model=GapsIn, output_model=GapsOut, markets=("US",),
+                  timeout_s=5, retries=1, fn=_gaps, audit_event="tool.documentation_gap_detector"))
