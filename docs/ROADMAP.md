@@ -53,7 +53,8 @@ Work that costs nothing and needs no partner comes first within the priorities:
    - a read-access audit log;
    - encrypted, off-platform backups with a scheduled restore drill;
    - alerting;
-   - draft policies and a HIPAA risk-analysis template.
+   - ~~draft policies and a HIPAA risk-analysis template~~ drafted 18 Dec 2026 in `docs/policies/`, awaiting the
+     owner's approval.
 
    Done 18 Dec 2026: dependency scanning and secret scanning in CI, the read-access audit log, encrypted backups, and
    branch protection requiring all six CI checks.
