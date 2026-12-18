@@ -39,11 +39,14 @@ def _workspaces() -> list:
 
 def _loop(every: float) -> None:
     while not _stop.wait(every):
+        from . import ops_alerts
         for w in _workspaces():
             try:
+                ops_alerts.check_integrity(w.root)
                 run_once(w, _market(w.root))
             except Exception as e:  # noqa: BLE001 - never kill the worker; the next tick tries again
-                print(f"assurance worker: {type(e).__name__}: {e}", flush=True)
+                print(f"assurance worker: {type(e).__name__}", flush=True)
+                ops_alerts.worker_failed(w.root, "assurance", e)
 
 
 def _start() -> None:
@@ -65,6 +68,8 @@ def _report(week: str | None) -> dict:
     try:
         return weekly(ws().root, week)
     except TamperedError as e:
+        from . import ops_alerts
+        ops_alerts.raise_alert(ws().root, "integrity.assurance", "critical", "assurance log altered", str(e), "integrity")
         raise HTTPException(409, f"{e}: the assurance log has been altered; investigate before trusting it") from e
 
 

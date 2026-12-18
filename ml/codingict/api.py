@@ -550,7 +550,36 @@ def access_audit(record: str | None = None, actor: str | None = None, limit: int
     try:
         return access_log.query(ws().root, record, actor, max(1, min(limit, 5000)))
     except TamperedError as e:
+        from . import ops_alerts
+        ops_alerts.raise_alert(ws().root, "integrity.audit", "critical", "access log altered", str(e), "integrity")
         raise HTTPException(409, f"{e}: the access log has been altered; investigate before trusting it") from e
+
+
+@app.get("/ops/alerts")
+def ops_alerts_list(open_only: bool = False, x_user_email: str | None = Header(default=None)) -> dict:
+    """Operational alerts for this workspace (admins): open ones first, then recent."""
+    _admin_gate(x_user_email)
+    from . import ops_alerts
+    rows = sorted(ops_alerts.state(ws().root).values(), key=lambda a: (not a["open"], -a["last"]))
+    return {"alerts": [a for a in rows if a["open"] or not open_only][:200],
+            "open": sum(a["open"] for a in rows), "channels": {
+                "webhook": bool(os.environ.get("ALERT_WEBHOOK_URL")),
+                "email": bool(os.environ.get("SMTP_HOST") and os.environ.get("ALERT_FROM") and os.environ.get("ALERT_TO"))}}
+
+
+class ResolveAlert(BaseModel):
+    key: str = Field(min_length=1, max_length=120)
+    note: str = Field(min_length=3, max_length=1000)
+
+
+@app.post("/ops/alerts/resolve")
+def ops_alerts_resolve(body: ResolveAlert, x_user_email: str | None = Header(default=None)) -> dict:
+    _admin_gate(x_user_email)
+    from . import ops_alerts
+    try:
+        return ops_alerts.resolve(ws().root, body.key, (x_user_email or "local-user").lower(), body.note)
+    except KeyError as e:
+        raise HTTPException(409, f"no open alert {body.key}") from e
 
 
 @app.get("/encounters/{eid}/audit")

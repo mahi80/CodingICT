@@ -157,6 +157,12 @@ shared/persistent and `DATABASE_URL` points to managed PostgreSQL.
   `GET /tpa/alerts`.
 - **PostgreSQL:** monitor connections against `CODINGICT_DB_POOL`, schema `codingict` size and
   backups. The API creates its tables/schema on use; back up before schema-changing upgrades.
+- **Alerts:** set `ALERT_WEBHOOK_URL` (a Slack or Teams incoming webhook works; add `ALERT_WEBHOOK_SECRET` to sign
+  requests) and/or `SMTP_HOST`, `ALERT_FROM`, `ALERT_TO`. Open alerts are on the QA audit page and at
+  `GET /ops/alerts`. Each has a key: `assurance.demoted.<family>` (restore the family once fixed),
+  `integrity.<log>` (an audit or assurance log was altered: treat as a security incident, do not resolve until
+  investigated), `outbox.dead` (fix the receiver, requeue the messages), `worker.<name>` (read the API logs).
+  Resolve with a note saying what was done; the same alert is raised again if the problem returns.
 - **Model/rules:** model promotion only moves `champion.json` after the promotion gate. Published rule
   versions are immutable; create a new version and retire/supersede the old one.
 
