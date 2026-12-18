@@ -13,15 +13,25 @@ def _alert_loop(every: float) -> None:
     from .tpa.alerts import Sent, run
     while True:
         _t.sleep(every)
-        try:
-            from .api import _shared_ws
-            root = _shared_ws().root
-            run(_claims(str(root)), Sent(root / "alerts.sqlite"))
-            from .tpa.letters import email_sender
-            sender = email_sender()
-            _claims(str(root)).dispatch({"email": sender} if sender else {})
-        except Exception:  # never kill the worker; the next run retries
-            pass
+        for root in _desk_roots():
+            try:
+                run(_claims(str(root)), Sent(root / "alerts.sqlite"))
+                from .tpa.letters import email_sender
+                sender = email_sender()
+                _claims(str(root)).dispatch({"email": sender} if sender else {})
+            except Exception:  # never kill the worker; the next run retries
+                pass
+
+
+def _desk_roots() -> list:
+    """Every workspace that holds a desk: the shared one and, in multi-tenant mode, each tenant's own folder, so one
+    tenant's deadlines and letters are handled in that tenant's store and never in another's."""
+    from . import tenant as tenancy
+    from .api import ARTIFACTS, _shared_ws
+    roots = [_shared_ws().root]
+    if tenancy.enabled() and (ARTIFACTS / "tenants").is_dir():
+        roots += sorted(p for p in (ARTIFACTS / "tenants").iterdir() if (p / "tpa.sqlite").exists())
+    return roots
 
 
 def _start_alerts() -> None:
