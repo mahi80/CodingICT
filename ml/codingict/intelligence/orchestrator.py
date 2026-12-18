@@ -21,6 +21,17 @@ class PlanStep(BaseModel):
     why: str = Field(max_length=200)
 
 
+def _rule_spans(text: str, c: dict) -> list[dict]:
+    """Codes a guideline rule adds carry no model span. Find the note text the rule read, where it has one:
+    a BMI value for Z68 (rule R9)."""
+    import re
+    if str(c.get("code", "")).startswith("Z68"):
+        m = re.search(r"\bBMI\b[:\s]*\d{2}(\.\d)?", text, re.I)
+        if m:
+            return [{"start": m.start(), "end": m.end(), "text": m.group(0)}]
+    return []
+
+
 def plan_for_encounter(view: dict, date_of_service: str | None, market: str = "US") -> list[PlanStep]:
     r = view.get("result") or {}
     text = view.get("text") or ""
@@ -30,8 +41,11 @@ def plan_for_encounter(view: dict, date_of_service: str | None, market: str = "U
         if date_of_service and market == "US":  # ICD-10-CM editions are a US code set
             steps.append(PlanStep(tool="code_validity", why=f"{c['code']} valid on the date of service",
                                   input={"code": c["code"], "date_of_service": date_of_service}))
+        spans = c.get("evidence") or _rule_spans(text, c)
+        if c.get("source") == "rule" and not spans:
+            continue  # added by a guideline rule from other coded facts; the rule's audit entry is its support
         steps.append(PlanStep(tool="evidence_check", why=f"note text behind {c['code']}",
-                              input={"text": text, "code": c["code"], "spans": c.get("evidence") or []}))
+                              input={"text": text, "code": c["code"], "spans": spans}))
     if codes and market == "US":
         steps.append(PlanStep(tool="documentation_gap_detector", why="what the note does not say that the claim needs",
                               input={"note": text, "codes": [{"code": c["code"], "evidence": c.get("evidence") or []}

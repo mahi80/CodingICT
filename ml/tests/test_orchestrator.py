@@ -95,3 +95,16 @@ def test_end_to_end_on_a_showcase_note_through_the_api(tmp_path, monkeypatch):
         assert c.post("/intelligence/check/nope").status_code == 404
     finally:
         api.ws.cache_clear()
+
+
+def test_rule_added_codes_use_the_text_the_rule_read():
+    """Seen live: Z68.41 added by rule R9 from 'BMI 41.4' was called unsupported because the rule carries no span."""
+    note = "VITALS: BP 160/72, BMI 41.4\nASSESSMENT: severe obesity due to excess calories."
+    view = {"status": "finalized", "text": note, "result": {"codes": [
+        {"code": "Z68.41", "source": "rule", "rule": "R9", "evidence": []},
+        {"code": "Z79.84", "source": "rule", "rule": "R8", "evidence": []}]}}
+    plan = plan_for_encounter(view, None)
+    ev = [p for p in plan if p.tool == "evidence_check"]
+    assert [p.input["code"] for p in ev] == ["Z68.41"] and ev[0].input["spans"][0]["text"].startswith("BMI 41")
+    out = check_encounter(view, actor="a", permissions=ALL, market="US")
+    assert out["decision"] == Decision.READY_FOR_AUTHORIZED_WORKFLOW.value, out["reasons"]
