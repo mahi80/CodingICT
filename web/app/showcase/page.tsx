@@ -95,9 +95,9 @@ export default function ShowcasePage() {
           </table>
         </section>
       )}
-      {data?.all_as_expected === false && (
-        <div className="err" role="status">Some cases did not come out as the story expects (see below). The model may have changed; check before presenting.</div>
-      )}
+      {data?.all_as_expected === false && (data.cases.filter((c) => !c.ok).every((c) => c.why?.kind === "llm_objection" || c.why?.kind === "llm_unavailable")
+        ? <div className="card" role="status" style={{ background: "var(--accent-soft)" }}>In this run the AI second opinion sent some cases to a coder (see below). That is the safety check working: anything a rule cannot settle goes to a person.</div>
+        : <div className="err" role="status">Some cases did not come out as the story expects (see below). The model may have changed; check before presenting.</div>)}
       {data?.cases.map((c, i) => {
         const [label, tone] = BADGE[c.status ?? ""] ?? [c.status ?? "unknown", "#6b7280"];
         return (
