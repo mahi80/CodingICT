@@ -6,7 +6,7 @@ import { useCallback, useEffect, useState } from "react";
 import Avatar, { type Mood } from "@/components/Avatar";
 
 type Case = {
-  key: string; title: string; story: string; expect: string; encounter_id: string; got: string; ok: boolean;
+  key: string; title: string; story: string; expect: string; encounter_id: string; got: string; ok: boolean; why?: { kind: string; text: string };
   status: string | null; reply?: string; payable?: number | null;
 };
 type Check = { check: string; level: "green" | "amber" | "red"; detail: string; ms: number };
@@ -109,7 +109,12 @@ export default function ShowcasePage() {
             <p style={{ margin: 0 }}>{c.story}</p>
             <p className="muted" style={{ margin: 0 }}><strong>Do:</strong> {DO[c.expect]?.(c)}</p>
             {c.payable != null && <p className="muted" style={{ margin: 0 }}>Estimated payable in this run: {c.payable.toLocaleString("en-IN", { minimumFractionDigits: 2 })}</p>}
-            {!c.ok && <div className="err" role="status">Expected {c.expect}, got {c.got}.</div>}
+            {!c.ok && (c.why?.kind === "llm_objection" || c.why?.kind === "llm_unavailable"
+              ? <div className="card" role="status" style={{ background: "var(--accent-soft)", margin: 0 }}>
+                  <strong>This run went to a coder.</strong> {c.why.text} The AI&apos;s answers vary from run to run; anything a
+                  rule cannot settle always goes to a person. Open it to see the objection, or reset to run again.
+                </div>
+              : <div className="err" role="status">Expected {c.expect}, got {c.got}.{c.why ? ` ${c.why.text}` : ""}</div>)}
             <div className="row"><a className="primary" href={open(c)}>Open</a><span className="muted">{c.encounter_id}</span></div>
           </section>
         );

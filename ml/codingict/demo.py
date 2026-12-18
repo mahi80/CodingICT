@@ -78,6 +78,8 @@ def seed(ws, flow_id: str = "autonomous-coding") -> dict:
                     ws.review(eid, "reject", note=spec["query"]["question"], reviewer=ACTOR)
                     status = (ws.view(eid) or {}).get("status")
                 rec.update(got=status, ok=status == "query_sent", reply=spec["query"]["reply"])
+        if not rec["ok"] and rec.get("encounter_id"):
+            rec["why"] = why_a_coder(ws, rec["encounter_id"])
         out.append(rec)
     claims = seed_claims(ws, out, spec, (load(ws) or {}).get("claims") or [])
     m = {"created": time.time(), "date_of_service": dos, "synthetic": True, "cases": out, "claims": claims,
@@ -166,3 +168,23 @@ def seed_claims(ws, cases: list[dict], spec: dict, before: list[dict] | None = N
     except Exception as e:
         add("india-cashless", "India cashless claim", "Could not prepare the cashless claim.", "/tpa", "error", False, error=str(e)[:200])
     return out
+
+
+def why_a_coder(ws, eid: str) -> dict:
+    """When a case the story expects to go straight through stops at a coder, say why in plain words. With a live AI
+    second opinion this happens: its answers vary run to run, and an objection no cited rule settles must go to a
+    person. That is the safety design working, so the showcase explains it rather than calling it an error."""
+    v = ws.view(eid) or {}
+    r = v.get("result") or {}
+    llm = r.get("llm") or {}
+    ver = llm.get("verification") or {}
+    settled = [f"{o['code']} ({o['rule']})" for o in ver.get("objections") or [] if o.get("outcome") == "rejected"]
+    standing = list(ver.get("standing") or [])
+    if llm.get("error"):
+        return {"kind": "llm_unavailable", "text": "The AI second opinion was unavailable, so a coder decides."}
+    if standing:
+        return {"kind": "llm_objection", "standing": standing, "settled": settled,
+                "text": "The AI second opinion raised " + ", ".join(standing) + ", which no cited rule settles, so a "
+                        "coder decides." + (f" Settled by rules: {', '.join(settled)}." if settled else "")}
+    reasons = [x for x in r.get("reasons") or [] if not str(x).startswith(("LLM", "Independent check"))]
+    return {"kind": "other", "text": (reasons[0] if reasons else f"It stopped at {v.get('status')}.")[:300]}
