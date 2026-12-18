@@ -4,7 +4,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from .classify import classify
-from .layout import LayoutEngine, default_engine
+from .layout import default_engine
 from .normalise import normalise
 from .secure import check, store_original
 

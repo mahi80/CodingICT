@@ -25,7 +25,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
-from .codes import ICD10, bmi_code
+from .codes import bmi_code
 
 CKD = {"N18.1", "N18.2", "N18.30", "N18.31", "N18.32", "N18.4"}  # stages 1-4: HTN combination codes
 CKD_ANY = CKD | {"N18.5", "N18.6", "N18.9"}

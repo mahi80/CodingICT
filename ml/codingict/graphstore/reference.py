@@ -103,7 +103,7 @@ def excludes1_edges(year: int, codes: dict[str, dict] | None = None,
                 if dst == src or (src, dst, note) in seen:
                     continue
                 seen.add((src, dst, note))
-                digest = hashlib.sha1(f"{src}|{dst}|{note}".encode()).hexdigest()[:10]
+                digest = hashlib.sha1(f"{src}|{dst}|{note}".encode(), usedforsecurity=False).hexdigest()[:10]
                 out.append({
                     "id": f"excludes1:{fiscal}:{src}:{dst}:{digest}",
                     "source": src, "target": dst, "rel": "EXCLUDES1", "domain": "coding",

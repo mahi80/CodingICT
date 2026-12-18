@@ -33,7 +33,7 @@ def _f(x) -> str:
 
 
 def _h(t: str) -> str:
-    return hashlib.sha1(" ".join(t.split()).encode()).hexdigest()
+    return hashlib.sha1(" ".join(t.split()).encode(), usedforsecurity=False).hexdigest()
 
 
 def _final(pipe: CodingPipeline, text: str, p_t: np.ndarray, p_b: np.ndarray) -> tuple[frozenset, str | None]:

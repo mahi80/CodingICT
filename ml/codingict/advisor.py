@@ -47,7 +47,6 @@ def recommend(view: dict, codes: list[str], em: str | None) -> list[dict]:
     r = view.get("result") or {}
     items: list[dict] = []
     chosen = {c["code"]: c for c in r.get("codes", [])}
-    known = {c["code"]: c.get("title", "") for c in r.get("codes", []) + r.get("candidates", [])}
     sel = list(dict.fromkeys(codes))
 
     def add(level, title, why, code=None, action=None):

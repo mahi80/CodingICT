@@ -14,7 +14,6 @@ gate (rl.promotion_decision) still decides whether it may replace the champion.
 """
 from __future__ import annotations
 
-import itertools
 import time
 from dataclasses import dataclass
 

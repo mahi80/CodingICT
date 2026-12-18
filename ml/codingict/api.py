@@ -58,7 +58,7 @@ from .flow_versions_api import router as flow_versions_router
 from .intake_api import router as intake_router
 from .refdata_api import router as refdata_router
 from .llm import LLMSettings, draft_query
-from .users import UserStore, admin_emails, permissions_for, role_for
+from .users import UserStore, permissions_for
 
 ARTIFACTS = Path(os.environ.get("CODINGICT_ARTIFACTS", Path(__file__).resolve().parents[2] / "artifacts"))
 DEFAULT_MODEL = os.environ.get("CODINGICT_MODEL", "synthetic-v1")
