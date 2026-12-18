@@ -89,8 +89,8 @@ THREAT_MODEL = (
      "take under row-level security, checked against the database's own row counts (pg_dump for a login that is not "
      "bound), and a confirmation gate; backup_restore_drill.sh exercises the artifact and database paths",
      "status": "implemented_with_limits", "evidence": "scripts/state_backup.sh, scripts/state_restore.sh, "
-     "ml/codingict/backup.py, ml/tests/test_backup.py; not scheduled and no off-platform store chosen; a table over "
-     "about 230 MB cannot be counted exactly and needs pg_dump with an unbound role"},
+     "ml/codingict/backup.py, ml/tests/test_backup.py; not scheduled and no off-platform store chosen; a table of "
+     "more than 16 million rows cannot be counted exactly and needs pg_dump with an unbound role"},
     {"id": "T09", "threat": "PHI is kept longer than the retention policy allows",
      "surface": "originals/, jobs/, e2e/, datasets/ under the artifacts directory", "mitigation": "retention "
      "schedule with dry-run plan and confirm-gated purge; operational sweep is scheduled by the operator",

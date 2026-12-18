@@ -20,16 +20,18 @@ The files hold every tenant's rows in the clear. They are written for their owne
 leave the host (scripts/state_backup.sh does, with BACKUP_AGE_RECIPIENT).
 
 How it knows no tenant was left out. The tenants it reads are those it can find: the shared workspace, the tenant
-folders under the artifacts directory, tenant ids kept in tables without row-level security, the email domains of
-the people who sign in, and any named with --tenant. A tenant none of those name would be missed without a trace.
-So for every tenant table the rows written are compared with the database's own count of the table (ANALYZE, which
-row-level security does not bind). That count is exact when ANALYZE reads the whole table, which it does up to
-300 x default_statistics_target pages (30,000 pages, about 230 MB, by default). The backup fails when the two differ,
-when the table changed while it was being read, or when the table is too large to count this way; --allow-unverified
-keeps such a backup, and the manifest then says which tables were not checked. The count is taken just before and
-just after the rows are read, so run the backup at a quiet moment: rows added and removed again in between could hide
-a missing tenant that holds exactly as many. On a busy or very large database, use pg_dump with a role that
-row-level security does not bind.
+folders under the artifacts directory, the register of tenants and tenant ids kept in tables without row-level
+security, the email domains of the people who sign in, and any named with --tenant. A tenant none of those name
+would be missed without a trace. So for every tenant table the rows written are compared with the database's own
+count of the table, which row-level security does not bind. ANALYZE gives that count exactly when it reads the whole
+table, which it does up to 300 x default_statistics_target pages (30,000 pages, about 230 MB, by default). A larger
+table is counted by VACUUM with page skipping disabled, which visits every page; on a large table that takes time,
+twice. The backup fails when count and rows differ, when the table changed while it was being read, or when the
+table could not be counted (more than 16 million rows, or owned by another role); --allow-unverified keeps such a
+backup, and the manifest then says which tables were not checked. The count is taken just before and just after the
+rows are read, so run the backup at a quiet moment: rows added and removed again in between could hide a missing
+tenant that holds exactly as many. On a busy or very large database, use pg_dump with a role that row-level security
+does not bind.
 
 Restore runs in one transaction: tables, rows, sequences, then indexes, constraints and row-level security. Before
 it commits it checks that every table took the rows the manifest counts, that the schema it made is the one the
@@ -61,6 +63,7 @@ from pathlib import Path
 
 FORMAT = 1
 DEFAULT_TENANT = "default"
+UNASSIGNED = "unassigned"        # db.UNASSIGNED: saved flow rows whose encounter is gone are kept under this tenant
 NOT_BOUND = 3                    # exit status of `bound` when row-level security does not bind the login
 _IDENT = re.compile(r"^[a-z_][a-z0-9_]{0,62}$")
 _TENANT = re.compile(r"^[a-z0-9][a-z0-9-]{0,59}$")
@@ -336,19 +339,34 @@ def find_tenants(conn, cat: dict, artifacts: Path | None, named: tuple[str, ...]
 
 
 def _counts(conn, schema: str, tables: list[str]) -> dict[str, dict]:
-    """The database's own count of each table's rows, which row-level security does not bind: ANALYZE reads the table
-    itself. `exact` says whether it read all of it: it samples as many pages as the largest statistics target among
-    the table's columns asks for (300 times that, and never fewer than 100), and counts every row on each of them."""
+    """The database's own count of each table's rows, which row-level security does not bind, because the database
+    takes it from the table itself. Two ways, and `exact` says whether either read the whole table:
+
+    ANALYZE samples as many pages as the largest statistics target among the table's columns asks for (300 times
+    that, and never fewer than 100) and counts every row on each of them. A table that fits is read whole.
+
+    A larger table is counted by VACUUM with page skipping disabled, which visits every page. It is asked to leave
+    indexes, the table's end and its TOAST table alone: the count is all that is wanted from it.
+
+    Run this outside a transaction: VACUUM refuses to run inside one."""
     ns, out = _ns(conn, schema), {}
-    for t in tables:
-        conn.execute(f"ANALYZE {q(schema)}.{q(t)}")              # only the table's owner may: anyone else is skipped with a warning
-        pages, rows, mine, sampled = conn.execute(
+
+    def stats(t: str):
+        return conn.execute(
             "SELECT c.relpages, c.reltuples, pg_has_role(c.relowner, 'USAGE'), "
             "greatest(100, 300 * coalesce((SELECT max(CASE WHEN a.attstattarget IS NULL OR a.attstattarget < 0 "
             "THEN current_setting('default_statistics_target')::int ELSE a.attstattarget END) "
             "FROM pg_attribute a WHERE a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped), 0)) "
             "FROM pg_class c WHERE c.relnamespace = %s AND c.relname = %s", (ns, t)).fetchone()
-        out[t] = {"rows": int(rows), "pages": int(pages), "exact": bool(mine) and 0 <= rows < EXACT_ROWS and pages <= sampled}
+    for t in tables:
+        conn.execute(f"ANALYZE {q(schema)}.{q(t)}")              # only the table's owner may: anyone else is skipped with a warning
+        pages, rows, mine, sampled = stats(t)
+        whole, by = pages <= sampled, "ANALYZE"
+        if mine and not whole:
+            conn.execute(f"VACUUM (DISABLE_PAGE_SKIPPING, INDEX_CLEANUP OFF, TRUNCATE OFF, PROCESS_TOAST OFF) {q(schema)}.{q(t)}")
+            pages, rows, mine, _ = stats(t)
+            whole, by = True, "VACUUM"
+        out[t] = {"rows": int(rows), "pages": int(pages), "exact": bool(mine) and whole and 0 <= rows < EXACT_ROWS, "by": by}
     return out
 
 
@@ -411,6 +429,7 @@ def _dump(out: Path, url: str | None, schema: str, artifacts: Path | None, tenan
             conn.execute(f"SET LOCAL search_path TO {q(schema)}")
             cat = catalog(conn, schema)
             who = find_tenants(conn, cat, artifacts, tenants)
+            reading = who + [UNASSIGNED] if UNASSIGNED not in who else who      # rows no workspace owns are backed up too
             tables = {}
             for name, t in cat["tables"].items():
                 if t["bound"]:
@@ -419,7 +438,7 @@ def _dump(out: Path, url: str | None, schema: str, artifacts: Path | None, tenan
                 digest, total = hashlib.sha256(), 0
                 per_tenant = {} if t["bound"] else None             # a table read whole has no tenant-by-tenant count
                 with _private(out / "data" / f"{name}.copy") as f:
-                    for tenant in (who if t["bound"] else [None]):
+                    for tenant in (reading if t["bound"] else [None]):
                         if tenant is not None:
                             conn.execute("SELECT set_config('app.tenant', %s, true)", (tenant,))
                         rows = 0
@@ -440,6 +459,8 @@ def _dump(out: Path, url: str | None, schema: str, artifacts: Path | None, tenan
             server = conn.execute("SHOW server_version").fetchone()[0]
             given = grants(conn, schema)
         after = _counts(conn, schema, bound)
+    if UNASSIGNED not in who and any(UNASSIGNED in (t["per_tenant"] or {}) for t in tables.values()):
+        who = sorted(who + [UNASSIGNED])
 
     unverified, short = [], []
     for name, t in tables.items():
@@ -448,8 +469,8 @@ def _dump(out: Path, url: str | None, schema: str, artifacts: Path | None, tenan
             continue
         b, a = before[name], after[name]
         if not (b["exact"] and a["exact"]):
-            t["checked"] = (f"NOT CHECKED: the database could not count this table exactly for this login (it is too large, at "
-                            f"{a['pages']} pages, or this login does not own it); {t['rows']} rows were read")
+            t["checked"] = (f"NOT CHECKED: the database could not count this table exactly for this login (it holds more than "
+                            f"{EXACT_ROWS:,} rows, or this login does not own it); {t['rows']} rows were read")
         elif b["rows"] != a["rows"]:
             t["checked"] = (f"NOT CHECKED: the table changed while the backup ran (the database counted {b['rows']} rows before "
                             f"and {a['rows']} after; {t['rows']} were read). Run the backup again at a quiet moment")

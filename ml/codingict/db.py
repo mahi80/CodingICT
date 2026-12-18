@@ -262,6 +262,19 @@ class DB:
         from langgraph.checkpoint.postgres import PostgresSaver
         saver = PostgresSaver(tenant_view(postgres_pool(self.url, self.schema, dict_rows=True), self.current_tenant))
         saver.setup()
+        ready = (self.url, self.schema, "setup:checkpoints")
+        with _READY_LOCK:
+            done = ready in _READY
+        if not done:
+            try:
+                secure_checkpoints(self.pool, self.schema)
+            except Exception as e:  # noqa: BLE001 - flows run as they did before; the preflight report shows the tables as open
+                import logging
+                logging.getLogger(__name__).error(
+                    "the flow checkpoint tables could not be put under row-level security (%s): %s", type(e).__name__, e)
+            else:
+                with _READY_LOCK:
+                    _READY.add(ready)
         return saver
 
 
@@ -319,6 +332,84 @@ def apply_rls(pool, schema: str, tables: list[str], column: str = "tenant_id") -
                     conn.execute(sql)
             emitted += statements
     return emitted
+
+
+CHECKPOINT_TABLES = ("checkpoints", "checkpoint_blobs", "checkpoint_writes")
+UNASSIGNED = "unassigned"       # the tenant of a saved thread whose id names no tenant: kept, shown to no workspace
+_THREAD_TENANT = "^[a-z0-9][a-z0-9-]{0,59}:"      # the front of a thread id that names a tenant (tenant.root_for's rule)
+# Tables that every tenant's sign-in or routing reads before a tenant is known. They are shared on purpose.
+SHARED_TABLES = frozenset({"users", "checkpoint_migrations", "organisations", "organisation_memberships",
+                           "organisation_service_accounts", "tenants", "tenant_members", "tenant_events"})
+
+
+def secure_checkpoints(pool, schema: str) -> dict:
+    """Put the flow saver's tables (LangGraph's checkpoints, their blobs and their pending writes) under the tenant
+    policy. They hold the saved state of every paused note, its text included.
+
+    The first time, in one transaction: each table gets a tenant_id; every saved row takes the tenant its thread id
+    names; from then on the column fills itself from the tenant the connection names (the saver's connections name
+    it: tenant_view), and row-level security is enabled and forced as on every other tenant table.
+
+    A thread id names its tenant: graph.Workspace saves a thread as "<tenant>:<encounter id>", or as the bare
+    encounter id in the shared workspace. An id with a colon whose front part cannot be a tenant goes to no workspace
+    (UNASSIGNED): it is kept, and shown to nobody. Returns what was done; nothing when the tables were secured."""
+    if not _SCHEMA_OK.match(schema):
+        raise ValueError(f"invalid schema identifier: {schema!r}")
+    out = {"secured": [], "assigned": 0, "unassigned": 0}
+
+    def name(table: str) -> str:
+        return f'"{schema}"."{table}"'
+
+    def done(conn) -> bool:
+        return all(_secured(conn, schema, t) for t in CHECKPOINT_TABLES)
+
+    with pool.connection() as conn:
+        if done(conn):
+            return out
+        with conn.transaction():
+            conn.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", (f"{schema}:checkpoint-tenants",))
+            if done(conn):                              # another process did it while this one waited
+                return out
+            for t in CHECKPOINT_TABLES:
+                conn.execute(f"ALTER TABLE {name(t)} ADD COLUMN IF NOT EXISTS tenant_id TEXT")
+                out["unassigned"] += conn.execute(
+                    f"UPDATE {name(t)} SET tenant_id = %s WHERE tenant_id IS NULL AND position(':' in thread_id) > 0 "
+                    f"AND thread_id !~ %s", (UNASSIGNED, _THREAD_TENANT)).rowcount
+                out["assigned"] += conn.execute(
+                    f"UPDATE {name(t)} SET tenant_id = CASE WHEN position(':' in thread_id) > 0 THEN split_part(thread_id, ':', 1) "
+                    "ELSE %s END WHERE tenant_id IS NULL", (DEFAULT_TENANT,)).rowcount
+                for sql in (f"ALTER TABLE {name(t)} ALTER COLUMN tenant_id SET DEFAULT current_setting('app.tenant', true)",
+                            f"ALTER TABLE {name(t)} ALTER COLUMN tenant_id SET NOT NULL",
+                            f"ALTER TABLE {name(t)} ENABLE ROW LEVEL SECURITY",
+                            f"ALTER TABLE {name(t)} FORCE ROW LEVEL SECURITY",
+                            f"DROP POLICY IF EXISTS {RLS_POLICY} ON {name(t)}",
+                            f"CREATE POLICY {RLS_POLICY} ON {name(t)} FOR ALL "
+                            "USING (tenant_id = current_setting('app.tenant', true)) "
+                            "WITH CHECK (tenant_id = current_setting('app.tenant', true))",
+                            f"COMMENT ON POLICY {RLS_POLICY} ON {name(t)} IS '{RLS_MARK}'"):
+                    conn.execute(sql)
+                out["secured"].append(t)
+    if out["unassigned"]:
+        import logging
+        logging.getLogger(__name__).warning(
+            "%d saved flow rows have a thread id that names no tenant; they are kept under the tenant %r and shown to no "
+            "workspace", out["unassigned"], UNASSIGNED)
+    return out
+
+
+def rls_report(pool, schema: str) -> dict:
+    """Which tables of the schema the database itself keeps tenants apart in: `secured` (row-level security on and
+    forced, with the tenant policy), `shared` (shared on purpose: SHARED_TABLES) and `open` (anything else)."""
+    with pool.connection() as conn:
+        rows = conn.execute(
+            "SELECT c.relname, c.relrowsecurity AND c.relforcerowsecurity AND EXISTS (SELECT 1 FROM pg_policy p "
+            "WHERE p.polrelid = c.oid AND p.polname = %s AND obj_description(p.oid, 'pg_policy') LIKE %s) "
+            "FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = %s AND c.relkind = 'r' ORDER BY 1",
+            (RLS_POLICY, RLS_MARK + "%", schema)).fetchall()
+    out: dict[str, list[str]] = {"secured": [], "shared": [], "open": []}
+    for table, secured in rows:
+        out["secured" if secured else "shared" if table in SHARED_TABLES else "open"].append(table)
+    return out
 
 
 def tenant_view(pool, tenant):

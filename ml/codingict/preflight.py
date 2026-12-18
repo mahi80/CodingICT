@@ -92,8 +92,20 @@ def run(ws) -> dict:
         gaps = [r["item"] for r in m["profile"]["readiness"] if r["status"] == "not_built"]
         return ("amber" if gaps else "green"), f"{m['profile']['name']}" + (f"; not built yet: {', '.join(gaps)}" if gaps else "")
 
+    def isolation():
+        conn = ws.conn
+        if conn.kind != "postgres":
+            return "amber", ("SQLite files, one set for each workspace: only the folder keeps tenants apart. "
+                             "Row-level security needs PostgreSQL (DATABASE_URL)")
+        from .db import rls_report
+        r = rls_report(conn.pool, conn.schema)
+        if r["open"]:
+            return "red", f"tables the database does not keep tenants apart in: {', '.join(r['open'])}"
+        return "green", (f"row-level security on {len(r['secured'])} tables; shared on purpose (read before a tenant is known): "
+                         f"{', '.join(r['shared']) or 'none'}")
+
     checks = [_check(n, f) for n, f in [("Market", market), ("Model", model), ("Coding", coding), ("OCR", ocr), ("Bill estimate", estimate),
                                          ("Showcase", showcase), ("Send to billing", billing), ("Vision OCR", vision),
-                                         ("LLM second opinion", llm)]]
+                                         ("LLM second opinion", llm), ("Tenant isolation", isolation)]]
     worst = "red" if any(c["level"] == "red" for c in checks) else "amber" if any(c["level"] == "amber" for c in checks) else "green"
     return {"overall": worst, "checks": checks, "at": time.time()}
