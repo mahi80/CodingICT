@@ -156,11 +156,20 @@ artifacts/champion.json   {"model": "<name>", "previous": ..., "promoted_at": ..
 
 | Data | Where |
 |---|---|
-| encounters index, audit events, sign-in approvals, LangGraph checkpoints (paused review threads) | PostgreSQL when `DATABASE_URL` is set (schema `CODINGICT_DB_SCHEMA`, default `codingict`; `PostgresSaver`), else SQLite files |
-| models, flows, coder feedback (`feedback.jsonl`), training jobs | the artifacts disk: training subprocesses read them as files |
+| encounters index, audit events, sign-in approvals, organisations and memberships, the case registry, document extractions, LangGraph checkpoints (paused review threads) | PostgreSQL when `DATABASE_URL` is set (schema `CODINGICT_DB_SCHEMA`, default `codingict`; `PostgresSaver`), else SQLite files |
+| QA audit sample, billing outbox, TPA alert records, intake cases | PostgreSQL when `DATABASE_URL` is set, since 18 Dec 2026: tables `qa_items`, `billing_outbox`, `tpa_alerts_sent`, `intake_cases`, with the tenant in every key and row-level security. The workspace's old SQLite file is carried over once. Else a SQLite file in the workspace |
+| US claims (`us_claims.sqlite`), India TPA claims (`tpa.sqlite`) | **Still a SQLite file in the workspace even when PostgreSQL is configured.** These are the next to move |
+| assurance log and pause switches | a hash-chained file by default; PostgreSQL behind database roles with `ASSURANCE_DATABASE_URL` |
+| models, flows, coder feedback (`feedback.jsonl`), training jobs, policy and customer-setup registries, release ledger, access and alert logs | files on the artifacts disk |
+
+PostgreSQL is the database for a deployment. SQLite is the fallback when no `DATABASE_URL` is set: local
+development and the test suite. The live demo runs on PostgreSQL.
 
 SQL is written once in SQLite style (`?` parameters, `ON CONFLICT ... DO UPDATE`); `db.py` translates the
-parameters for psycopg and uses a small connection pool that replaces dead connections.
+parameters for psycopg and uses a small connection pool that replaces dead connections. `DB.transaction()` runs
+several statements as one unit on either database. For a per-workspace store, `DB.store_table` creates the table
+(on PostgreSQL with a `tenant_id` filled from the connection and forced row-level security) and `DB.adopt_sqlite`
+copies the workspace's old file in once, in one transaction, recorded in `store_adoptions`.
 
 ## Pre-bill claim edits (`edits.py`)
 

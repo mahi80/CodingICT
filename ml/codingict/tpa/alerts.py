@@ -8,10 +8,11 @@ from __future__ import annotations
 
 import os
 import smtplib
-import sqlite3
 import time
 from email.message import EmailMessage
 from pathlib import Path
+
+from ..db import DB, tenant_of
 
 
 def smtp_settings() -> dict | None:
@@ -46,17 +47,21 @@ def collect(claims) -> list[dict]:
 
 
 class Sent:
+    """Which alerts have gone out, so none is sent twice. PostgreSQL when DATABASE_URL is set (the workspace's old
+    alerts.sqlite is carried over once), else the file."""
+
     def __init__(self, path: Path):
-        self.db = sqlite3.connect(str(path), check_same_thread=False, timeout=30)
-        self.db.execute("CREATE TABLE IF NOT EXISTS sent (key TEXT PRIMARY KEY, at REAL, recipients TEXT)")
-        self.db.commit()
+        self.db = DB(Path(path), tenant=tenant_of(Path(path).parent))
+        self.t = "tpa_alerts_sent" if self.db.kind == "postgres" else "sent"
+        self.db.store_table(self.t, "key TEXT NOT NULL, at REAL, recipients TEXT", key="key")
+        self.db.adopt_sqlite(Path(path), "tpa_alerts", {self.t: ("sent", ("key", "at", "recipients"))})
 
     def has(self, key: str) -> bool:
-        return self.db.execute("SELECT 1 FROM sent WHERE key=?", (key,)).fetchone() is not None
+        return self.db.execute(f"SELECT 1 FROM {self.t} WHERE key=?", (key,)).fetchone() is not None
 
     def mark(self, key: str, recipients: list[str]) -> None:
-        self.db.execute("INSERT OR IGNORE INTO sent VALUES (?,?,?)", (key, time.time(), ",".join(recipients)))
-        self.db.commit()
+        self.db.execute(f"INSERT INTO {self.t} (key, at, recipients) VALUES (?,?,?) ON CONFLICT DO NOTHING",
+                        (key, time.time(), ",".join(recipients)))
 
 
 def run(claims, sent: Sent, mailer=None, settings: dict | None = None) -> dict:

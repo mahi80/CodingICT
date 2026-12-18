@@ -10,10 +10,13 @@ from __future__ import annotations
 import datetime as dt
 import json
 import random
-import sqlite3
 import threading
 import time
 from pathlib import Path
+
+from .db import DB, tenant_of
+
+COLUMNS = ("encounter_id", "week", "lane", "drawn", "status", "auditor", "audited", "body")
 
 
 def _wilson_lower(k: int, n: int, z: float = 1.645) -> float | None:
@@ -31,10 +34,11 @@ class QA:
     def __init__(self, root: Path):
         self.root = Path(root)
         self.lock = threading.Lock()
-        self.db = sqlite3.connect(str(self.root / "qa.sqlite"), check_same_thread=False, timeout=30)
-        self.db.execute("""CREATE TABLE IF NOT EXISTS qa_items (encounter_id TEXT, week TEXT, lane TEXT, drawn REAL, status TEXT,
-                           auditor TEXT, audited REAL, body TEXT, PRIMARY KEY (encounter_id, week))""")
-        self.db.commit()
+        # PostgreSQL when DATABASE_URL is set (the workspace's old qa.sqlite is carried over once), else the file.
+        self.db = DB(self.root / "qa.sqlite", tenant=tenant_of(self.root))
+        self.db.store_table("qa_items", "encounter_id TEXT, week TEXT, lane TEXT, drawn REAL, status TEXT, auditor TEXT, "
+                                        "audited REAL, body TEXT", key="encounter_id, week")
+        self.db.adopt_sqlite(self.root / "qa.sqlite", "qa", {"qa_items": ("qa_items", COLUMNS)})
 
     def now(self) -> float:
         return time.time()
@@ -53,11 +57,10 @@ class QA:
         for lane, pool in lanes.items():
             k = min(len(pool), max(minimum, round(len(pool) * pct / 100)))
             picked += [(lane, r) for r in rng.sample(pool, k)]
-        with self.lock:
+        with self.db.transaction() as tx:
             for lane, r in picked:
-                self.db.execute("INSERT OR IGNORE INTO qa_items VALUES (?,?,?,?,?,?,?,?)",
-                                (r["encounter_id"], week, lane, self.now(), "open", None, None, json.dumps({})))
-            self.db.commit()
+                tx.execute(f"INSERT INTO qa_items ({', '.join(COLUMNS)}) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING",
+                           (r["encounter_id"], week, lane, self.now(), "open", None, None, json.dumps({})))
         return {"week": week, "drawn": len(picked), "auto": sum(1 for l, _ in picked if l == "auto"),
                 "coder": sum(1 for l, _ in picked if l == "coder"), "pool": {k: len(v) for k, v in lanes.items()}}
 
@@ -97,9 +100,12 @@ class QA:
                   "missed": [c for c in final if c not in proposed], "extra": [c for c in proposed if c not in final],
                   "family_results": fam_ok, "router_score": claim.get("router_score"), "lane": r[0], "note": note}
         with self.lock:
-            self.db.execute("UPDATE qa_items SET status='audited', auditor=?, audited=?, body=? WHERE encounter_id=? AND week=?",
-                            (auditor, self.now(), json.dumps(result), eid, r[2]))
-            self.db.commit()
+            # Only an open item can be audited: two auditors submitting at once cannot both record a result.
+            done = self.db.execute("UPDATE qa_items SET status='audited', auditor=?, audited=?, body=? "
+                                   "WHERE encounter_id=? AND week=? AND status='open'",
+                                   (auditor, self.now(), json.dumps(result), eid, r[2])).rowcount
+            if done != 1:
+                raise ValueError("this encounter has already been audited")
             with open(self.root / "qa_audits.jsonl", "a") as f:
                 f.write(json.dumps({"encounter_id": eid, "auditor": auditor, "at": self.now(), "score": result["router_score"],
                                     **{k: result[k] for k in ("proposed_codes", "final_codes", "agreed", "family_results")}}) + "\n")
