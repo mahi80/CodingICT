@@ -276,6 +276,11 @@ python -m codingict.backup dump --out /tmp/db-backup     # a new folder; DATABAS
 python -m codingict.backup check --in /tmp/db-backup     # every file against the manifest, without touching the database
 ```
 
+On 19 Dec 2026 this was run on the hosted database (PostgreSQL 18.7) from the service's shell: 27 tables, 8,360 rows,
+30 MB, every tenant table checked against the database's own count, and `check` found every file as the manifest
+describes it. The folder was then removed. A restore has not been run there, because it replaces the database; the
+restore is tested on PostgreSQL 16 and 18 in CI, on a database that holds the same 27 tables.
+
 That folder holds every tenant's rows in the clear, readable by its owner only. Move it off the host over an
 encrypted channel, encrypt it where it is kept, and remove it from the host. A copy left on the same disk as the
 database protects against a bad change, not against losing the host. `scripts/state_backup.sh`, run from a trusted

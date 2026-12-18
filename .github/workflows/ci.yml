@@ -62,6 +62,8 @@ jobs:
         with: { python-version: "3.12" }
       - run: pip install torch==2.15.0 --index-url https://download.pytorch.org/whl/cpu
       - run: pip install -e ".[dev]"
+      - name: Install age, so the encrypted backup and restore tests run here instead of being skipped
+        run: sudo apt-get update -q && sudo apt-get install -y -q age
       - name: Create non-superuser test role
         run: |
           python - <<'PY'

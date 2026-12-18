@@ -44,6 +44,9 @@ key, unique, check and foreign key constraints, indexes, row-level security and 
 columns and policies. Ownership and grants are not carried (the login that restores owns what it restores); the
 manifest lists the grants it found. Anything else in the schema (a view, a function, a trigger, a partitioned table)
 stops the backup, saying what it found.
+
+Tested on PostgreSQL 16 and 18. The two describe a schema in the same words here (18's separate entry for each
+NOT NULL is left to the columns), so a backup taken on one restores on the other.
 """
 from __future__ import annotations
 
