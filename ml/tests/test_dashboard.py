@@ -7,7 +7,7 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-from codingict import api, dashboard, demo, market
+from codingict import api, dashboard, demo
 from codingict.graph import Workspace
 
 MODELS = Path(__file__).resolve().parents[2] / "artifacts" / "models"
@@ -15,8 +15,7 @@ MODELS = Path(__file__).resolve().parents[2] / "artifacts" / "models"
 
 def _seeded(tmp_path):
     shutil.copytree(MODELS, tmp_path / "models")
-    market.set_market(tmp_path, "US", "admin@x")
-    ws = Workspace(tmp_path)
+    ws = Workspace(tmp_path)            # no market chosen: the showcase makes its US claims and its India claim
     demo.seed(ws)
     return ws
 
