@@ -156,6 +156,8 @@ jobs:
           (cd web && exec env AUTH_SECRET=ci-smoke-secret-not-for-production AUTH_DISABLED=1 CODINGICT_API_URL=http://127.0.0.1:8000 node node_modules/next/dist/bin/next start -p 3101) > "$RUNNER_TEMP/web-app.log" 2>&1 &
           APP_PID=$!
           python scripts/smoke_web.py --signed-out-url http://127.0.0.1:3100 --app-url http://127.0.0.1:3101 --out "$SHOTS"
+          # Only the built app shows whether a large upload reaches the API whole (web/lib/body.ts).
+          python scripts/smoke_uploads.py --app-url http://127.0.0.1:3101
       - name: Show service logs on failure
         if: failure()
         run: |

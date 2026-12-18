@@ -52,12 +52,20 @@ cd web && AUTH_DISABLED=1 AUTH_SECRET=local AUTH_TRUST_HOST=true CODINGICT_API_U
 # Terminal 4: Playwright Chromium
 python scripts/smoke_web.py --signed-out-url http://127.0.0.1:3100 \
   --app-url http://127.0.0.1:3101 --out /tmp/smoke-shots
+
+# The same terminal: large uploads arrive whole or are refused (standard library only)
+python scripts/smoke_uploads.py --app-url http://127.0.0.1:3101
 ```
 
 `smoke_web.py` needs `playwright` and a Chromium browser. It checks the landing video and signed-out
 redirects, the workbench run and the flow builder test run. On a hosted deployment with real sign-in,
 run the same three flows manually while signed in; the script's auth-disabled second server is a
 local/rehearsal tool only.
+
+`smoke_uploads.py` sends files just over each size limit through the built web app, with and without a
+declared length, and checks that each one reaches the API whole or is refused. It exists because Next.js
+keeps only the first part of a large request body and passes the request on as if that were all of it
+(`web/lib/body.ts`), which only the built app shows.
 
 `docker compose up` starts API, PostgreSQL 16 and web together when `AUTH_SECRET` and desired
 sign-in/backend env vars are exported (or in a `.env`); compose defaults are for local use only.
@@ -289,8 +297,10 @@ python -m codingict.backup check --in /tmp/db-backup     # every file against th
 
 On 19 Dec 2026 this was run on the hosted database (PostgreSQL 18.7) from the service's shell: 27 tables, 8,360 rows,
 30 MB, every tenant table checked against the database's own count, and `check` found every file as the manifest
-describes it. The folder was then removed. A restore has not been run there, because it replaces the database; the
-restore is tested on PostgreSQL 16 and 18 in CI, on a database that holds the same 27 tables.
+describes it. The folder was then removed. It was run again the same day after the checkpoint tables came under
+row-level security: the login is then bound on 25 tables, and the backup held the same 27 tables and 8,360 rows,
+none of them under `unassigned`. A restore has not been run there, because it replaces the database; the restore is
+tested on PostgreSQL 16 and 18 in CI, on a database that holds the same 27 tables.
 
 That folder holds every tenant's rows in the clear, readable by its owner only. Move it off the host over an
 encrypted channel, encrypt it where it is kept, and remove it from the host. A copy left on the same disk as the
@@ -399,6 +409,8 @@ Things to know:
 | Restore fails with "the schema that was made is not the one the backup describes" | The server describes the schema in other words than the one the backup came from (another major version), or the backup is damaged | Read the differences it lists. If they are wording only, restore by hand with the backup's `restore.sql`. Nothing was changed |
 | Local tests fail in OCR LLM tests on Windows | Hardcoded DejaVu font path | Expected baseline environment issue; run on Linux/CI for full green |
 | Smoke script fails on video selector | Landing page markup changed | Update selector in `scripts/smoke_web.py` to match current landing video |
+| A scan of 10 to 12 MB is refused as damaged ("The PDF is damaged or not a real PDF", "The image could not be opened"), or a long text file is read short | A web build from before 19 Dec 2026: Next.js kept only the first 10 MB of an upload and passed the rest of the request on as if it were whole | Deploy a current web build and upload the file again. `python scripts/smoke_uploads.py --app-url <app>` shows whether a build passes large uploads on whole |
+| `scripts/smoke_uploads.py` fails with "must reach the API whole" | `experimental.proxyClientMaxBodySize` in `web/next.config.ts` was removed or set below the upload limits in `web/lib/limits.ts` | Restore it; `web/lib/body.ts` says how the two must relate |
 
 ## 8. Rollback
 

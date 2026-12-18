@@ -5,40 +5,22 @@
 // no cookie, no user, no other header. It answers nothing useful to a caller without a key.
 import { NextRequest, NextResponse } from "next/server";
 import { BACKEND, backendHeaders } from "@/lib/backend";
+import { readBody } from "@/lib/body";
+import { MAX_DOCUMENT } from "@/lib/limits";
 
 export const dynamic = "force-dynamic";
 
 const KEY = /^Bearer (cik_[a-z0-9][a-z0-9-]{0,59}_[0-9a-f]{12}_[0-9a-f]{48})$/;
-const MAX = 2_000_000;
 const FORMATS = new Set(["fhir", "hl7v2", "ccda"]);
 const REFUSED = { detail: "missing or invalid integration key" };
-const TOO_LARGE = { detail: "document is larger than 2 MB" };
-
-/** The body, or null when it is larger than `max`. Stops reading as soon as it is too large. */
-async function capped(req: NextRequest, max: number): Promise<Uint8Array | null> {
-  const reader = req.body?.getReader();
-  if (!reader) return new Uint8Array();
-  const chunks: Uint8Array[] = [];
-  let n = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    n += value.byteLength;
-    if (n > max) { await reader.cancel().catch(() => null); return null; }
-    chunks.push(value);
-  }
-  const out = new Uint8Array(n);
-  let at = 0;
-  for (const c of chunks) { out.set(c, at); at += c.byteLength; }
-  return out;
-}
 
 export async function POST(req: NextRequest) {
   const key = KEY.exec(req.headers.get("authorization") ?? "")?.[1];
   if (!key) return NextResponse.json(REFUSED, { status: 401, headers: { "WWW-Authenticate": "Bearer" } });
-  if (Number(req.headers.get("content-length") ?? 0) > MAX) return NextResponse.json(TOO_LARGE, { status: 413 });
-  const body = await capped(req, MAX);
-  if (body === null) return NextResponse.json(TOO_LARGE, { status: 413 });
+  // Stops reading as soon as the document is too large (lib/body.ts).
+  const read = await readBody(req, MAX_DOCUMENT, "document is larger than 2 MB");
+  if (!read.ok) return NextResponse.json({ detail: read.detail }, { status: read.status });
+  const body = read.bytes;
   const format = req.nextUrl.searchParams.get("format");
   if (format && !FORMATS.has(format)) return NextResponse.json({ detail: "format must be one of ccda, fhir, hl7v2" }, { status: 422 });
   let r: Response;
