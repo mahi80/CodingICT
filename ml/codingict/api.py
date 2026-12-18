@@ -45,8 +45,10 @@ from .tpa_api import router as tpa_router
 from .market_api import router as market_router
 from .rcm_api import router as rcm_router
 from .qa_api import router as qa_router
+from .tenants_api import router as tenants_router
 from . import flow_versions, refdata
 from . import identity_guard
+from . import memberships
 from . import tenant as tenancy
 from .flow_versions_api import router as flow_versions_router
 from .intake_api import router as intake_router
@@ -86,6 +88,7 @@ app.include_router(tpa_router)
 app.include_router(market_router)
 app.include_router(rcm_router)
 app.include_router(qa_router)
+app.include_router(tenants_router)
 
 
 def _permission_for(method: str, path: str) -> str | None:
@@ -134,8 +137,16 @@ async def require_backend_token(request: Request, call_next):
             except HTTPException as e:
                 return JSONResponse({"detail": e.detail}, status_code=e.status_code)
     if tenancy.enabled():
-        t = tenancy.from_email(request.headers.get("x-user-email"))
-        if t is None and not request.url.path.startswith(("/health", "/auth/")):
+        email = request.headers.get("x-user-email")
+        if memberships.source() == "membership":  # a verified assignment, never the email domain
+            from .tenants_api import directory
+            t = directory().tenant_of(email)
+            if t is None and email and not request.url.path.startswith(("/health", "/auth/", "/platform/")):
+                return JSONResponse({"detail": "your account is not assigned to an organisation yet; ask a platform admin"},
+                                    status_code=403)
+        else:
+            t = tenancy.from_email(email)
+        if t is None and not request.url.path.startswith(("/health", "/auth/", "/platform/")):
             return JSONResponse({"detail": "multi-tenant mode needs a signed-in user"}, status_code=401)
         tenancy.current.set(t)
     return await call_next(request)

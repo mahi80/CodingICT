@@ -172,3 +172,20 @@ refuses to start without `BACKEND_TOKEN`, and both the API and the web app refus
 The API compares the backend token in constant time. To rotate it, set the new value as `BACKEND_TOKEN_NEXT` on the
 API, switch the web service's `BACKEND_TOKEN` to the new value, then move the new value into the API's
 `BACKEND_TOKEN` and clear `BACKEND_TOKEN_NEXT`. Code: `ml/codingict/identity_guard.py`, `web/auth.ts`.
+
+## Tenants from verified membership
+
+With `MULTI_TENANT=1` the tenant used to be the email domain, so everyone at a shared mail provider would share a
+tenant and anyone with a company address joined that company's tenant without approval. Set
+`TENANT_SOURCE=membership` to take the tenant from the platform directory instead (`ml/codingict/memberships.py`,
+endpoints under `/platform/`, platform admins only):
+
+1. A platform admin registers the client organisation; it starts unverified.
+2. A different platform admin verifies it and records how (contract, call, document).
+3. A platform admin assigns each person by exact email. One active tenant per person.
+4. Anyone not assigned to a verified tenant is refused with 403. Suspending a tenant cuts everyone in it off.
+
+Every change is an event (`GET /platform/tenants/events`). To migrate, `GET /platform/tenants/migration-plan` lists who
+sits where under the domain rule today and flags shared mail providers for a decision. Register and assign those
+tenants, then switch `TENANT_SOURCE` to `membership`. The tenant ids can stay the same, so each tenant's existing
+folder and data carry over. The domain rule stays the default until that switch.
