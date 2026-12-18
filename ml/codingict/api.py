@@ -375,6 +375,9 @@ class ReviewRequest(BaseModel):
 def run_encounter(req: RunRequest, x_user_email: str | None = Header(default=None)) -> dict:
     t = time.perf_counter()
     out = _guard(ws().submit, req.text, req.flow_id, None, x_user_email, req.payer, req.date_of_service, req.charge)
+    from .case_registry import attach_encounter
+    if out.get("encounter_id"):
+        out["case_id"] = attach_encounter(ws(), out["encounter_id"], x_user_email, req.payer, req.date_of_service)
     out["latency_ms"] = round((time.perf_counter() - t) * 1000, 1)
     return out
 

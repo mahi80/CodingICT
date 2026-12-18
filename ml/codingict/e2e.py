@@ -147,6 +147,8 @@ def run(ws, note: str, flow_id: str | None, actor: str | None, payer: str | None
         policy = load_policy(policy_id)
     sub = ws.submit(note, flow_id, None, actor, payer, dos)
     eid = sub["encounter_id"]
+    from .case_registry import attach_encounter
+    attach_encounter(ws, eid, actor, payer, dos)
     ctx = {"bill_text": bill_text, "policy": policy, "policy_no": policy_no, "payer": payer, "room_days": room_days,
            "date_of_service": dos, "policy_ref": policy_ref, "market": market}
     _ctx_path(ws, eid).write_text(json.dumps(ctx))

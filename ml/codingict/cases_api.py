@@ -33,12 +33,16 @@ def lookup(source: str, source_id: str) -> dict:
 
 @router.post("/backfill")
 def backfill_existing(x_user_email: str | None = Header(default=None)) -> dict:
-    """Give this tenant's existing US and India claims their case (safe to repeat)."""
-    from .case_registry import backfill
+    """Give this tenant's existing encounters and US and India claims their case (safe to repeat). Encounters go
+    first, so a claim billed from an encounter joins that encounter's case."""
+    from .api import ws
+    from .case_registry import backfill, backfill_encounters
     from .rcm_api import store
     from .tpa_api import claims
+    actor = (x_user_email or "case-backfill").lower()
+    enc = backfill_encounters(ws(), actor)
     full = [claims().get(c["id"]) for c in claims().list()]  # the listing is a summary without the encounter
-    return backfill(registry(), store().list(), full, (x_user_email or "case-backfill").lower())
+    return {**backfill(registry(), store().list(), full, actor), **enc}
 
 
 @router.get("/{case_id}")

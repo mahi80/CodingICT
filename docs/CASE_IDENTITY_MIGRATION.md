@@ -26,7 +26,8 @@ access to anything; access still comes from the signed-in user's tenant and role
 | US claim | Created (`POST /rcm/claims`) | To the case of its encounter when the claim was billed from one; else a new US case |
 | Corrected US claim | Created (`POST /rcm/claims/{id}/corrected`) | To the case of the claim it replaces |
 | India cashless claim | Pre-authorisation raised (`POST /tpa/claims`) | To the case of its encounter when given; else a new India case |
-| Encounter | When the first claim is billed from it | Linked to the claim's case |
+| Encounter | When it is coded (`POST /encounters`, end-to-end runs, the showcase), since 18 Dec 2026 | A new case in the workspace's market with the encounter's date of service and payer; organisation is the coding workspace, unverified; product and organisation listed in `metadata.pending`. With no market chosen it is left unlinked. A claim billed from it then joins this case |
+| Follow-up encounter (provider's reply to a query) | When the reply is attached | To the case of the encounter it follows |
 | Cases page file (`intake`) | Documents are filed on the Cases page | A new case in the organisation's chosen market, with payer, product and organisation recorded as unknown and listed in `metadata.pending`. With no market chosen the file is left unlinked |
 | Outbox message | A finalized claim is queued for billing | To its encounter's case, when the encounter has one; no case is created for a hand-off |
 
@@ -49,13 +50,14 @@ still made and its `case_id` is empty; the failure is logged.
 | `GET /case/{case_id}` | Any signed-in role | The case, its links and its events |
 | `GET /case/lookup?source=us_claim&source_id=...` | Any signed-in role | The case a record belongs to |
 | `POST /case/{case_id}/link` | Coders and up | Link another record by hand |
-| `POST /case/backfill` | Tenant admins | Give existing claims their case (safe to repeat) |
+| `POST /case/backfill` | Tenant admins | Give existing encounters, then existing claims, their case (safe to repeat) |
 
 ## Migrating existing data
 
 1. Deploy. New claims get a case from then on.
-2. As a tenant admin, call `POST /case/backfill` once per tenant. Claims billed from an encounter share that encounter's
-   case; others get their own. Backfilled cases carry `metadata.backfilled = true`.
+2. As a tenant admin, call `POST /case/backfill` once per tenant. Encounters are linked first, oldest first, so a
+   follow-up joins its original's case; then claims billed from an encounter join that encounter's case, and others
+   get their own. Backfilled claim cases carry `metadata.backfilled = true`.
 3. Run it again at any time; records that already have a case are skipped.
 
 Nothing is rewritten in the claim stores, so rolling back is removing the registry file; the claims are untouched.
