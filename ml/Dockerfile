@@ -5,7 +5,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends tesseract-ocr t
  && rm -rf /var/lib/apt/lists/*
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 # CPU-only PyTorch keeps the image small; swap the index URL for a CUDA build on GPU hosts.
-RUN pip install --no-cache-dir torch --index-url https://download.pytorch.org/whl/cpu
+RUN pip install --no-cache-dir torch==2.15.0 --index-url https://download.pytorch.org/whl/cpu
 COPY ml/pyproject.toml ./ml/
 COPY ml/codingict ./ml/codingict
 RUN pip install --no-cache-dir ./ml

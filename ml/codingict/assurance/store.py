@@ -21,10 +21,10 @@ def _digest(entry: dict) -> str:
 
 
 class AssuranceStore:
-    def __init__(self, root: Path):
-        self.dir = Path(root) / "assurance"
+    def __init__(self, root: Path, folder: str = "assurance", name: str = "log.jsonl"):
+        self.dir = Path(root) / folder
         self.dir.mkdir(parents=True, exist_ok=True)
-        self.path = self.dir / "log.jsonl"
+        self.path = self.dir / name
         self._lock = threading.Lock()
 
     def entries(self, kind: str | None = None) -> list[dict]:
