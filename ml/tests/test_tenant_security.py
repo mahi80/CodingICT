@@ -58,7 +58,8 @@ def _insert_encounter(ws: Workspace, eid: str, flow_id: str) -> None:
     )
 
 
-def test_database_rows_are_scoped_even_in_one_shared_sqlite_file(tmp_path):
+def test_database_rows_are_scoped_even_in_one_shared_sqlite_file(tmp_path, monkeypatch):
+    monkeypatch.delenv("DATABASE_URL", raising=False)
     alpha = Workspace(tmp_path, tenant="alpha")
     beta = Workspace(tmp_path, tenant="beta")
     _insert_encounter(alpha, "shared-id", "alpha-flow")
