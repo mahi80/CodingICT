@@ -84,6 +84,45 @@ def test_erase_keeps_a_tombstone_and_removes_the_original(client):
                   json={"changes": [{"field": "text", "before": "a", "after": "b"}], "reason": "r"}).status_code == 409
 
 
+def test_an_erased_document_is_not_stored_or_read_again(client, monkeypatch):
+    c, root = client
+    up = c.post("/ingest/document?filename=n.txt&assemble=true", headers=H, content=NOTE).json()
+    sha = up["extraction"]["sha256"]
+    original = root / "originals" / sha[:2] / sha
+    case = up["assembly"]["segments"][0]["case_id"]
+    assert c.post(f"/ingest/extractions/{sha}/erase", headers=H, json={"reason": "patient request", "confirm": True}).status_code == 200
+    assert not original.exists()
+    for path in ("/ingest/document?filename=n.txt&assemble=true", "/ingest/document?filename=again.txt", "/ingest/document"):
+        r = c.post(path, headers=H, content=NOTE)                        # the Cases page, the Run page, no name at all
+        assert r.status_code == 409 and "was erased from this workspace on" in r.json()["detail"], path
+        assert "Synthetic Person" not in r.text and "diabetes" not in r.text         # nothing of it comes back either
+    assert not original.exists() and not any(p.is_file() for p in (root / "originals").rglob("*"))    # no copy is back on disk
+    after = c.get(f"/ingest/extractions/{sha}").json()
+    assert after["erased"] and [e["kind"] for e in after["events"]] == ["extracted", "erased"]       # nothing was added
+    assert len(c.get(f"/ingest/cases/{case}").json()["documents"]) == 1
+    # A document that only resembles it is another document, and is taken in as before.
+    other = c.post("/ingest/document?filename=n2.txt", headers=H, content=NOTE + b" ")
+    assert other.status_code == 200 and other.json()["extraction"]["sha256"] != sha
+    # Erased by the retention sweep rather than at a person's request: the same rule.
+    sha2 = other.json()["extraction"]["sha256"]
+    monkeypatch.setenv("CODINGICT_EXTRACTION_RETENTION_DAYS", "0")
+    assert c.post("/ingest/extractions/sweep", headers=H).json()["erased"] == [sha2]
+    assert c.post("/ingest/document?filename=n2.txt", headers=H, content=NOTE + b" ").status_code == 409
+    assert not any(p.is_file() for p in (root / "originals").rglob("*"))
+
+
+def test_erasure_in_one_workspace_does_not_refuse_the_document_in_another(tmp_path):
+    out = {"file": {"sha256": "c" * 64}, "text": "x", "class": {}, "record": {}, "layout": {"engine": "basic"},
+           "route": "auto", "reasons": []}
+    mine, theirs = ExtractionStore(tmp_path / "e.sqlite", "t"), ExtractionStore(tmp_path / "e.sqlite", "other-tenant")
+    assert mine.erased("c" * 64) is None                          # never seen
+    mine.record(out, "f", "a@x")
+    theirs.record(out, "f", "b@x")
+    assert mine.erased("c" * 64) is None                          # held
+    mine.erase("c" * 64, "a@x", "patient request")
+    assert mine.erased("c" * 64) and theirs.erased("c" * 64) is None and theirs.summary("c" * 64)["current"]["text"] == "x"
+
+
 def test_retention_sweep(tmp_path):
     s = ExtractionStore(tmp_path / "e.sqlite", "t")
     out = {"file": {"sha256": "b" * 64}, "text": "x", "class": {}, "record": {}, "layout": {"engine": "basic"},

@@ -128,7 +128,7 @@ by `GET /intake/limits` (`MAX_BYTES`, pages, CSV rows, OCR availability, accepte
 | POST | `/intake/sas-program` | Raw SAS program/log → formats, code lists, unconverted items |
 | POST | `/intake/bill` | Raw hospital bill/TPA sheet text → fields, itemised charges, totals check |
 | POST | `/intake/policy-calc` | JSON `{bill, policy, room_days?}` → payable estimate with steps |
-| POST | `/ingest/document` | Secure intake: type/size checks, malware-scan hook, write-once original, layout/class/route; `?expect=&engine=auto&assemble=`; with `assemble=true` links pages into cases |
+| POST | `/ingest/document` | Secure intake: type/size checks, malware-scan hook, write-once original, layout/class/route; `?expect=&engine=auto&assemble=`; with `assemble=true` links pages into cases. `409` when these exact bytes are a document that was erased from the workspace: nothing is stored or read |
 | GET | `/ingest/cases` | List intake cases |
 | GET | `/ingest/cases/{cid}` | One intake case and its documents |
 | POST | `/ingest/cases/{cid}/move` | Move a document `{sha256, to}` to another case |

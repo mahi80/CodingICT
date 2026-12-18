@@ -295,3 +295,12 @@ version and deletes the stored original; a tombstone keeps hashes, versions, who
 it and why. `POST /ingest/extractions/sweep` erases readings older than `CODINGICT_EXTRACTION_RETENTION_DAYS`; with
 the variable unset nothing is erased. Run the sweep on a schedule once a retention period is agreed. Erasure does not
 reach backups; they age out on the backup retention schedule.
+
+A document whose content was erased is not taken in again. An upload of the same bytes is refused with 409 before
+anything is stored or read (`ingest_api.refuse_erased`), on the Cases page and the Run page alike, in that workspace
+only. Until 19 Dec 2026 such an upload put the original back on disk while its reading still said "erased": the
+erasure was undone, and the sweep, which goes by readings not yet erased, never removed the copy
+(`test_an_erased_document_is_not_stored_or_read_again`). The rule does not ask why the document was erased, so one
+that the retention sweep removed is refused too. Whether such a document may come back when it arrives again is an
+open decision (`docs/TODO.md`, the owner's list). The entry for the document in its case (file name, and the patient
+details read from it) is not removed by erasing the document.

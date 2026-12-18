@@ -80,6 +80,13 @@ class ExtractionStore:
                             " order by version desc limit 1", (self.tenant, sha)).fetchone()
         return None if r is None else (r[0], json.loads(r[1]) if r[1] else None, r[2])
 
+    def erased(self, sha: str) -> float | None:
+        """When this document's content was erased from this workspace; None when it is held, or was never seen.
+        An erased document is not taken in again (ingest_api.refuse_erased): its tombstone would stay "erased" while
+        a fresh copy of the original sat on disk, out of reach of the retention sweep."""
+        latest = self._latest(sha)
+        return latest[2] if latest else None
+
     def record(self, out: dict, filename: str, actor: str) -> dict:
         """Version 1 of a document's reading. A re-upload of the same bytes keeps the existing versions."""
         sha = out["file"]["sha256"]
