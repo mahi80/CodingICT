@@ -243,3 +243,93 @@ register(ToolSpec(name="llm_objection_verifier", description="Check an LLM secon
                   "explicit, cited coding rules: each is confirmed, rejected with the reason, or left to a person.",
                   input_model=ObjectionsIn, output_model=ObjectionsOut, markets=("US",), timeout_s=5, retries=1,
                   fn=_objections, audit_event="tool.llm_objection_verifier"))
+
+
+class RetrievalIn(BaseModel):
+    query: str = Field(min_length=1, max_length=4000)
+    k: int = Field(default=5, ge=1, le=20)
+    tenant: str | None = Field(default=None, max_length=60)
+    payer: str | None = Field(default=None, max_length=120)
+    market: str | None = Field(default=None, pattern=r"^[A-Za-z]{2}$")
+    product: str | None = Field(default=None, max_length=120)
+    service_date: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
+    effective_from: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
+    effective_to: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
+    include_stale: bool = False
+
+
+class RetrievalHit(BaseModel):
+    chunk_id: str
+    doc_id: str | None = None
+    source: str | None = None
+    cube: str
+    owner: str | None = None
+    authority_rank: int | None = None
+    version: str | None = None
+    effective_from: str | None = None
+    effective_to: str | None = None
+    edition: str | None = None
+    tenant: str | None = None
+    payer: str | None = None
+    market: str | None = None
+    product: str | None = None
+    clause: str | None = None
+    page: int | str | None = None
+    text: str
+    score: float
+    bm25: float = 0.0
+    vector: float = 0.0
+    rrf: float = 0.0
+    stale: bool = False
+    stale_reason: str | None = None
+    conflict: bool = False
+    conflicting_chunk_ids: list[str] = Field(default_factory=list)
+    conflict_reason: str | None = None
+    citation: dict
+    injection_signals: list[str] = Field(default_factory=list)
+    treated_as_data: bool = True
+    trusted_instructions: bool = False
+
+
+class RetrievalOut(BaseModel):
+    query: str
+    count: int
+    results: list[RetrievalHit]
+
+
+def _retrieval_tool(cube: str, a: RetrievalIn) -> dict:
+    from .. import tenant as tenancy
+    from ..retrieval.service import get_service
+    ctx_tenant = tenancy.current.get()
+    if ctx_tenant and a.tenant and a.tenant != ctx_tenant:
+        return {"query": a.query, "count": 0, "results": []}
+    tenant = a.tenant if a.tenant is not None else ctx_tenant
+    query = {
+        "task": a.query,
+        "k": a.k,
+        "tenant": tenant,
+        "payer": a.payer,
+        "market": a.market,
+        "product": a.product,
+        "service_date": a.service_date,
+        "effective_from": a.effective_from,
+        "effective_to": a.effective_to,
+        "include_stale": a.include_stale,
+    }
+    results = get_service().search(query, cube=cube)
+    return {"query": a.query, "count": len(results), "results": results}
+
+
+register(ToolSpec(name="coding_guideline_retrieval",
+                  description="Read-only retrieval of licensed coding guidance and guideline citations; returns "
+                              "source-linked chunks with stale/conflict flags and injection warnings.",
+                  input_model=RetrievalIn, output_model=RetrievalOut, markets=("US", "IN"), timeout_s=20,
+                  retries=1, fn=lambda a: _retrieval_tool("coding_guidance", a),
+                  audit_event="tool.coding_guideline_retrieval"))
+
+register(ToolSpec(name="payer_policy_retrieval",
+                  description="Read-only retrieval of licensed payer policy clauses filtered by payer, market, "
+                              "product, effective dates and tenant; returns source-linked citations and flags.",
+                  input_model=RetrievalIn, output_model=RetrievalOut, markets=("US", "IN"), timeout_s=20,
+                  retries=1, fn=lambda a: _retrieval_tool("payer_policy", a),
+                  audit_event="tool.payer_policy_retrieval"))

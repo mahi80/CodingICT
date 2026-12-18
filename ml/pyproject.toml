@@ -25,6 +25,7 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest==9.0.2", "httpx==0.28.1", "matplotlib==3.10.8", "pandas==3.1.2"]
+retrieval = ["sentence-transformers==5.3.0"]
 
 [build-system]
 requires = ["setuptools==81.0.0"]
