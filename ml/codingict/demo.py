@@ -67,6 +67,8 @@ def seed(ws, flow_id: str = "autonomous-coding") -> dict:
         else:
             sub = ws.submit(case["text"], flow_id, None, ACTOR, None, dos)
             eid = sub["encounter_id"]
+            from .case_registry import attach_encounter
+            attach_encounter(ws, eid, ACTOR, None, dos)
             status = (ws.view(eid) or {}).get("status")
             rec["encounter_id"] = eid
             if case["expect"] == "auto":

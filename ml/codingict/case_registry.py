@@ -194,6 +194,55 @@ def link_to_encounter_case(source: str, source_id: str, encounter_id: str | None
         return None
 
 
+def attach_encounter(ws, encounter_id: str, actor: str | None, payer: str | None, date_of_service: str | None,
+                     follow_up_of: str | None = None) -> str | None:
+    """Give a coded encounter its canonical case (plan §13), or put a follow-up encounter (a provider's addendum) into
+    the case of the encounter it follows. The organisation is the workspace that coded it, marked unverified until
+    memberships are verified; payer and product stay "unknown" until a claim or the case says otherwise. With no
+    market chosen the encounter is left unlinked, because a case belongs to one market. Never raises."""
+    try:
+        import datetime as dt
+
+        from . import market
+        m = market.get(ws.root)["market"]
+        if m not in ("US", "IN"):
+            return None
+        tenant = getattr(ws, "tenant", None) or "default"
+        reg = CaseRegistry(ws.root / "case_registry.sqlite", tenant)
+        return reg.attach((actor or "system").lower(), "encounter", encounter_id,
+                          via=("encounter", follow_up_of) if follow_up_of else None,
+                          market=m, payer=(payer if payer and payer != "none" else "unknown"), product="unknown",
+                          service_date=date_of_service or dt.date.today().isoformat(), setting="outpatient",
+                          organisation={"id": _slug(tenant) or "workspace", "kind": "other", "name": None},
+                          metadata={"organisation_verified": False, "pending": ["product", "organisation"]})["case_id"]
+    except Exception as e:  # noqa: BLE001 - the encounter is coded either way; the link failure is logged
+        import logging
+        logging.getLogger(__name__).warning("case link failed for encounter %s: %s", encounter_id, type(e).__name__)
+        return None
+
+
+def backfill_encounters(ws, actor: str = "case-backfill", limit: int = 100_000) -> dict:
+    """Give encounters coded before this link existed their case, oldest first so a follow-up finds its parent's
+    case. Safe to repeat."""
+    tenant = getattr(ws, "tenant", None) or "default"
+    reg = CaseRegistry(ws.root / "case_registry.sqlite", tenant)
+    done = skipped = 0
+    for row in sorted(ws.encounters(limit=limit), key=lambda r: r.get("created") or 0):
+        eid = row["encounter_id"]
+        if reg.case_of("encounter", eid):
+            skipped += 1
+            continue
+        received, parent = {}, None
+        for e in ws.audit(eid):
+            if e["event_type"] == "EncounterReceived":
+                received = e.get("payload") or {}
+            elif e["event_type"] == "AddendumAttached":
+                parent = (e.get("payload") or {}).get("parent")
+        if attach_encounter(ws, eid, actor, received.get("payer"), received.get("date_of_service"), follow_up_of=parent):
+            done += 1
+    return {"encounter": done, "already_linked": skipped}
+
+
 def attach_intake(intake_case_id: str, ident: dict, actor: str) -> str | None:
     """Give a Cases-page file its canonical case. Payer and product are not known from documents yet, so they are
     recorded as "unknown" with metadata.pending; the market is the organisation's chosen one. With no market chosen

@@ -59,6 +59,8 @@ def answer(ws, eid: str, reply: str, actor: str | None = None) -> dict:
     payer = first.get("payer")
     out = ws.submit(text, view["flow_id"], None, actor, None if payer in (None, "none") else payer, first.get("date_of_service"))
     new = out["encounter_id"]
+    from .case_registry import attach_encounter
+    attach_encounter(ws, new, actor, payer, first.get("date_of_service"), follow_up_of=eid)  # same case as the original
     ws._event(new, "AddendumAttached", {"parent": eid, "reply_chars": len(reply)}, actor)
     ws._event(eid, "ProviderQueryAnswered", {"follow_up": new, "reply_chars": len(reply)}, actor)
     return {"answered": eid, "follow_up": new, "follow_up_status": out.get("status"), "result": out}
