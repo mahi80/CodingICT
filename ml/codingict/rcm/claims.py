@@ -225,7 +225,6 @@ class UsClaims:
         doc = responses.parse(text)
         applied, unmatched = [], []
         if doc["type"] == "999":
-            ctrls = {str(int(s["control"])) if s["control"] and s["control"].isdigit() else s["control"] for s in doc["sets"]}
             gs = next((s[2] for s in x12.segments(text) if s[0] == "AK1"), None)
             target = None
             for (b,) in self.db.execute("SELECT body FROM us_claims WHERE state IN ('submitted')").fetchall():

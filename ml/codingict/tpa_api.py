@@ -226,18 +226,14 @@ def reimbursement(body: Reimbursement, x_user_email: str | None = Header(default
                  [d[:80] for d in body.declared], body.accident, body.member_id)
     if body.hospital_email or body.patient_email:
         c = _call(claims().set_contacts, c["id"], _who(x_user_email), body.hospital_email, body.patient_email)
-    if org:
-        c = _call(claims().set_hospital_org, c["id"], actor,
-                  {"id": org["organisation_id"], "name": org.get("organisation_name")})
     import datetime as dt
     from .case_registry import attach_quietly, hospital_ref
     c["case_id"] = attach_quietly(
-        "tpa_claim", c["id"], _who(x_user_email), via=("encounter", body.encounter_id), market="IN",
+        "tpa_claim", c["id"], _who(x_user_email), market="IN",
         payer=str(policy.get("source") or "unknown")[:120], product=body.policy_id, setting="inpatient",
         service_date=body.admission_date or dt.date.today().isoformat(),
-        organisation=({"id": org["organisation_id"], "kind": "hospital", "name": org.get("organisation_name")}
-                      if org else hospital_ref(body.hospital)),
-        patient_ref=body.member_id or None, metadata={"organisation_verified": bool(org)})
+        organisation=hospital_ref(body.hospital),  # the name on the patient's bill, never a verified identity
+        patient_ref=body.member_id or None, metadata={"organisation_verified": False, "route": "reimbursement"})
     return c
 
 

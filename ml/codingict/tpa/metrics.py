@@ -20,7 +20,7 @@ def compute(claims) -> dict:
     def first(ev, kinds, after=None):
         return next((e for e in ev if e["kind"] in kinds and (after is None or e["at"] >= after)), None)
 
-    preauth_min, final_hours, settle_hours = [], [], []
+    preauth_min, settle_hours = [], []
     queried = enhanced = denied = appealed = overturned = 0
     pay_tries = pay_failed = paid = reconciled = 0
     for c in rows:
