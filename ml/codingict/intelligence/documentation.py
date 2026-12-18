@@ -57,7 +57,10 @@ def find_gaps(note: str, codes: list[dict]) -> list[dict]:
         code = c["code"]
         entry = ICD10.get(code)
         ev = c.get("evidence") or []
-        facts = [e.get("text", "").strip() for e in ev][:3]
+        # Quote whole sentences from the note, not raw model spans: a span can start mid-way through the sentence
+        # before it ("worsening pain. Heart failure,"). The sentence holding the span's end is the one that names it.
+        facts = list(dict.fromkeys(_clause(note, max(int(e.get("end", 0)) - 1, 0)) if note and "end" in e
+                                   else e.get("text", "").strip() for e in ev))[:3]
         if entry and "unspecified" in entry.title.lower():
             sibs = _siblings(code)
             if sibs:

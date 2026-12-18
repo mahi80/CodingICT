@@ -12,7 +12,7 @@ import { api, pct, type AuditEvent, type EncounterRow, type EncounterView, type 
 
 type Catalog = Awaited<ReturnType<typeof api.catalog>>;
 
-function ReviewPanel({ view, catalog, onDone, onSelect }: { view: EncounterView; catalog: Catalog | null; onDone: (v: EncounterView) => void; onSelect?: (codes: string[], em: string | null) => void }) {
+function ReviewPanel({ view, catalog, onDone, onSelect, draft }: { view: EncounterView; catalog: Catalog | null; onDone: (v: EncounterView) => void; onSelect?: (codes: string[], em: string | null) => void; draft?: { text: string; n: number } | null }) {
   const proposed = view.pending?.proposed_codes ?? [];
   const [codes, setCodes] = useState<string[]>(proposed);
   const [em, setEm] = useState<string | null>(view.pending?.proposed_em ?? null);
@@ -26,6 +26,7 @@ function ReviewPanel({ view, catalog, onDone, onSelect }: { view: EncounterView;
   useEffect(() => { setCodes(view.pending?.proposed_codes ?? []); setEm(view.pending?.proposed_em ?? null); setNote(""); setReason(""); setErr(null); }, [view.encounter_id, view.pending]);
 
   useEffect(() => { onSelect?.(codes, em); }, [codes, em]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (draft?.text) setNote(draft.text); }, [draft?.n]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const changed = JSON.stringify([...codes].sort()) !== JSON.stringify([...proposed].sort()) || em !== (view.pending?.proposed_em ?? null);
 
@@ -82,7 +83,7 @@ function ReviewPanel({ view, catalog, onDone, onSelect }: { view: EncounterView;
       </div>
       <label className="field"><span>Note to provider / audit (required to send a query)</span>
         <div className="row" style={{ flexWrap: "nowrap" }}>
-          <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Please document laterality of knee osteoarthritis" />
+          <textarea rows={note.includes("\n") ? 6 : 1} value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Please document laterality of knee osteoarthritis" />
           <button disabled={busy} onClick={draftQuery} title="Draft a compliant, non-leading provider query with the configured LLM">Draft query</button>
         </div>
       </label>
@@ -132,6 +133,7 @@ function Queue() {
   const [sel, setSel] = useState<string | null>(params.get("id"));
   const [view, setView] = useState<EncounterView | null>(null);
   const [pick, setPick] = useState<{ id: string; codes: string[]; em: string | null } | null>(null);
+  const [draft, setDraft] = useState<{ id: string; text: string; n: number } | null>(null);
   const [catalog, setCatalog] = useState<Catalog | null>(null);
 
   const load = useCallback(() => api.encounters(tab || undefined).then((r) => { setRows(r.items); setStats(r.stats); }), [tab]);
@@ -177,9 +179,10 @@ function Queue() {
         <div className="stack">
           {!view && <div className="card muted">Select an encounter.</div>}
           {view && view.status === "pending_review" && (
-            <ReviewPanel view={view} catalog={catalog} onDone={(v) => { setView(v); load(); }} onSelect={(c, e) => setPick({ id: view.encounter_id, codes: c, em: e })} />
+            <ReviewPanel view={view} catalog={catalog} draft={draft?.id === view.encounter_id ? draft : null} onDone={(v) => { setView(v); load(); }} onSelect={(c, e) => setPick({ id: view.encounter_id, codes: c, em: e })} />
           )}
-          {view && <SecondLook id={view.encounter_id} key={`look-${view.encounter_id}`} />}
+          {view && <SecondLook id={view.encounter_id} key={`look-${view.encounter_id}`}
+            onUseQuery={view.status === "pending_review" ? (text) => setDraft((d) => ({ id: view.encounter_id, text, n: (d?.n ?? 0) + 1 })) : undefined} />}
           {view && <QueryThread id={view.encounter_id} status={view.status} onOpen={(id) => { setSel(id); load(); }} />}
           {view && <Guidance view={view} codes={view.status === "pending_review" && pick?.id === view.encounter_id ? pick.codes : undefined} em={view.status === "pending_review" && pick?.id === view.encounter_id ? pick.em : undefined} />}
           {view && <ResultView view={view} />}

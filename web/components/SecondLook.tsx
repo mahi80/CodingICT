@@ -21,7 +21,7 @@ const TOOL: Record<string, string> = {
   documentation_gap_detector: "Documentation gaps", llm_objection_verifier: "AI objections checked by rules",
 };
 
-export default function SecondLook({ id }: { id: string }) {
+export default function SecondLook({ id, onUseQuery }: { id: string; onUseQuery?: (text: string) => void }) {
   const [dos, setDos] = useState("");
   const [look, setLook] = useState<Look | null>(null);
   const [err, setErr] = useState("");
@@ -75,7 +75,10 @@ export default function SecondLook({ id }: { id: string }) {
             <details key={i}>
               <summary className="small"><strong>Query draft</strong> · {g.kind}: {g.detail}</summary>
               <pre className="small" style={{ whiteSpace: "pre-wrap" }}>{g.query}</pre>
-              <button className="ghost small" onClick={() => navigator.clipboard?.writeText(g.query)}>Copy</button>
+              <div className="row">
+                {onUseQuery && <button className="small" onClick={() => onUseQuery(g.query)} title="Puts this draft in the review panel's note; you send it with Reject · query provider">Use as the query</button>}
+                <button className="ghost small" onClick={() => navigator.clipboard?.writeText(g.query)}>Copy</button>
+              </div>
             </details>
           ))}
           {gaps.filter((g) => g.severity !== "query").length > 0 && (
