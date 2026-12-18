@@ -111,7 +111,7 @@ def build(c: dict, control: int, sender: str = "CODINGICT", receiver: str = "CLE
     s.append(f"ISA*00*{'':10}*00*{'':10}*ZZ*{sender:<15}*ZZ*{receiver:<15}*{now:%y%m%d}*{now:%H%M}*^*00501*{ctrl}*1*"
              f"{'T' if test else 'P'}*:")
     s.append(f"GS*HC*{sender}*{receiver}*{now:%Y%m%d}*{now:%H%M}*{control}*X*005010X222A1")
-    body = [f"ST*837*0001*005010X222A1",
+    body = ["ST*837*0001*005010X222A1",
             f"BHT*0019*00*{_clean(c['patient_control_number'])}*{now:%Y%m%d}*{now:%H%M}*CH",
             f"NM1*41*2*{_clean(c.get('submitter_name') or bp['name'])}*****46*{_clean(sender)}",
             f"PER*IC*{_clean(c.get('contact_name') or 'BILLING OFFICE')}*TE*{re.sub(r'[^0-9]', '', str(c.get('contact_phone') or '0000000000'))}",

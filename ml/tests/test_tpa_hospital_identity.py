@@ -70,3 +70,15 @@ def test_same_person_under_a_hospital_prefix_cannot_approve_their_own_request(tm
                                               "demo-policy-1", "s", 100.0, 1)
     with pytest.raises(ClaimError):
         Claims(tmp_path / "t.sqlite").approve(k["id"], "a@h.example", 50.0)
+
+
+def test_reimbursement_claim_is_filed_and_joins_a_case(client):
+    """Regression: an edit meant for pre-auth also landed in the reimbursement endpoint and broke it (NameError)."""
+    c, _ = client
+    r = c.post("/tpa/reimbursements", headers=DESK, json={
+        "patient": "Synthetic Patient", "hospital": "City Hospital (fictional)", "policy_id": "demo-policy-1",
+        "diagnosis": "synthetic", "bill_text": "Room charges 2 days 4000\nPharmacy 1200", "room_days": 2})
+    assert r.status_code == 200, r.text
+    k = r.json()
+    assert k["requested_by"].startswith("patient:") and k["case_id"]
+    assert c.get(f"/case/{k['case_id']}", headers=DESK).json()["metadata"]["organisation_verified"] is False

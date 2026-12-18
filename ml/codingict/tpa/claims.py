@@ -234,8 +234,6 @@ class Claims:
         return self.get(cid)
 
     def discharge(self, cid: str, actor: str, bill_text: str, room_days: int | None = None) -> dict:
-        from ..bill import parse_bill
-        from ..policy import calculate
         c = self.get(cid)
         reimb = c.get("route") == "reimbursement"
         if c["state"] not in ("approved", "query") or (reimb and c["state"] != "query"):
