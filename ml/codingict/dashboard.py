@@ -97,8 +97,9 @@ def us_claims(ws) -> dict:
 def india_claims(ws) -> dict:
     from .tpa import Claims
     from .tpa.metrics import compute
+    from .db import database_url
     p = ws.root / "tpa.sqlite"
-    if not p.exists():
+    if not database_url() and not p.exists():       # on PostgreSQL the claims are in the database, not in this file
         return {"source": "India TPA desk", "claims": 0}
     m = compute(Claims(p))
     return {"source": "India TPA desk", **m}

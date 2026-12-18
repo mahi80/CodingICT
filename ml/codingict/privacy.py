@@ -33,7 +33,8 @@ STATE_STORES = (
      "store": "PostgreSQL or artifacts/orgs.sqlite"},
     {"name": "intake cases", "module": "ingest/assemble.py",
      "store": "PostgreSQL table intake_cases when DATABASE_URL is set, else artifacts/cases.sqlite"},
-    {"name": "TPA claims", "module": "tpa/claims.py", "store": "artifacts/tpa.sqlite"},
+    {"name": "TPA claims, their events and outbox", "module": "tpa/claims.py",
+     "store": "PostgreSQL tables tpa_claims, tpa_events, tpa_outbox when DATABASE_URL is set, else artifacts/tpa.sqlite"},
     {"name": "US claims, their files and outbox", "module": "rcm/claims.py",
      "store": "PostgreSQL tables us_claims, us_events, us_files, us_outbox, us_seq, us_inbound when DATABASE_URL is set, "
               "else artifacts/us_claims.sqlite"},
@@ -113,9 +114,9 @@ DATA_FLOWS = (
      "data": "note text, concepts, codes, evidence spans, coder decisions", "phi": True, "transport": "in-process",
      "storage": "encounters/events tables and checkpoints (PostgreSQL or workflow.sqlite), feedback.jsonl, audit log",
      "controls": "logsafe redaction, append-only audit events, role checks"},
-    {"id": "F05", "name": "TPA claim handling", "source": "API TPA endpoints", "destination": "SQLite claim store",
+    {"id": "F05", "name": "TPA claim handling", "source": "API TPA endpoints", "destination": "claim store",
      "data": "patient identifiers, admission data, claim amounts, documents", "phi": True, "transport": "in-process",
-     "storage": "artifacts/tpa.sqlite; tpa_alerts_sent (PostgreSQL) or artifacts/alerts.sqlite",
+     "storage": "tpa_claims, tpa_events, tpa_outbox, tpa_alerts_sent (PostgreSQL) or artifacts/tpa.sqlite, artifacts/alerts.sqlite",
      "controls": "API auth and roles; TPA wiring of "
      "organisation identity is an open owner-A item"},
     {"id": "F06", "name": "Claim export and outbox", "source": "API outbox endpoints", "destination": "billing "

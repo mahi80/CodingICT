@@ -254,7 +254,9 @@ no calculated totals. `POST /e2e/run` accepts the same optional `policy_ref` and
 
 ## 9. TPA desk
 
-All routes are prefixed `/tpa` and store claims in `artifacts/tpa.sqlite`. Approve, deny, settle, pay,
+All routes are prefixed `/tpa` and store claims in PostgreSQL (`tpa_claims`, `tpa_events`, `tpa_outbox`) when
+`DATABASE_URL` is set, else in `artifacts/tpa.sqlite`. An outbox message is `queued`, `sending` (a dispatcher has taken
+it), `sent`, `unknown` (no answer, or the send was cut short: a person checks) or `failed`. Approve, deny, settle, pay,
 assign and reconcile require `review:write` (or admin check); other non-GET routes need
 `encounters:write`. Hospital acts (pre-auth, documents, enhancement, discharge, appeal) are recorded as the
 hospital's: a member of a verified hospital organisation acts as `user:<email>`, a hospital service account sends

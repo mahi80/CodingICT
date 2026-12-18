@@ -28,9 +28,12 @@ def _desk_roots() -> list:
     tenant's deadlines and letters are handled in that tenant's store and never in another's."""
     from . import tenant as tenancy
     from .api import ARTIFACTS, _shared_ws
+    from .db import database_url
     roots = [_shared_ws().root]
     if tenancy.enabled() and (ARTIFACTS / "tenants").is_dir():
-        roots += sorted(p for p in (ARTIFACTS / "tenants").iterdir() if (p / "tpa.sqlite").exists())
+        # On PostgreSQL a tenant's desk is in the database, so there is no file to look for: every tenant is visited.
+        roots += sorted(p for p in (ARTIFACTS / "tenants").iterdir()
+                        if p.is_dir() and (database_url() or (p / "tpa.sqlite").exists()))
     return roots
 
 
