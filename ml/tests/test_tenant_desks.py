@@ -89,3 +89,18 @@ def test_cases_and_qa_stay_in_their_tenant(client):
     assert len(client.get("/ingest/cases", headers=A).json()) == 1
     assert client.get("/ingest/cases", headers=B).json() == []
     assert client.get("/qa/items", headers=B).json() in ([], {"items": []})
+
+
+def test_market_choice_closes_the_other_markets_claim_endpoints(client):
+    assert client.get("/tpa/claims", headers=A).status_code == 200
+    assert client.get("/rcm/claims", headers=A).status_code == 200            # no market chosen: both open
+    client.post("/market", headers=A, json={"market": "US"})
+    r = client.get("/tpa/claims", headers=A)
+    assert r.status_code == 403 and "India claims are off" in r.json()["detail"]
+    assert client.post("/tpa/claims", headers=A, json={}).status_code == 403
+    assert client.get("/rcm/claims", headers=A).status_code == 200
+    assert client.get("/tpa/claims", headers=B).status_code == 200            # another tenant is unaffected
+    client.post("/market", headers=A, json={"market": "IN"})
+    assert client.get("/rcm/claims", headers=A).status_code == 403
+    assert client.get("/tpa/claims", headers=A).status_code == 200
+    assert client.get("/rcm", headers=A).status_code in (403, 404)           # the bare prefix is covered too

@@ -50,6 +50,7 @@ from .cases_api import router as case_router
 from . import flow_versions, refdata
 from . import identity_guard
 from . import memberships
+from . import market as market_mod
 from . import tenant as tenancy
 from .flow_versions_api import router as flow_versions_router
 from .intake_api import router as intake_router
@@ -151,7 +152,20 @@ async def require_backend_token(request: Request, call_next):
         if t is None and not request.url.path.startswith(("/health", "/auth/", "/platform/")):
             return JSONResponse({"detail": "multi-tenant mode needs a signed-in user"}, status_code=401)
         tenancy.current.set(t)
+    refusal = _market_refusal(request.url.path)
+    if refusal:
+        return JSONResponse({"detail": refusal}, status_code=403)
     return await call_next(request)
+
+
+def _market_refusal(path: str) -> str | None:
+    """US claim endpoints for US organisations, the India desk for Indian ones; both when no market is chosen."""
+    if not path.startswith(tuple(market_mod.MARKET_ONLY)):
+        return None
+    try:
+        return market_mod.blocks(ws().root, path)
+    except Exception:  # a broken setting must not open the other market, nor take the API down: refuse
+        return "the market setting could not be read; ask an admin to set it again"
 
 
 @lru_cache(maxsize=1)
