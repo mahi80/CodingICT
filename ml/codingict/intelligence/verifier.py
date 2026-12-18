@@ -16,6 +16,9 @@ Rules (each one narrow, with its source):
   V4 as written   A suggestion to replace a proposed code with a sibling in the same category is rejected when the
                   note states the proposed code's own description word for word ("other diabetic kidney
                   complication" for E11.29). Source: code to the documented condition; the coder may not infer more.
+  V5 not documented  A suggestion to add a code whose required condition (heart failure for I11/I13/I50,
+                  hypertension for I10/I12, CKD for N18, ...) the note never mentions in any form is rejected.
+                  Source: codes describe documented conditions; a condition absent from the record cannot be coded.
 Anything else is unresolved. E/M disagreements are always unresolved. V2 is an outpatient rule; the coding flow
 is outpatient professional coding, and inpatient coding would need its own rule (Guidelines II.H).
 """
@@ -79,13 +82,43 @@ def _verdict(objection: str, code: str, outcome: str, rule: str | None, reason: 
 
 
 
+_CODE_RE = r"[A-TV-Z][0-9][0-9A-Z](?:\.[0-9A-Z]{1,4})?"
+_HEDGE = r"\b(NOT|NO|INSTEAD|RATHER|REMOVE|REPLACE|CONSIDER|SHOULD|THAN|BUT|OR|UNNECESSARY|NEEDED|ALLOWED)\b"
+
+
 def _one_code(item: str) -> str | None:
-    """The single ICD-10-CM code an objection names, or None when the model answered with free text holding no code
-    or several codes (e.g. "I12.9 IS NOT NEEDED BUT E11.22 ..."). Such an answer is never decided by a rule."""
+    """The single ICD-10-CM code an objection names. Accepted: the bare code, or the code followed by its title
+    ("I10: ESSENTIAL (PRIMARY) HYPERTENSION"). Refused (None): free text with no code, several codes, or wording that
+    may change its meaning ("instead", "consider", "not", "should", ...). A refused item is never decided by a rule."""
     text = str(item or "").strip().upper()
-    if re.fullmatch(r"[A-TV-Z][0-9][0-9A-Z](\.[0-9A-Z]{1,4})?", text):
+    if re.fullmatch(_CODE_RE, text):
         return text
+    m = re.fullmatch(r"(" + _CODE_RE + r")\s*[:\-\u2013(]\s*(.+?)\)?", text)
+    if m and len(re.findall(r"\b" + _CODE_RE + r"\b", text)) == 1 and not re.search(_HEDGE, m.group(2)):
+        return m.group(1)
     return None
+
+
+# V5: a suggested code that requires a condition the note never mentions in any form. Narrow and explicit: each
+# family lists the words a note must contain for the code to be possible at all.
+REQUIRES = {
+    "I11": ("heart failure", ["heart failure", "hf", "chf", "hfref", "hfpef", "cardiac failure"]),
+    "I13": ("heart failure", ["heart failure", "hf", "chf", "hfref", "hfpef", "cardiac failure"]),
+    "I50": ("heart failure", ["heart failure", "hf", "chf", "hfref", "hfpef", "cardiac failure"]),
+    "I10": ("hypertension", ["hypertension", "htn", "high blood pressure", "elevated blood pressure"]),
+    "I12": ("hypertension", ["hypertension", "htn", "high blood pressure", "elevated blood pressure"]),
+    "N18": ("chronic kidney disease", ["chronic kidney", "ckd", "renal failure", "kidney disease", "esrd"]),
+    "I48": ("atrial fibrillation", ["atrial fibrillation", "afib", "a-fib", "a fib", "af "]),
+    "J44": ("COPD", ["copd", "chronic obstructive", "emphysema", "chronic bronchitis"]),
+}
+
+
+def _never_mentioned(note: str, code: str) -> str | None:
+    need = REQUIRES.get(code[:3])
+    if not need:
+        return None
+    low = " " + note.lower() + " "
+    return None if any(re.search(r"\b" + re.escape(w.strip()) + r"\b", low) for w in need[1]) else need[0]
 
 
 def verify(note: str, proposed: list[str], llm: dict, date_of_service: str | None = None) -> dict:
@@ -128,6 +161,11 @@ def verify(note: str, proposed: list[str], llm: dict, date_of_service: str | Non
             out.append(_verdict("missing", code, "rejected", "V2",
                                 "The note states this condition only as uncertain; outpatient coding does not code "
                                 "uncertain diagnoses (Guidelines IV.H)", quote))
+            continue
+        missing_condition = _never_mentioned(note, code)
+        if missing_condition:
+            out.append(_verdict("missing", code, "rejected", "V5",
+                                f"{code} requires {missing_condition}, which the note does not mention anywhere"))
             continue
         siblings = [p for p in proposed if p[:3] == code[:3] and p != code]
         written = [p for p in siblings if ICD10.get(p) and _as_written(note, p)]
