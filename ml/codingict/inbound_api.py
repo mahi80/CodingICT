@@ -40,12 +40,12 @@ from starlette.concurrency import run_in_threadpool
 from . import integrations, interop
 from . import tenant as tenancy
 from .db import DEFAULT_TENANT
+from .intake import NAME_MAX
 
 router = APIRouter(tags=["inbound"])
 logger = logging.getLogger("codingict.inbound")
 FLOW = "autonomous-coding"                       # the workspace's own coding flow; a key cannot pick another
 REFUSED = "missing or invalid integration key"   # one answer whatever was wrong with the key
-NAME_MAX = 200                                   # characters of a file's name
 MESSAGE = {"hl7v2": "an HL7 v2 message", "fhir": "a FHIR resource (or other JSON)", "ccda": "a C-CDA document"}
 _HITS: dict[str, deque] = {}
 _HITS_LOCK = threading.Lock()
@@ -159,15 +159,12 @@ def _file_hint(data: bytes) -> str:
 
 
 def file_name(raw: str | None) -> str:
-    """A file's name as the sender gave it, made fit to keep and to show: percent-decoded, the last part of any path,
-    no control characters. Empty when none was given. It is checked against the content and shown to people; it is
-    never used as a path."""
-    from urllib.parse import unquote
-    name = unquote(raw or "", errors="replace").replace("\\", "/").rsplit("/", 1)[-1]
-    name = " ".join("".join(ch if ch.isprintable() else " " for ch in name).split())
-    if len(name) > NAME_MAX:
-        raise HTTPException(422, f"the file name is longer than {NAME_MAX} characters")
-    return name
+    """A file's name from the x-file-name header, made fit to keep and to show (intake.clean_name)."""
+    from .intake import IntakeError, clean_name
+    try:
+        return clean_name(raw)
+    except IntakeError:
+        raise HTTPException(422, f"the file name is longer than {NAME_MAX} characters") from None
 
 
 def _file_reply(mid: str, name: str, out: dict, filed: dict) -> dict:
@@ -226,7 +223,9 @@ def _file_work(s: integrations.Integrations, key: dict, mid: str, data: bytes, n
         logger.error("inbound file %s failed: %s", mid, type(e).__name__)
         return later(f"unexpected error ({type(e).__name__})", unreadable, 500)
     reply = _file_reply(mid, name, out, filed)
-    s.finish(mid, reply["status"], reply)
+    # The record of arrivals says why a person must look, so that the admin need not ask the sender for the reply.
+    why = "; ".join(r for r in reply["reasons"] if not r.startswith("no malware scanner"))
+    s.finish(mid, reply["status"], reply, reason=why if reply["status"] == "route_to_person" else None)
     return 200, reply
 
 

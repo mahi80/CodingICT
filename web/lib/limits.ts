@@ -13,3 +13,8 @@ export const MAX_DOCUMENT = 2_000_000;
 
 /** One scan or file from a sending system: the API's own limit (ml/codingict/intake.py MAX_BYTES). */
 export const MAX_FILE = 12 * 1024 * 1024;
+
+/** The header an upload names its file in. A name often holds a patient's name or number, and an address ends up
+ *  in request logs, so the name is never put in the address. Percent-encoded: a header carries ASCII only. */
+export const FILE_NAME_HEADER = "X-File-Name";
+export const fileNameHeader = (name: string): Record<string, string> => ({ [FILE_NAME_HEADER]: encodeURIComponent(name) });

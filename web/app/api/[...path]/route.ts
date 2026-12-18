@@ -5,7 +5,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { auth, AUTH_DISABLED } from "@/auth";
 import { BACKEND, backendHeaders } from "@/lib/backend";
 import { readBody } from "@/lib/body";
-import { MAX_UPLOAD } from "@/lib/limits";
+import { FILE_NAME_HEADER, MAX_UPLOAD } from "@/lib/limits";
 
 async function forward(req: NextRequest, ctx: { params: Promise<{ path: string[] }> }) {
   const { path } = await ctx.params;
@@ -35,6 +35,9 @@ async function forward(req: NextRequest, ctx: { params: Promise<{ path: string[]
   const headers = backendHeaders({ "x-user-email": email });
   const ct = req.headers.get("content-type");
   if (ct) headers["content-type"] = ct;
+  // An upload names its file in this header (percent-encoded ASCII), so that the name is in no address.
+  const fileName = req.headers.get(FILE_NAME_HEADER);
+  if (fileName && fileName.length <= 2000 && /^[\x21-\x7e]+$/.test(fileName)) headers["x-file-name"] = fileName;
   const r = await fetch(url, { method: req.method, headers, body, cache: "no-store" });
   return new NextResponse(r.body, {
     status: r.status,

@@ -92,9 +92,11 @@ FastAPI errors are `{"detail": "<message>"}`. Flow validation errors return
 | 422 | Pydantic validation error, bad flow, unsupported file or invalid claim/bill input |
 | 503 | Configured external dependency (LLM) unavailable |
 
-Uploads for `/intake/*` and `/ingest/document` are sent as the **raw request body** (not multipart);
-the original name is passed as `?filename=` and is a hint only. File type and size limits are reported
-by `GET /intake/limits` (`MAX_BYTES`, pages, CSV rows, OCR availability, accepted types).
+Uploads for `/intake/*` and `/ingest/document` are sent as the **raw request body** (not multipart).
+The original name is passed in the `X-File-Name` header, percent-encoded, so that it is in no address and no
+request log; the web proxy forwards that header. `?filename=` is still read when the header is absent. The name is
+cut to its last path part and to 200 characters (**422** beyond that) and is a hint only. File type and size limits
+are reported by `GET /intake/limits` (`MAX_BYTES`, pages, CSV rows, OCR availability, accepted types).
 
 ## 2. System, auth and settings
 

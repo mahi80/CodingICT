@@ -5,6 +5,7 @@
 // before anything is coded. Files are sent as the raw request body, never stored.
 import { useRef, useState } from "react";
 import { api, type EncounterView } from "@/lib/api";
+import { fileNameHeader } from "@/lib/limits";
 
 type Finding = { id: string; severity: "hard" | "soft" | "info"; message: string; page: number | null };
 type Quality = { status: "green" | "amber" | "red"; findings: Finding[] };
@@ -33,8 +34,9 @@ type SasProgram = {
   logic_rules: number; macros: string[]; not_converted: string[];
 };
 
+// The file's name goes in a header, never in the address: an address ends up in request logs (lib/limits.ts).
 async function upload<T>(path: string, file: File): Promise<T> {
-  const res = await fetch(`/api${path}`, { method: "POST", body: file, headers: { "Content-Type": "application/octet-stream" }, cache: "no-store" });
+  const res = await fetch(`/api${path}`, { method: "POST", body: file, headers: { "Content-Type": "application/octet-stream", ...fileNameHeader(file.name) }, cache: "no-store" });
   if (!res.ok) {
     let d: unknown = res.statusText;
     try { d = (await res.json()).detail; } catch { /* not JSON */ }
@@ -67,12 +69,12 @@ export default function Intake({ onText, flowId, payer, dos }: {
       if (/\.sas$/i.test(f.name)) {
         setSas(await upload<SasProgram>("/intake/sas-program", f));
       } else if (sasData || /\.csv$/i.test(f.name)) {
-        const q = new URLSearchParams(sasData ? { filename: f.name } : {});
+        const q = new URLSearchParams();
         if (column) q.set("note_column", column);
         const r = await upload<CsvResult>(`/intake/${sasData ? "sas" : "csv"}${q.size ? `?${q}` : ""}`, f);
         setCsv(r); setCol(r.note_column);
       } else {
-        const r = await upload<DocResult>(`/intake/document?filename=${encodeURIComponent(f.name)}`, f);
+        const r = await upload<DocResult>("/intake/document", f);
         setDoc(r);
         if (r.quality.status !== "red") onText(r.text, f.name);
       }

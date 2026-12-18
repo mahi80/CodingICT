@@ -1,12 +1,13 @@
 """HTTP endpoints for document intake. Kept apart from api.py so that file stays small.
 
-The file is sent as the raw request body (not multipart), with the original name in ?filename=.
+The file is sent as the raw request body (not multipart), with the original name in the X-File-Name
+header (percent-encoded), which keeps it out of addresses and request logs; ?filename= is still read.
 The name is only used as a hint; the type comes from the file's first bytes. File content is
 never logged, and nothing is stored: the extracted text goes back to the browser, which then
 runs it through the normal /encounters endpoint like any pasted note."""
 from __future__ import annotations
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Header, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 
 from . import intake, sas_connector
@@ -34,10 +35,12 @@ def limits() -> dict:
 
 
 @router.post("/document")
-async def document(request: Request, filename: str = "") -> dict:
+async def document(request: Request, filename: str = "", x_file_name: str | None = Header(default=None)) -> dict:
+    """The name comes in the X-File-Name header (percent-encoded), so that it is in no address and no request log;
+    `?filename=` is still read."""
     data = await _body(request)
     try:
-        return await run_in_threadpool(intake.extract_document, data, filename)
+        return await run_in_threadpool(intake.extract_document, data, intake.upload_name(x_file_name, filename))
     except intake.IntakeError as e:
         raise HTTPException(422, str(e)) from e
 
@@ -52,11 +55,12 @@ async def csv_batch(request: Request, note_column: str | None = None) -> dict:
 
 
 @router.post("/sas")
-async def sas_dataset(request: Request, filename: str = "", note_column: str | None = None) -> dict:
+async def sas_dataset(request: Request, filename: str = "", note_column: str | None = None,
+                      x_file_name: str | None = Header(default=None)) -> dict:
     """A SAS dataset (.sas7bdat or .xpt) read as a batch of encounters, like a CSV."""
     data = await _body(request)
     try:
-        return await run_in_threadpool(sas_connector.parse_dataset, data, filename, note_column)
+        return await run_in_threadpool(sas_connector.parse_dataset, data, intake.upload_name(x_file_name, filename), note_column)
     except intake.IntakeError as e:
         raise HTTPException(422, str(e)) from e
 

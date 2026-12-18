@@ -1,4 +1,5 @@
-"""Uploads through the built web app arrive whole or are refused; none is passed on with its end missing.
+"""Uploads through the built web app arrive whole or are refused; none is passed on with its end missing. A file's
+name travels in a header, so that it is in no address.
 
 Next.js keeps only the first part of a large request body and passes the request on as if that were all of it
 (web/lib/body.ts). Only the built app shows whether that happens, so this runs against `next start` with
@@ -108,6 +109,11 @@ def smoke_uploads(base: str) -> list[str]:
         expect(f"a document over 2 MB{how} must be refused at the door for other systems",
                post(base, "/inbound/documents", 2_000_001, chunked, {"Authorization": f"Bearer {NO_KEY}"}), 413, DOOR_SAYS)
     smoke_file_door(base, wrong)
+    # A person's upload names its file in a header, not in the address, and the web service passes that header on.
+    # Only the name says these rows are a CSV, and the API refuses a CSV here: so a refusal shows the name arrived.
+    status, reply = call(base, "POST", "/api/intake/document", b"note,id\nstable,1\n", headers={"X-File-Name": "rows.csv"})
+    if status != 422 or "CSV" not in str(reply.get("detail")):
+        wrong.append(f"an upload's file name must reach the API in its header: HTTP {status} {reply.get('detail')!r}")
     return wrong
 
 
@@ -118,8 +124,8 @@ def main() -> int:
     for w in wrong:
         print(f"FAIL uploads: {w}", file=sys.stderr)
     if not wrong:
-        print("PASS uploads: a file over 10 MB reaches the API whole, from a person and from a sending system, and "
-              "one over a limit is refused, with or without a declared length")
+        print("PASS uploads: a file over 10 MB reaches the API whole, from a person and from a sending system; one "
+              "over a limit is refused, with or without a declared length; a file's name travels in a header")
     return 1 if wrong else 0
 
 

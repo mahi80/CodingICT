@@ -141,6 +141,7 @@ Gaps the handoff names that the backlog did not already cover. Owner: A = this b
 | 88 | The web service passed on only the first 10 MB of an upload (a Next.js default), so a file of 10 to 12 MB reached the API with its end missing: a scan was refused as damaged, a text file was read short | Both | Found 19 Dec | **Done 19 Dec** (`web/lib/body.ts`, `web/lib/limits.ts`, `web/next.config.ts`; `scripts/smoke_uploads.py` in the `web-smoke` job) | A |
 | 89 | An erased document came back when the same file was uploaded again: the original was stored again, its reading still said "erased", and the retention sweep never removed the copy | Both | Found 19 Dec | **Done 19 Dec** (`ingest_api.refuse_erased`: refused with 409 before anything is stored or read; `test_extractions.py`). Whether a document removed by the retention sweep may come back is the owner's decision; today it may not | A, then O |
 | 90 | A Word file (a zip archive) of 12 MB could declare gigabytes, all read into memory on opening | Both | Found 19 Dec | **Done 19 Dec** (`intake.sniff` refuses one that unpacks to more than 48 MB or whose text is larger than 12 MB; `test_inbound_files.py`) | A |
+| 91 | The name of an uploaded file was sent in the address and written whole to the API's request log | Both | Found 19 Dec | **Done 19 Dec** (the request log drops query strings, `logsafe.drop_query`; uploads send the name in `X-File-Name`; `test_logsafe.py`, `test_assemble.py`). Logs from before hold the old addresses | A |
 
 ### Owner decisions added by v4
 

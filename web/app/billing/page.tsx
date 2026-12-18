@@ -4,6 +4,7 @@
 // Two steps: read the bill (paste text, or upload a PDF, scan or text file), then enter the policy values and see every
 // step of the calculation. The server does the arithmetic; this page only shows it. The result is an estimate.
 import { useRef, useState } from "react";
+import { fileNameHeader } from "@/lib/limits";
 
 type Item = { description: string; amount: number; category: string };
 type Bill = {
@@ -69,8 +70,8 @@ export default function Billing() {
     setErr(null); setBusy(true);
     try {
       if (/\.(txt|text)$/i.test(f.name)) { const t = await f.text(); setText(t); await readBill(t); return; }
-      const doc = await call<{ text: string }>(`/intake/document?filename=${encodeURIComponent(f.name)}`,
-        { method: "POST", body: f, headers: { "Content-Type": "application/octet-stream" } });
+      const doc = await call<{ text: string }>("/intake/document",      // the name in a header, never in the address
+        { method: "POST", body: f, headers: { "Content-Type": "application/octet-stream", ...fileNameHeader(f.name) } });
       setText(doc.text); await readBill(doc.text);
     } catch (e) { setErr((e as Error).message); }
     finally { setBusy(false); }
