@@ -164,3 +164,11 @@ The artifact/checksum/tamper checks passed. The PostgreSQL dump/restore leg was 
 disposable Postgres target was available in this workspace; run it on a host with `pg_dump` and
 `pg_restore` before relying on database restore in production. After any restore, start the API and run
 the smoke test in [`BASELINE_AUDIT.md`](BASELINE_AUDIT.md#live-smoke-test).
+
+## Production identity guard
+
+Production means `CODINGICT_ENV=production` or any Render service (Render sets `RENDER`). In production the API
+refuses to start without `BACKEND_TOKEN`, and both the API and the web app refuse to start with `AUTH_DISABLED=1`.
+The API compares the backend token in constant time. To rotate it, set the new value as `BACKEND_TOKEN_NEXT` on the
+API, switch the web service's `BACKEND_TOKEN` to the new value, then move the new value into the API's
+`BACKEND_TOKEN` and clear `BACKEND_TOKEN_NEXT`. Code: `ml/codingict/identity_guard.py`, `web/auth.ts`.

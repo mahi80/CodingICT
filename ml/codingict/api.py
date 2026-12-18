@@ -46,6 +46,7 @@ from .market_api import router as market_router
 from .rcm_api import router as rcm_router
 from .qa_api import router as qa_router
 from . import flow_versions, refdata
+from . import identity_guard
 from . import tenant as tenancy
 from .flow_versions_api import router as flow_versions_router
 from .intake_api import router as intake_router
@@ -56,6 +57,7 @@ from .users import UserStore, admin_emails, permissions_for, role_for
 ARTIFACTS = Path(os.environ.get("CODINGICT_ARTIFACTS", Path(__file__).resolve().parents[2] / "artifacts"))
 DEFAULT_MODEL = os.environ.get("CODINGICT_MODEL", "synthetic-v1")
 BACKEND_TOKEN = os.environ.get("BACKEND_TOKEN", "")
+identity_guard.check_startup()  # production never runs with the local-development identity shortcuts
 AUTOLEARN_EVERY = int(os.environ.get("CODINGICT_AUTOLEARN_EVERY", "0") or 0)
 
 app = FastAPI(title="CodingICT", version="0.2.0",
@@ -123,7 +125,7 @@ async def require_backend_token(request: Request, call_next):
     approved user, so the API never trusts a browser directly. The user's role decides what the
     request may do; local development (no BACKEND_TOKEN) has no sign-in and skips role checks."""
     if BACKEND_TOKEN:
-        if request.url.path != "/health" and request.headers.get("x-backend-token") != BACKEND_TOKEN:
+        if request.url.path != "/health" and not identity_guard.token_ok(request.headers.get("x-backend-token"), [BACKEND_TOKEN, *identity_guard.tokens()[1:]]):
             return JSONResponse({"detail": "missing or invalid backend token"}, status_code=401)
         permission = _permission_for(request.method, request.url.path)
         if permission is not None:
