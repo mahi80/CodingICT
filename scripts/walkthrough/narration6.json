@@ -1,0 +1,8 @@
+{"build": "Start in the flow builder. A flow is your coding policy: which models read the note, which rules apply, and when a person must look. Test it on the canvas with a sample note.",
+ "run": "Run a note through the flow. Each code is linked to the words in the note that support it, and you can see the path the note took, step by step.",
+ "review": "When the system is unsure, the claim waits for a coder. Here the A I second opinion raised an objection that no rule could settle. So a person decides, and the decision is recorded.",
+ "cases": "Cases. Drop in the documents from a hospital visit, Hindi included, and each one is filed with the right patient.",
+ "bill": "Bill and policy. The hospital bill is read line by line and checked against the policy: room rent cap, sub-limits, co-pay. Every deduction shows how it was worked out.",
+ "india": "The cashless desk times every decision against the I R D A I limits. Open a claim to see the eligibility check, the claim file, and the payment waiting for the bank's confirmation.",
+ "checks": "Quality is checked from outside. Q A draws a blind weekly sample, and every claim coded without a person is checked again, outside the coding path.",
+ "improve": "The figures are measured per risk tier, on synthetic data. A new model, and every provider, payer or coding convention, needs a second person's approval before it takes effect."}

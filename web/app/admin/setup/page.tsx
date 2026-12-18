@@ -6,9 +6,12 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, type ConfigKind, type ConfigOverview, type ConfigRecord } from "@/lib/api";
 
-const KIND: Record<ConfigKind, { tab: string; one: string; blurb: string }> = {
-  provider: { tab: "Providers", one: "provider", blurb: "Billing and rendering providers. Once any provider is in force, a US claim whose billing NPI is not here stays incomplete." },
-  payer: { tab: "Payers", one: "payer", blurb: "Payers with their clearinghouse ids, filing limit and the names they go by in incoming documents." },
+// `us` is what the tab says when the workspace handles United States claims; without them the US-only part is left out.
+const KIND: Record<ConfigKind, { tab: string; one: string; blurb: string; us?: string }> = {
+  provider: { tab: "Providers", one: "provider", blurb: "The hospitals and providers this workspace works with.",
+              us: "Billing and rendering providers. Once any provider is in force, a US claim whose billing NPI is not here stays incomplete." },
+  payer: { tab: "Payers", one: "payer", blurb: "Insurers and administrators, with the names they go by in incoming documents.",
+           us: "Payers with their clearinghouse ids, filing limit and the names they go by in incoming documents." },
   convention: { tab: "Conventions", one: "convention", blurb: "Rules for when a coder must see a claim. They apply to every coding flow, whatever its steps." },
 };
 const STATUS: Record<ConfigRecord["status"], [string, string]> = {
@@ -59,6 +62,8 @@ function prefill(r: ConfigRecord): Record<string, string> {
   return out;
 }
 
+const count = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
 export default function Setup() {
   const [o, setO] = useState<ConfigOverview | null>(null);
   const [kind, setKind] = useState<ConfigKind>("provider");
@@ -106,10 +111,10 @@ export default function Setup() {
       </p>
       <div className="card row" style={{ marginBottom: 16, justifyContent: "space-between" }}>
         <div>
-          <strong>In force today:</strong> {o.in_force.counts.provider} providers, {o.in_force.counts.payer} payers, {o.in_force.counts.convention} conventions
+          <strong>In force today:</strong> {count(o.in_force.counts.provider, "provider")}, {count(o.in_force.counts.payer, "payer")}, {count(o.in_force.counts.convention, "convention")}
           {o.in_force.fingerprint && <span className="muted small"> (version {o.in_force.fingerprint})</span>}
           <div className="muted small">
-            Waiting: {o.waiting.draft} to review, {o.waiting.review} to approve, {o.waiting.approved} to publish. Every encounter and US claim keeps the version it was decided under.
+            Waiting: {o.waiting.draft} to review, {o.waiting.review} to approve, {o.waiting.approved} to publish. Every encounter{o.markets.includes("US") ? " and US claim" : ""} keeps the version it was decided under.
           </div>
         </div>
         <a className="small" href="/api/customer-config/export" target="_blank" rel="noreferrer">Open the audit export</a>
@@ -124,7 +129,7 @@ export default function Setup() {
           </button>
         ))}
       </div>
-      <p className="muted small" style={{ marginTop: 0 }}>{KIND[kind].blurb}</p>
+      <p className="muted small" style={{ marginTop: 0 }}>{(o.markets.includes("US") && KIND[kind].us) || KIND[kind].blurb}</p>
 
       <div className="card grid" style={{ marginBottom: 16 }}>
         <table className="t">

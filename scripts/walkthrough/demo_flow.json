@@ -1,0 +1,23 @@
+{"id": "autonomous-coding", "name": "Autonomous coding with review",
+ "description": "Transformer + TF-IDF -> AutoML ensemble -> guideline rules -> E/M -> AutoML router. Low-confidence claims go to a coder.",
+ "settings": {"model": "champion"},
+ "nodes": [
+  {"id": "note", "type": "input.note", "position": {"x": 0, "y": 130}, "config": {}},
+  {"id": "tf", "type": "model.transformer", "position": {"x": 210, "y": 40}, "config": {}},
+  {"id": "tfidf", "type": "model.tfidf", "position": {"x": 210, "y": 220}, "config": {}},
+  {"id": "ens", "type": "model.ensemble", "position": {"x": 420, "y": 130}, "config": {}},
+  {"id": "rules", "type": "rules.icd10", "position": {"x": 630, "y": 130}, "config": {}},
+  {"id": "em", "type": "em.mdm", "position": {"x": 840, "y": 130}, "config": {}},
+  {"id": "router", "type": "route.automl", "position": {"x": 1050, "y": 130}, "config": {}},
+  {"id": "review", "type": "review.human", "position": {"x": 1260, "y": 280}, "config": {}},
+  {"id": "claim", "type": "output.claim", "position": {"x": 1470, "y": 130}, "config": {}}],
+ "edges": [
+  {"id": "note-out-tf", "source": "note", "sourceHandle": "out", "target": "tf"},
+  {"id": "tf-out-tfidf", "source": "tf", "sourceHandle": "out", "target": "tfidf"},
+  {"id": "tfidf-out-ens", "source": "tfidf", "sourceHandle": "out", "target": "ens"},
+  {"id": "ens-out-rules", "source": "ens", "sourceHandle": "out", "target": "rules"},
+  {"id": "rules-out-em", "source": "rules", "sourceHandle": "out", "target": "em"},
+  {"id": "em-out-router", "source": "em", "sourceHandle": "out", "target": "router"},
+  {"id": "router-auto-claim", "source": "router", "sourceHandle": "auto", "target": "claim"},
+  {"id": "router-review-review", "source": "router", "sourceHandle": "review", "target": "review"},
+  {"id": "review-out-claim", "source": "review", "sourceHandle": "out", "target": "claim"}]}

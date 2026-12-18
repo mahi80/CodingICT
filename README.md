@@ -8,14 +8,14 @@ uncertain or conflicting goes to a human coder. Coder reviews then train the
 model further through reinforcement learning (GRPO), behind a gate that blocks
 regressions.
 
-### ▶ Watch the 2-minute intro
+### ▶ Watch the intro (1 min 38 s)
 
 <!-- To get a full video player with sound here: edit this file on github.com, drag web/public/walkthrough.mp4
      onto the line below this comment, and commit. GitHub uploads it and shows a player. -->
 
 [![CodingICT showcase walkthrough: click to open the narrated video](docs/img/intro-preview.gif)](web/public/walkthrough.mp4)
 
-*Preview above (silent, sampled). The narrated version with captions is [`web/public/walkthrough.mp4`](web/public/walkthrough.mp4) and plays on the app's landing page.*
+*Preview above (silent, sampled). The narrated version with captions is [`web/public/walkthrough.mp4`](web/public/walkthrough.mp4) and plays on the app's landing page. Filmed on 18 Dec 2026 from a production build with the market set to India, on synthetic data only; how it was made is in [`scripts/walkthrough/README.md`](scripts/walkthrough/README.md).*
 
 * **Neuro-symbolic pipeline**: a label-wise-attention transformer (PyTorch, optional JEPA pretraining) and a TF-IDF model extract clinical concepts; ICD-10-CM guideline rules and MDM rules turn them into billable codes and the E/M level.
 * **AutoML everywhere**: the extractor blend, decision threshold, router model family (logistic regression, random forest, extra trees, HistGradientBoosting, LightGBM, MLP) and router threshold are all chosen on held-out data.
