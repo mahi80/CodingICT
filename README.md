@@ -100,9 +100,22 @@ deployed on Render. The optional LLM second opinion runs through OpenRouter, and
 **Markets:** a tenant is either US or India. US tenants get `/rcm/*` (X12 claims); India tenants get `/tpa/*` (TPA desk).
 A request to the other market's claim endpoints is refused with 403.
 
-**Status:** milestones 0–2 meet their exit conditions; 3–10 do not yet. See [docs/ROADMAP.md](docs/ROADMAP.md),
-[docs/IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md), [docs/US_SANDBOX_VALIDATION.md](docs/US_SANDBOX_VALIDATION.md)
-and [docs/INDIA_TPA_VALIDATION.md](docs/INDIA_TPA_VALIDATION.md).
+**Status:** milestones 0–2 meet their exit conditions; 3–18 do not yet, and no capability is past L3 (built and tested on
+synthetic data). The next priorities are clinical validation, Intelligence Assurance, real-world integrations and
+enterprise security, ahead of new AI features. See [docs/ROADMAP.md](docs/ROADMAP.md) and
+[docs/COMPETITIVE_GAP_ANALYSIS.md](docs/COMPETITIVE_GAP_ANALYSIS.md).
+
+| Area | Document |
+|---|---|
+| What is built, per milestone | [IMPLEMENTATION_STATUS](docs/IMPLEMENTATION_STATUS.md), [ROADMAP](docs/ROADMAP.md) |
+| Gap against competitive readiness, and how superiority would be measured | [COMPETITIVE_GAP_ANALYSIS](docs/COMPETITIVE_GAP_ANALYSIS.md) |
+| Specialties, care settings, code sets by date; HCC and quality measures | [SPECIALTY_CODING_COVERAGE](docs/SPECIALTY_CODING_COVERAGE.md) |
+| Independent validation study and Intelligence Assurance | [CLINICAL_VALIDATION_PROGRAM](docs/CLINICAL_VALIDATION_PROGRAM.md) |
+| FHIR, HL7 v2, C-CDA, X12, API, batch and RPA | [EHR_INTEGRATION_STRATEGY](docs/EHR_INTEGRATION_STRATEGY.md) |
+| HIPAA, SOC 2, ISO 27001, business continuity | [ENTERPRISE_COMPLIANCE_ROADMAP](docs/ENTERPRISE_COMPLIANCE_ROADMAP.md), [SECURITY_AND_GOVERNANCE](docs/SECURITY_AND_GOVERNANCE.md) |
+| Denial prediction, underpayment, A/R, charge recovery | [REVENUE_INTELLIGENCE_DESIGN](docs/REVENUE_INTELLIGENCE_DESIGN.md) |
+| Customer configuration, onboarding, SLA, pricing, ROI | [CUSTOMER_ONBOARDING_AND_ROI](docs/CUSTOMER_ONBOARDING_AND_ROI.md) |
+| Per market | [US_SANDBOX_VALIDATION](docs/US_SANDBOX_VALIDATION.md), [INDIA_TPA_VALIDATION](docs/INDIA_TPA_VALIDATION.md) |
 
 **Known limitations**
 
@@ -111,6 +124,13 @@ and [docs/INDIA_TPA_VALIDATION.md](docs/INDIA_TPA_VALIDATION.md).
 - NHCX and ABHA are not built; no insurer, TPA or hospital interface is connected.
 - No licensed code sets (CPT, SNOMED, NCCI tables) are in this public repository.
 - The LLM second opinion varies from run to run; an objection no rule settles always goes to a coder.
+- Coverage is outpatient office coding only: 303 ICD-10-CM codes in seven specialties and office E/M. No ED, facility,
+  inpatient, HCC or quality measures.
+- No EHR is connected; FHIR in, HL7 v2 and C-CDA are not built.
+- No certification or independent security assessment (HIPAA, SOC 2, ISO 27001). The live demo must not receive real
+  patient data.
+- No competitive superiority is claimed. It would need comparable, independently measured accuracy, automation,
+  denial, turnaround and cost results.
 - The AI never approves, pays or submits on its own.
 
 ## Run it locally

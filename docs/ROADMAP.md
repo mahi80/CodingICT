@@ -1,36 +1,89 @@
 # Roadmap
 
-Milestones from the comprehensive implementation plan, with where each one stands on 18 Dec 2026. "Exit met" means the
-plan's own exit condition is met, not just that code exists. All measurements so far are on synthetic data.
+Milestones from the comprehensive implementation plan and the competitive-readiness addendum, with where each one
+stands on 18 Dec 2026. "Exit met" means the milestone's own exit condition is met, not just that code exists. All
+measurements so far are on synthetic data. Maturity levels (L0–L5) are defined in
+[COMPETITIVE_GAP_ANALYSIS.md](COMPETITIVE_GAP_ANALYSIS.md).
+
+## Priority (from the addendum)
+
+These four workstreams come before any further AI features:
+
+1. Clinical validation programme (M11).
+2. Intelligence Assurance (M12).
+3. Real-world integrations (M13, with M6 and M7).
+4. Enterprise security and compliance (M14).
+
+## Plan milestones
 
 | # | Milestone | Built | Exit condition | Exit met | What unblocks it |
 |---|---|---|---|---|---|
 | 0 | Re-baseline | CI green on SQLite and PostgreSQL; status audit | Reproducible baseline | **Yes** | n/a |
 | 1 | Security and canonical case | Startup guard, tenant isolation on every case query, membership directory, market separation, case registry | Isolation tests pass | **Yes** (tests); membership mode off on live | Owner turns on `TENANT_SOURCE=membership` when tenants exist |
-| 2 | Intelligence orchestrator | Tool registry with permissions and approval, traces, verifier V1–V6, decision engine, second look on the review screen, LLM planner with the fixed plan as floor (off by default) | Deterministic tools traced and verified | **Yes** | Owner turns on `CODINGICT_PLANNER=llm` (paid per call) |
-| 3 | MultiCubeRAG v2 | Retrieval tools, evaluation harness (other bot) | Retrieval evaluation on a labelled set | Partly; see `RAG_EVALUATION.md` | A labelled set from real guidelines |
-| 4 | Clinical coding intelligence | Evidence check, documentation gaps and query drafts, verified LLM objections | Measured against adjudicated charts | **No** | De-identified, coder-adjudicated charts |
-| 5 | Payer intelligence | Policy engine and admin registry (other bot) | Policies sourced and approved | Partly | Real payer policies entered with maker-checker |
+| 2 | Intelligence orchestrator | Tool registry with permissions and approval, traces, verifier V1–V6, decision engine, second look on the review screen, LLM planner with the fixed plan as floor | Deterministic tools traced and verified | **Yes** | n/a (planner on live since 18 Dec 2026) |
+| 3 | MultiCubeRAG v2 | Retrieval tools, evaluation harness | Retrieval evaluation on a labelled set | Partly; see `RAG_EVALUATION.md` | A labelled set from real guidelines |
+| 4 | Clinical coding intelligence | Evidence check, documentation gaps with query drafts sent from the review screen, verified LLM objections | Measured against adjudicated charts | **No** | M11 |
+| 5 | Payer intelligence | Policy engine and admin registry | Policies sourced and approved | Partly | Real payer policies entered with maker-checker |
 | 6 | US RCM | 837P, 999/277CA/835, replay-safe intake, denials, appeals | Lifecycle verified in a **supported** sandbox | **No**; see `US_SANDBOX_VALIDATION.md` | Clearinghouse test account (**costs money**) |
 | 7 | India TPA | Cashless and reimbursement, clocks, maker-checker, payments, reconciliation | Representative workflows validated with a partner | **No**; see `INDIA_TPA_VALIDATION.md` | TPA or hospital partner; NHCX onboarding |
-| 8 | Revenue and denial intelligence | CARC explanations, work items, appeal packets | Evaluated on historical cases with outcomes | **No** | De-identified remittance history |
-| 9 | Governed learning | Coder feedback store, GRPO with a regression gate, shadow autonomy, candidate-vs-live shadow on coder-verified cases, promotion approved by a second admin, release ledger with fingerprints, rollback that checks files | Reproducible release and rollback | **Built; not yet exercised on live** (no second model trained there) | Run one release and one rollback drill on live and record it |
-| 10 | Production readiness | Runbook, release checklist, security doc | Documented readiness review | **No** | Milestones 6–9 and an owner sign-off |
+| 8 | Revenue and denial intelligence | CARC explanations, work items, appeal packets, A/R ageing; design for denial prediction, underpayment, charge recovery in `REVENUE_INTELLIGENCE_DESIGN.md` | Evaluated on historical cases with outcomes | **No** | De-identified claim and remittance history; payer contracts |
+| 9 | Governed learning | Feedback store, GRPO with a regression gate, shadow autonomy, candidate-vs-live shadow, two-person promotion, release ledger, rollback | Reproducible release and rollback | **Built; not yet exercised on live** | One release and rollback drill on live |
+| 10 | Production readiness | Runbook, release checklist, security doc | Documented readiness review | **No** | M11–M14 and an owner sign-off |
+
+## Addendum milestones
+
+| # | Milestone | Maturity now | Exit condition | Exit met | What unblocks it | Detail |
+|---|---|---|---|---|---|---|
+| 11 | Clinical validation programme | L2 (harness) | One independent, adjudicated study on ≥2 specialties, with protocol and intervals | **No** | Data partner, DUA/BAA, independent coders (**owner; may cost money**) | `CLINICAL_VALIDATION_PROGRAM.md` Part A |
+| 12 | Intelligence Assurance | L2 (checks inside the request path) | Separate worker and store the coding path cannot write; seeded faults caught and automation demoted; weekly report | **No** | Nothing external to build it; real traffic to be meaningful | `CLINICAL_VALIDATION_PROGRAM.md` Part B |
+| 13 | EHR interoperability | L2 | One EHR sandbox round trip (FHIR or HL7 in, write-back accepted) and one live pilot under a BAA | **No** | Design partner's EHR; sandbox registration (owner) | `EHR_INTEGRATION_STRATEGY.md` |
+| 14 | Enterprise security and compliance | L2 (technical controls) | HIPAA risk analysis done and blockers closed; BAAs; SOC 2 Type I issued by an independent auditor; pen test closed | **No** | Owner decisions and budget (hosting with BAA, auditor, tools) | `ENTERPRISE_COMPLIANCE_ROADMAP.md` |
+| 15 | Customer configuration | L2 | Conventions, provider and payer masters as approved, versioned records; claims replay with their config version | **No** | A partner's lists | `CUSTOMER_ONBOARDING_AND_ROI.md` Part A |
+| 16 | Onboarding, support, SLA, pricing, ROI | L0–L1 | Pilot onboarded by checklist; SLA tracked for a month; ROI report accepted by the customer | **No** | Owner decisions on SLA and pricing; a pilot customer | `CUSTOMER_ONBOARDING_AND_ROI.md` Part B |
+| 17 | HCC and quality measures | L1 | HCC suggestions with MEAT evidence measured on an adjudicated set; measures match reference test decks | **No** | M11 gold sets; longitudinal data (M13) | `SPECIALTY_CODING_COVERAGE.md` Part B |
+| 18 | Specialty and setting coverage | L3 for outpatient office, 7 specialties | Each new specialty or setting validated per M11 before it is offered | **No** | M11 | `SPECIALTY_CODING_COVERAGE.md` Part A |
 
 ## Next, in order
 
-1. ~~Milestone 2 follow-up: LLM planner~~ built 18 Dec 2026, off until the owner turns it on.
-2. **Milestone 4:** send documentation query drafts through the existing query flow, so a coder can send one from the review screen. No cost.
-3. ~~Milestone 9: candidate shadow, approved promotion, rollback~~ built 18 Dec 2026. Next: a release and rollback drill on live once a candidate exists.
-4. **Milestone 6:** choose a clearinghouse sandbox. **Needs the owner's decision (paid).**
-5. **Milestones 4, 7, 8:** real de-identified data from a partner. **Needs a partner agreement.**
+Work that costs nothing and needs no partner comes first within the priorities:
+
+1. **M12 Intelligence Assurance:** the separate worker, its append-only store, re-verification of every auto-coded
+   claim, the demotion authority and the weekly report.
+2. **M14, free items:**
+   - dependency and container scanning in CI;
+   - a read-access audit log;
+   - encrypted, off-platform backups with a scheduled restore drill;
+   - alerting;
+   - draft policies and a HIPAA risk-analysis template;
+   - branch protection on the default branch.
+3. **M11 preparation:** the study protocol, pre-registration template and scoring script, ready for a partner.
+4. **M13:** FHIR R4 inbound with SMART Backend Services against a public EHR sandbox (registration by the owner),
+   then HL7 v2 and C-CDA parsers tested on public example messages.
+5. **M15:** provider and payer masters and customer conventions on the policy-registry lifecycle.
+
+Waiting on the owner: a data partner (M11, M4, M7, M8), a clearinghouse account (M6), hosting with a BAA and auditors
+(M14), SLA and pricing decisions (M16).
+
+Competitive superiority will be claimed only from comparable, independently measured results:
+
+- coding accuracy;
+- automation rate;
+- denial performance;
+- turnaround;
+- total operating cost.
+
+See [COMPETITIVE_GAP_ANALYSIS.md](COMPETITIVE_GAP_ANALYSIS.md).
 
 ## Owner decisions on hold
 
 | Decision | Why it waits |
 |---|---|
+| Data partner and validation agreements (DUA, BAA) | External; synthetic data is never validation |
+| Independent coders for the gold standard | Costs money unless the partner supplies them |
 | Clearinghouse test account | Paid |
+| Hosting with a BAA and encryption at rest | Paid; required before any PHI |
+| SOC 2 auditor, compliance platform, pen test | Paid |
+| EHR developer sandbox registration | Owner's account |
+| SLA targets and pricing model | Business decision |
 | Stronger reviewer model on OpenRouter | Paid per call |
-| `CODINGICT_PLANNER=llm` on live | One extra OpenRouter call per second look |
-| `CODINGICT_HOSPITAL_IDENTITY=verified` on live | No hospitals are registered yet; turning it on would block the desk-keyed demo |
-| Data partner for validation | Needs an agreement; synthetic data is never validation |
+| `CODINGICT_HOSPITAL_IDENTITY=verified` on live | No hospitals registered yet; turning it on would block the desk-keyed demo |
