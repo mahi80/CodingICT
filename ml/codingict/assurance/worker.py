@@ -90,5 +90,9 @@ def _apply_authority(store: AssuranceStore, controls: Controls) -> list[str]:
             reason = f"{n} hard finding(s) on auto-coded claims in {window_days():g} days"
             controls.demote(fam, reason, {"examples": examples[fam][:5]})
             store.append("demoted", {"family": fam, "reason": reason, "examples": examples[fam][:5]})
+            from ..ops_alerts import raise_alert
+            raise_alert(store.dir.parent, f"assurance.demoted.{fam}", "critical",
+                        f"Auto-coding paused for {fam}", f"{reason}; claims in {fam} now go to a coder until an admin "
+                        "restores it with a reason (QA audit page)", "assurance")
             newly.append(fam)
     return newly

@@ -20,12 +20,27 @@ from .outbox import NotApproved, Outbox, run_once
 _stop = threading.Event()
 
 
+def _run_and_alert() -> dict:
+    """Send what is due; a message that ends up undeliverable needs a person, so it raises an alert."""
+    from . import ops_alerts
+    from .api import ws
+    out = run_once(box(), os.environ.get("OUTBOX_SIGNING_SECRET", ""))
+    if out.get("dead"):
+        ops_alerts.raise_alert(ws().root, "outbox.dead", "warning", "Billing messages undeliverable",
+                               f"{out['dead']} claim message(s) could not be delivered and were set aside; "
+                               "fix the receiver, then send them again from the outbox", "outbox")
+    return out
+
+
 def _loop(every: float) -> None:
     while not _stop.wait(every):
         try:
-            run_once(box(), os.environ.get("OUTBOX_SIGNING_SECRET", ""))
-        except Exception as e:  # never kill the worker; the next tick tries again
-            print(f"outbox worker: {e}", flush=True)
+            _run_and_alert()
+        except Exception as e:  # noqa: BLE001 - never kill the worker; the next tick tries again
+            print(f"outbox worker: {type(e).__name__}", flush=True)
+            from . import ops_alerts
+            from .api import ws
+            ops_alerts.worker_failed(ws().root, "outbox", e)
 
 
 def _start_worker() -> None:
@@ -89,7 +104,7 @@ def listing(state: str | None = None, limit: int = 100) -> dict:
 def run(x_user_email: str | None = Header(default=None)) -> dict:
     from .api import _admin_gate
     _admin_gate(x_user_email)
-    return run_once(box(), os.environ.get("OUTBOX_SIGNING_SECRET", ""))
+    return _run_and_alert()
 
 
 @router.post("/outbox/{mid}/requeue")

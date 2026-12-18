@@ -4,6 +4,7 @@
 // until they have entered their own. Results feed the router's per-family calibration.
 import { useCallback, useEffect, useState } from "react";
 import Assurance from "@/components/Assurance";
+import OpsAlerts from "@/components/OpsAlerts";
 
 type Item = { encounter_id: string; week: string; lane: string; status: string; auditor: string | null;
   result?: { proposed_codes: string[]; final_codes: string[]; agreed: boolean; missed: string[]; extra: string[] } };
@@ -46,6 +47,7 @@ export default function QaPage() {
         <h1>QA audit</h1>
         <p className="muted">Each week a share of finished claims is re-coded blind: you see the note, not the system's codes, until you enter yours. Agreement is scored for auto-coded and coder-finished claims separately, and the results tune when the system may code on its own. The coder who finished a claim cannot audit it.</p>
       </div>
+      <OpsAlerts />
       <Assurance />
       {err && <div className="err" role="alert">{err}</div>}
       <section className="card row" style={{ gap: 16 }}>

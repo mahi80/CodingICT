@@ -305,6 +305,9 @@ export type ReleaseStatus = { mode: "approval" | "auto"; min_shadow_cases: numbe
 export type ShadowReport = { candidate: string; live: string; cases: number; live_correct: number; candidate_correct: number;
   candidate_only_correct: number; live_only_correct: number; agreement: number | null; verdict: string };
 
+export type OpsAlerts = { open: number; channels: { webhook: boolean; email: boolean };
+  alerts: { key: string; severity: string; title: string; detail: string; source: string; open: boolean; count: number; last: number }[] };
+
 export type AssuranceReport = { week: string; reverified: number; with_hard_findings: number; hard_rate: number | null;
   findings_by_rule: Record<string, number>; hard_by_family: Record<string, number>; llm_disagreement_rate: number | null;
   controls: { families: Record<string, { reason: string; at: number }>; all: { reason: string; at: number } | null };
@@ -361,6 +364,8 @@ export const api = {
   autolearn: () => req<AutoLearn>("/autolearn"),
   releases: () => req<ReleaseStatus>("/releases"),
   assurance: () => req<AssuranceReport>("/assurance"),
+  opsAlerts: () => req<OpsAlerts>("/ops/alerts"),
+  opsAlertResolve: (key: string, note: string) => req<unknown>("/ops/alerts/resolve", { method: "POST", ...body({ key, note }) }),
   assuranceRun: () => req<{ reverified: number; demoted: string[] }>("/assurance/run", { method: "POST" }),
   assuranceRestore: (family: string | null, reason: string) =>
     req<unknown>("/assurance/restore", { method: "POST", ...body({ family, reason }) }),
