@@ -4,6 +4,10 @@ Code that handles a note wraps the work in ``protect(note_text)``. Any log recor
 context is active has the protected text replaced before it reaches a handler, including note lines
 passed as format arguments or extra fields. ``install()`` hooks the log record factory as well as the
 root logger, so loggers configured later (uvicorn, tests) are covered too.
+
+The server's own request log (``uvicorn.access``) is kept to the path: what follows the "?" in an address
+is dropped before the line is written. Query strings carry search words, and used to carry the names of
+uploaded files, which often hold a patient's name or number.
 """
 
 from __future__ import annotations
@@ -89,6 +93,19 @@ def redact_record(record: logging.LogRecord) -> logging.LogRecord:
     return record
 
 
+QUERY_DROPPED = "?..."      # what a request log line shows where the query string was
+
+
+def drop_query(record: logging.LogRecord) -> logging.LogRecord:
+    """A uvicorn request-log record with its address cut at the "?". Its arguments are
+    (client, method, address, HTTP version, status); the shape is kept, because uvicorn's formatter unpacks it."""
+    args = record.args
+    if record.name == "uvicorn.access" and isinstance(args, tuple) and len(args) >= 3 and isinstance(args[2], str) \
+            and "?" in args[2]:
+        record.args = (*args[:2], args[2].split("?", 1)[0] + QUERY_DROPPED, *args[3:])
+    return record
+
+
 class RedactingFilter(logging.Filter):
     def filter(self, record: logging.LogRecord) -> bool:
         redact_record(record)
@@ -104,7 +121,7 @@ def install() -> None:
     previous = logging.getLogRecordFactory()
 
     def factory(*args, **kwargs) -> logging.LogRecord:
-        return redact_record(previous(*args, **kwargs))
+        return redact_record(drop_query(previous(*args, **kwargs)))
 
     logging.setLogRecordFactory(factory)
     root = logging.getLogger()

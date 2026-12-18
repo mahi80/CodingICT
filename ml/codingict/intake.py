@@ -45,6 +45,29 @@ class IntakeUnavailable(IntakeError):
     to send it again (inbound_api.py)."""
 
 
+NAME_MAX = 200   # characters of a file's name
+
+
+def clean_name(raw: str | None, encoded: bool = True) -> str:
+    """A file's name as its sender gave it, made fit to keep and to show: the last part of any path, no control
+    characters, at most NAME_MAX characters. Empty when none was given. `encoded` says the name is percent-encoded,
+    as it is in the X-File-Name header. The name is checked against the content and shown to people; it is never
+    used as a path."""
+    from urllib.parse import unquote
+    name = unquote(raw or "", errors="replace") if encoded else (raw or "")
+    name = name.replace("\\", "/").rsplit("/", 1)[-1]
+    name = " ".join("".join(ch if ch.isprintable() else " " for ch in name).split())
+    if len(name) > NAME_MAX:
+        raise IntakeError(f"The file name is longer than {NAME_MAX} characters.")
+    return name
+
+
+def upload_name(header: str | None, query: str = "") -> str:
+    """The name of an uploaded file: from the X-File-Name header, which stays out of addresses and so out of request
+    logs, or, for callers that still send it there, from the `filename` query parameter."""
+    return clean_name(header) or clean_name(query, encoded=False)
+
+
 def ocr_available() -> bool:
     return shutil.which("tesseract") is not None
 

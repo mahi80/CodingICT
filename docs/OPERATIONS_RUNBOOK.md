@@ -159,7 +159,10 @@ shared/persistent and `DATABASE_URL` points to managed PostgreSQL.
 ## 4. Monitoring and routine checks
 
 - **Health:** `GET /health`; demo readiness `GET /preflight`.
-- **Logs:** API/uvicorn logs contain metadata, not note text (`logsafe`). Before sharing logs, run
+- **Logs:** API/uvicorn logs contain metadata, not note text (`logsafe`). A request line shows the path only:
+  `"POST /ingest/document?... HTTP/1.1"` means there was a query string and it was not written. Logs from before
+  19 Dec 2026 hold whole addresses, among them the names of uploaded files (`?filename=`); treat those logs as
+  patient data when a file was named after a patient. Before sharing logs, run
   `cd ml && python -m codingict.privacy scan-logs <paths>`.
 - **Upload/job retention:** preview `cd ml && python -m codingict.privacy purge <artifacts>`.
   Schedule `--confirm` sweeps according to the client's retention agreement for `originals/`, `jobs/`,

@@ -57,7 +57,8 @@ STATE_STORES = (
 THREAT_MODEL = (
     {"id": "T01", "threat": "Clinical note text or a direct identifier reaches application or job logs",
      "surface": "API logs, uvicorn logs, job logs", "mitigation": "logsafe.protect() around note work, "
-     "logsafe.install() redaction filter, privacy.scan_text/audit_logs checks",
+     "logsafe.install() redaction filter, no query string in the request log, an upload's file name sent in a "
+     "header, privacy.scan_text/audit_logs checks",
      "status": "implemented", "evidence": "ml/codingict/logsafe.py, ml/codingict/graph.py, ml/tests/test_logsafe.py"},
     {"id": "T02", "threat": "Unauthenticated or unapproved person calls the API or opens the workbench",
      "surface": "web routes, FastAPI endpoints", "mitigation": "Auth.js sign-in with admin approval, Next proxy, "

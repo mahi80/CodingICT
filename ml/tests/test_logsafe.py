@@ -84,3 +84,81 @@ def test_access_log_args_keep_their_shape():
         logsafe.redact_record(rec)
         assert len(rec.args) == 5
         assert "POST /code" in AccessFormatter("%(message)s", use_colors=False).format(rec)
+
+
+# --------------------------------------------------------------------------- the request log keeps to the path
+REQUEST = '%s - "%s %s HTTP/%s" %d'       # uvicorn's own request-log line
+
+
+def test_the_request_log_drops_what_follows_the_question_mark(caplog):
+    from uvicorn.logging import AccessFormatter
+    caplog.set_level(logging.INFO, logger="uvicorn.access")
+    log = logging.getLogger("uvicorn.access")
+    log.info(REQUEST, "10.0.0.7:5123", "POST", "/ingest/document?filename=Asha%20Verma%20DH-204511.pdf&assemble=true", "1.1", 200)
+    log.info(REQUEST, "10.0.0.7:5123", "GET", "/tpa/claims?patient=Asha+Verma", "1.1", 200)
+    log.info(REQUEST, "10.0.0.7:5123", "GET", "/encounters/enc-1234567890", "1.1", 200)
+    first, second, third = caplog.records[-3:]
+    assert first.getMessage() == '10.0.0.7:5123 - "POST /ingest/document?... HTTP/1.1" 200'
+    assert second.getMessage() == '10.0.0.7:5123 - "GET /tpa/claims?... HTTP/1.1" 200'
+    assert third.getMessage() == '10.0.0.7:5123 - "GET /encounters/enc-1234567890 HTTP/1.1" 200'       # no query: as it was
+    for record in (first, second):
+        assert "Asha" not in str(record.__dict__) and "DH-204511" not in str(record.__dict__) and "filename=" not in str(record.__dict__)
+    shown = AccessFormatter(fmt='%(client_addr)s - "%(request_line)s" %(status_code)s', use_colors=False).format(first)
+    assert shown == '10.0.0.7:5123 - "POST /ingest/document?... HTTP/1.1" 200 OK'                     # uvicorn's own formatter still reads it
+
+    other = logging.getLogger("codingict.test.other")       # only the request log is cut: other lines are left alone
+    caplog.set_level(logging.INFO, logger="codingict.test.other")
+    other.info("%s %s %s", "a", "b", "what? why?")
+    assert caplog.records[-1].getMessage() == "a b what? why?"
+
+
+def test_a_running_server_writes_no_file_name_or_search_word_to_its_request_log(tmp_path, monkeypatch):
+    """The whole way: a real server, a real request, and the line it writes."""
+    import threading
+    import time
+    import urllib.request
+
+    import uvicorn
+
+    from codingict import api
+
+    monkeypatch.setattr(api, "BACKEND_TOKEN", "")
+    monkeypatch.setattr(api, "ARTIFACTS", tmp_path)
+    monkeypatch.delenv("MULTI_TENANT", raising=False)
+    (tmp_path / "models").mkdir()
+    api.ws.cache_clear()
+    server = uvicorn.Server(uvicorn.Config(api.app, host="127.0.0.1", port=0, log_level="info"))
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    lines: list[str] = []
+
+    class Keep(logging.Handler):
+        def emit(self, record: logging.LogRecord) -> None:
+            lines.append(record.getMessage())
+    keep = Keep()
+    try:
+        for _ in range(200):
+            if server.started:
+                break
+            time.sleep(0.05)
+        assert server.started
+        logging.getLogger("uvicorn.access").addHandler(keep)
+        port = server.servers[0].sockets[0].getsockname()[1]
+        note = b"SYNTHETIC DEMO DATA\nPatient Name: Asha Verma\nUHID: DH-204511\nProgress note: stable."
+        for path, headers in ((f"/intake/document?filename=Asha%20Verma%20DH-204511.txt", {}),
+                              ("/intake/document", {"X-File-Name": "Asha%20Verma%20DH-204511.txt"})):
+            req = urllib.request.Request(f"http://127.0.0.1:{port}{path}", data=note, method="POST", headers=headers)
+            with urllib.request.urlopen(req, timeout=30) as r:
+                assert r.status == 200
+        for _ in range(100):
+            if len(lines) >= 2:
+                break
+            time.sleep(0.05)
+        assert lines == ['127.0.0.1:%s - "POST /intake/document?... HTTP/1.1" 200' % lines[0].split(":")[1].split(" ")[0],
+                         '127.0.0.1:%s - "POST /intake/document HTTP/1.1" 200' % lines[1].split(":")[1].split(" ")[0]]
+        assert "Asha" not in "".join(lines) and "DH-204511" not in "".join(lines)
+    finally:
+        logging.getLogger("uvicorn.access").removeHandler(keep)
+        server.should_exit = True
+        thread.join(timeout=15)
+        api.ws.cache_clear()

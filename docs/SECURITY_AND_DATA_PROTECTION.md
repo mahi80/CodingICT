@@ -13,7 +13,7 @@ retention schedule and log-scan patterns as JSON.
 
 | ID | Threat | Surface | Mitigation | Status | Evidence |
 |---|---|---|---|---|---|
-| T01 | Clinical note text or a direct identifier reaches application or job logs | API logs, uvicorn logs, job logs | `logsafe.protect()` around note work, package-level `logsafe.install()` redaction filter, `privacy.scan_text`/`audit_logs` checks | Implemented | `ml/codingict/logsafe.py`, `ml/codingict/graph.py`, `ml/tests/test_logsafe.py` |
+| T01 | Clinical note text or a direct identifier reaches application or job logs | API logs, uvicorn logs, job logs | `logsafe.protect()` around note work, package-level `logsafe.install()` redaction filter, no query string in the request log, an upload's file name sent in a header, `privacy.scan_text`/`audit_logs` checks | Implemented | `ml/codingict/logsafe.py`, `ml/codingict/graph.py`, `ml/tests/test_logsafe.py` |
 | T02 | Unauthenticated or unapproved person calls the API or opens the workbench | Web routes, FastAPI endpoints | Auth.js sign-in with admin approval, Next proxy, `BACKEND_TOKEN` between web and API, per-path role permissions and admin guards | Implemented with limits | `web/proxy.ts`, `ml/codingict/users.py`, `ml/codingict/api.py` |
 | T03 | One tenant reads another tenant's encounters, users or claims | Database queries and API requests | Tenant derived from the signed-in email header, tenant-scoped rows, PostgreSQL RLS helper in `db.py` | Implemented with limits | `ml/codingict/tenant.py`, `ml/codingict/db.py`; SQLite has no RLS |
 | T04 | Malicious or wrongly typed upload is stored or processed | `POST /intake/document`, `POST /ingest/document` | Content sniffing, type allow-list, size cap, EICAR/clamd hook, rejected files stored nowhere, write-once read-only originals | Implemented with limits | `ml/codingict/ingest/secure.py`; clamd hook is optional and reports `not_scanned` when absent |
@@ -91,6 +91,16 @@ Protection in the application:
   `[REDACTED]`.
 - Audit events intentionally store metadata (encounter, actor, versions, latency, lengths) without the
   note text.
+- The API's request log (`uvicorn.access`) keeps to the path. What follows the `?` in an address is replaced with
+  `?...` before the line is written (`logsafe.drop_query`), so a search word or a file name sent in an address does
+  not reach the log. Until 19 Dec 2026 the full address was logged, and the pages that upload a file put its name
+  there (`?filename=`): a name such as a patient's, when the file was called by it, went into the request log of the
+  API and into the address the web service was asked for.
+- An upload now names its file in the `X-File-Name` header, percent-encoded, on the Cases, Run, Workbench and Bill
+  pages alike; the web service passes that one header on. `?filename=` is still read for callers that send it. The
+  hosting platform's own record of addresses asked of the web service is outside the application; with the name in a
+  header there is nothing of it in the address for that record to keep. Tests: `test_logsafe.py` (a real server and
+  the line it writes), `test_assemble.py`, and `scripts/smoke_uploads.py` on the built app.
 
 Checking existing logs (for example `artifacts/jobs/*.log` or collected service logs):
 

@@ -13,10 +13,9 @@ import io
 from pathlib import Path
 
 import pytest
-from fastapi.testclient import TestClient
-
 from codingict import api, inbound_api, ingest, intake, integrations, interop_api
 from codingict.integrations import Integrations
+from fastapi.testclient import TestClient
 
 ROOT = Path(__file__).resolve().parents[2]
 HL7 = (Path(__file__).parent / "interop_samples" / "mdm_t02.hl7").read_bytes()
@@ -133,7 +132,7 @@ def test_a_file_is_checked_read_filed_and_recorded_without_its_text(door, tmp_pa
     assert row["id"] == j["id"] and row["source"] == "Sunrise HIS (Mirth)" and row["key_id"] == made["id"]
     assert row["status"] == "filed" and row["format"] == "txt" and row["document_type"] == "clinical_note"
     assert row["bytes"] == len(NOTE) and row["sha256"] == sha and row["source_ref"] == "opd note.txt"
-    assert row["cases"] == [case["case_id"]] and row["encounter_id"] is None and "reply" not in row
+    assert row["cases"] == [case["case_id"]] and row["encounter_id"] is None and "reply" not in row and row["reason"] is None
     assert "Asha" not in str(log) and "DH-204511" not in str(log) and log["messages_total"] == 1
     assert door.get("/connections/keys").json()["keys"][0]["uses"] == 1 and _coded.calls == []       # filed, not coded
 
@@ -176,6 +175,7 @@ def test_a_file_the_reader_is_unsure_about_is_filed_for_a_person_to_check(door):
     j = _file(door, key, vague, "message.txt").json()
     assert j["status"] == "route_to_person" and any("document type unclear" in x for x in j["reasons"])
     assert j["cases"][0]["new"] is True and _log(door)[0]["status"] == "route_to_person"       # filed all the same
+    assert _log(door)[0]["reason"].startswith("document type unclear") and "malware" not in _log(door)[0]["reason"]   # the admin sees why
     # A person's own upload into the same case says nothing about a sending system.
     assert door.post("/ingest/document?filename=bill.txt&assemble=true", content=BILL).status_code == 200
     docs = door.get(f"/ingest/cases/{j['cases'][0]['case_id']}").json()["documents"]
@@ -320,9 +320,8 @@ def test_a_file_the_server_could_not_read_this_time_is_read_again_when_resent(do
 def test_no_scan_engine_is_the_servers_fault_not_the_files(door, monkeypatch):
     """A person is told the same sentence as before (422). A system is told to send it again (503), so its file is
     not written off as unreadable on a server that only lacked its reader that day."""
-    from PIL import Image
-
     from codingict.ingest import layout, pipeline
+    from PIL import Image
     buf = io.BytesIO()
     Image.new("RGB", (60, 40), "white").save(buf, "PNG")
     monkeypatch.setattr(pipeline, "default_engine", layout.BasicEngine)      # what a server without Tesseract uses

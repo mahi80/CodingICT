@@ -5,6 +5,7 @@
 // A file another system posted (Connections) is filed here the same way and says which system sent it.
 // /cases?id=<case id> opens that case.
 import { useCallback, useEffect, useState } from "react";
+import { fileNameHeader } from "@/lib/limits";
 
 type Doc = { sha256: string; filename: string; type: string; pages: number[] | null; matched_by: string; at: number; identity: Record<string, string | null>; sender?: string };
 type Case = { id: string; created: number; patient: string | null; hospital_id: string | null; abha: string | null; admission: string | null; flags: string[]; documents: number };
@@ -40,7 +41,8 @@ export default function CasesPage() {
     setBusy(true); setErr(null);
     const out: typeof log = [];
     for (const f of Array.from(files)) {
-      const r = await fetch(`/api/ingest/document?assemble=true&filename=${encodeURIComponent(f.name)}`, { method: "POST", body: await f.arrayBuffer() });
+      // The name goes in a header, never in the address: an address ends up in request logs.
+      const r = await fetch("/api/ingest/document?assemble=true", { method: "POST", body: await f.arrayBuffer(), headers: fileNameHeader(f.name) });
       const j = await r.json().catch(() => null);
       if (!r.ok) { setErr(`${f.name}: ${typeof j?.detail === "string" ? j.detail : `the server answered ${r.status}`}`); continue; }
       out.push({ file: f.name, segs: j.assembly.segments, reasons: j.assembly.reasons });

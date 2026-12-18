@@ -230,8 +230,8 @@ function Received({ log, now }: { log: InboundLog | null; now: number }) {
                     {m.reason && <div className="small muted" style={{ marginTop: 3 }}>{m.reason}</div>}
                   </td>
                   <td>
-                    {m.encounter_id && <a className="small" href={`/queue?id=${m.encounter_id}`}>Open {m.encounter_id}</a>}
-                    {(m.cases ?? []).map((id) => <div key={id}><a className="small" href={`/cases?id=${id}`}>Open {id}</a></div>)}
+                    {m.encounter_id && <a className="small" style={{ whiteSpace: "nowrap" }} href={`/queue?id=${m.encounter_id}`}>Open {m.encounter_id}</a>}
+                    {(m.cases ?? []).map((id) => <div key={id}><a className="small" style={{ whiteSpace: "nowrap" }} href={`/cases?id=${id}`}>Open {id}</a></div>)}
                     {!m.encounter_id && !(m.cases ?? []).length && <span className="muted small">nowhere</span>}
                   </td>
                 </tr>

@@ -6,6 +6,7 @@
 import { useEffect, useState } from "react";
 import Avatar, { type Mood } from "@/components/Avatar";
 import SourceView, { type Block, type Item, type Page } from "@/components/SourceView";
+import { fileNameHeader } from "@/lib/limits";
 
 type Step = { step: string; status: string; detail: string; codes?: string[]; em?: { code: string } | null; warnings?: string[] };
 type Totals = { billed: number; allowed_before_copay: number; copay: number; payable: number; patient_share: number };
@@ -70,7 +71,8 @@ export default function RunPage() {
     try {
       const r = await call<{ text: string; route: string; reasons: string[]; class: { label: string };
         layout: { pages?: Page[]; blocks?: Block[] }; record: { bill?: { items: Item[] } } }>(
-        `/ingest/document?filename=${encodeURIComponent(f.name)}&expect=${expect}&engine=${reader}`, { method: "POST", body: await f.arrayBuffer() });
+        `/ingest/document?expect=${expect}&engine=${reader}`,      // the name in a header, never in the address
+        { method: "POST", body: await f.arrayBuffer(), headers: fileNameHeader(f.name) });
       put(r.text);
       if (expect === "invoice") setScan(r.layout.pages?.length ? { text: r.text, pages: r.layout.pages, blocks: r.layout.blocks ?? [], items: r.record.bill?.items ?? [] } : null);
       const shown = r.reasons.filter((x) => !x.startsWith("no malware scanner"));

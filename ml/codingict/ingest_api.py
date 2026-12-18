@@ -35,11 +35,18 @@ def refuse_erased(data: bytes) -> None:
 
 @router.post("/document")
 async def document(request: Request, filename: str = "", expect: str | None = None, engine: str = "auto",
-                   assemble: bool = False) -> dict:
+                   assemble: bool = False, x_file_name: str | None = Header(default=None)) -> dict:
+    """The file is the body. Its name comes in the X-File-Name header, percent-encoded, so that it is in no address
+    and no request log; `?filename=` is still read for callers that send it there."""
     from .api import ws
+    from .intake import upload_name
     data = await request.body()
     if len(data) > MAX_BYTES:
         raise HTTPException(413, "file too large")
+    try:
+        filename = upload_name(x_file_name, filename)
+    except IntakeError as e:
+        raise HTTPException(422, str(e)) from None
     try:
         refuse_erased(data)
     except Erased as e:

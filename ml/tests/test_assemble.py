@@ -77,3 +77,31 @@ def test_api_assembles_uploads(tmp_path, monkeypatch):
     assert r3["assembly"]["segments"][0]["duplicate"] and r3["route"] == "human_review"
     cases = cl.get("/ingest/cases").json()
     assert any(c["documents"] == 2 for c in cases)
+
+
+def test_an_upload_names_its_file_in_a_header_so_the_name_is_in_no_address(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from codingict import api, intake
+    monkeypatch.setattr(api, "ws", lambda *a, **k: SimpleNamespace(root=tmp_path))
+    cl = TestClient(api.app)
+    hindi = "C%3A%5Cward%203%5C%E0%A4%A8%E0%A5%8B%E0%A4%9F.txt"                 # a path, a space and a Hindi name
+    r = cl.post("/ingest/document?assemble=true", content=NOTE.encode(), headers={"x-file-name": hindi})
+    case = r.json()["assembly"]["segments"][0]["case_id"]
+    assert cl.get(f"/ingest/cases/{case}").json()["documents"][0]["filename"] == "\u0928\u094b\u091f.txt"
+    # The header is the name. A name in the address is still read when there is no header, for callers that send it there.
+    assert cl.post("/ingest/document?filename=old.pdf", content=BILL.encode(), headers={"x-file-name": "bill.txt"}).status_code == 200
+    assert cl.post("/ingest/document?filename=lab.pdf", content=LAB.encode()).status_code == 422
+    # Wherever it came from, the name is held to the content and to a length.
+    wrong = cl.post("/ingest/document", content=LAB.encode(), headers={"x-file-name": "lab.pdf"})
+    assert wrong.status_code == 422 and "file name says .pdf" in wrong.json()["detail"]
+    long = cl.post("/ingest/document", content=LAB.encode(), headers={"x-file-name": "n" * (intake.NAME_MAX + 1)})
+    assert long.status_code == 422 and "longer than 200 characters" in long.json()["detail"]
+    # The reading-only endpoints take the name the same way.
+    assert cl.post("/intake/document", content=NOTE.encode(), headers={"x-file-name": "note.txt"}).status_code == 200
+    rows = cl.post("/intake/document", content=b"note,id\nstable,1\n", headers={"x-file-name": "rows.csv"})
+    assert rows.status_code == 422 and "CSV" in rows.json()["detail"]             # only the name says it is a CSV
+    sas = cl.post("/intake/sas", content=b"data x; run;", headers={"x-file-name": "program.sas"})
+    assert sas.status_code == 422 and "SAS program" in sas.json()["detail"]
+    assert intake.upload_name(None, "a%20b.txt") == "a%20b.txt"                    # a name from the address is not decoded twice
+    assert intake.upload_name("a%20b.txt", "ignored.txt") == "a b.txt" and intake.upload_name(None, "") == ""
