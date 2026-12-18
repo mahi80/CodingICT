@@ -10,7 +10,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
-      - run: pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - run: pip install torch==2.15.0 --index-url https://download.pytorch.org/whl/cpu
       - run: pip install -e ".[dev]"
       - run: pytest -q
   ml-postgres:
@@ -29,7 +29,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
-      - run: pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - run: pip install torch==2.15.0 --index-url https://download.pytorch.org/whl/cpu
       - run: pip install -e ".[dev]"
       - name: Create non-superuser test role
         run: |
@@ -55,7 +55,8 @@ jobs:
       - name: Python packages (pip-audit)
         working-directory: ml
         run: |
-          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install --upgrade pip "setuptools>=84.1"
+          pip install torch==2.15.0 --index-url https://download.pytorch.org/whl/cpu
           pip install -e ".[dev]" pip-audit
           IGNORE=$(grep -oE '^[A-Z]+-[A-Za-z0-9-]+' ../security/audit-exceptions.txt | sed 's/^/--ignore-vuln /' | tr '\n' ' ')
           pip-audit --skip-editable --progress-spinner off $IGNORE
@@ -85,7 +86,7 @@ jobs:
       - name: Install Python dependencies
         working-directory: ml
         run: |
-          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install torch==2.15.0 --index-url https://download.pytorch.org/whl/cpu
           pip install -e ".[dev]"
           pip install -r ../scripts/requirements-smoke.txt
       - name: Install Chromium
