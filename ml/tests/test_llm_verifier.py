@@ -115,3 +115,26 @@ def test_v5_rejects_a_condition_the_note_never_mentions_and_v2_reads_titled_item
     assert _by_code(r2)["I10"]["rule"] == "V2" and r2["all_rejected"]
     hf = "ASSESSMENT: hypertension with chronic kidney disease stage 3; chronic heart failure, stable."
     assert _by_code(verify(hf, ["I12.9"], {"missing_codes": ["I13.0"], "em_agree": True}))["I13.0"]["outcome"] == "unresolved"
+
+
+def test_v6_rejects_unsupported_objections_to_codes_documented_as_written():
+    """Seen live: the model marked E11.29, I20.0 and E78.00 unsupported while the notes state them word for word."""
+    r = verify(CASES["auto-endocrine"], ["E11.29", "Z79.4"],
+               {"unsupported_codes": ["E11.29", "Z79.4"], "missing_codes": ["E11.22"], "em_agree": True})
+    assert {o["code"]: o["rule"] for o in r["objections"]} == {"E11.29": "V6", "Z79.4": "V3", "E11.22": "V4"}
+    assert r["all_rejected"]
+    r = verify(CASES["bill-estimate"], ["E11.21", "E78.00"],
+               {"unsupported_codes": ["E78.00"], "missing_codes": ["I10"], "em_agree": True})
+    assert _by_code(r)["E78.00"]["rule"] == "V6" and r["all_rejected"]
+    card = verify(CASES["auto-cardiology"], ["I20.0", "I50.42"],
+                  {"unsupported_codes": ["I20.0", "I50.42"], "missing_codes": ["I11.0"], "em_agree": True})
+    o = _by_code(card)
+    assert o["I20.0"]["rule"] == "V6"
+    assert o["I50.42"]["outcome"] == "unresolved"        # only "heart failure" is written: chronicity is for a coder
+    assert o["I11.0"]["rule"] == "V5"                    # hypertensive heart disease, but no hypertension in the note
+    assert not card["all_rejected"]
+
+
+def test_v6_needs_the_code_to_be_on_the_claim():
+    r = verify("ASSESSMENT: unstable angina.", ["I10"], {"unsupported_codes": ["I20.0"], "em_agree": True})
+    assert _by_code(r)["I20.0"]["outcome"] == "unresolved"

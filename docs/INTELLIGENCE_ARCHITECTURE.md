@@ -53,7 +53,8 @@ objection now goes to explicit rules:
 | V2 | Add a diagnosis the note states only as probable, possible, suspected, rule out, ... | Rejected | Official Guidelines IV.H (outpatient) |
 | V3 | Z79.4 unsupported, with insulin in current medications and type 2 coded | Rejected; confirmed when only type 1 is coded | Official Guidelines I.C.4.a.3 |
 | V4 | Replace a proposed code with a sibling, when the note states the proposed code's description word for word | Rejected | Code what is documented |
-| V5 | Add a code whose required condition (heart failure for I11/I13/I50, hypertension for I10/I12, CKD for N18, ...) the note never mentions | Rejected | Codes describe documented conditions |
+| V5 | Add a code whose required condition (heart failure for I50; heart failure and hypertension for I11/I13; hypertension for I10/I12; CKD for N18, ...) the note never mentions | Rejected | Codes describe documented conditions |
+| V6 | Call a proposed code unsupported when the note states its description word for word (whole title without "unspecified", or the distinctive part of a combination code) | Rejected; partial matches stay with a coder | Code what is documented |
 | | An item that is not exactly one code (free text, two codes, or "instead", "consider", "not" ...) | Unresolved | Seen live: the model sometimes answers in sentences |
 | | Anything else, and every E/M disagreement | Unresolved: a person decides | |
 
