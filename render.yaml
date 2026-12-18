@@ -29,6 +29,12 @@ services:
         sync: false
       - key: CODINGICT_DB_SCHEMA
         value: codingict
+      # Optional, PostgreSQL only: a second database role for Intelligence Assurance. With it, the assurance log and
+      # its pause switches live in PostgreSQL where the application's own role (DATABASE_URL) can only read them.
+      # The database owner creates the tables and grants once: python -m codingict.assurance.pg (see the runbook).
+      # Leave unset to keep the hash-chained file on the disk.
+      - key: ASSURANCE_DATABASE_URL
+        sync: false
       - key: ADMIN_EMAILS        # who approves sign-ins, comma separated
         sync: false
       - key: ADMINS_CAN_CODE     # 1 = the admin can also code and review (small teams); 0 = strict separation of duties

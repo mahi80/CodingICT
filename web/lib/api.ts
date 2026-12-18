@@ -325,7 +325,8 @@ export type OpsAlerts = { open: number; channels: { webhook: boolean; email: boo
 export type AssuranceReport = { week: string; reverified: number; with_hard_findings: number; hard_rate: number | null;
   findings_by_rule: Record<string, number>; hard_by_family: Record<string, number>; llm_disagreement_rate: number | null;
   controls: { families: Record<string, { reason: string; at: number }>; all: { reason: string; at: number } | null };
-  chain: { ok: boolean; entries: number } };
+  chain: { ok: boolean; entries: number };
+  store: { mode: "file" | "postgres"; separated: boolean; problems: string[]; reader?: string | null; writer?: string | null; owner?: string | null } };
 
 export type SecondLook = {
   encounter_id: string; decision: string; reasons: string[]; case_id: string | null;

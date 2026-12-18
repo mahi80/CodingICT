@@ -58,7 +58,10 @@ def quality(ws) -> dict:
             "assurance_hard_rate_pct": None if a["hard_rate"] is None else round(100 * a["hard_rate"], 1),
             "llm_disagreement_pct": None if a["llm_disagreement_rate"] is None else round(100 * a["llm_disagreement_rate"], 1),
             "families_paused": sorted((a["controls"].get("families") or {}).keys()),
-            "workspace_paused": bool(a["controls"].get("all"))}
+            "workspace_paused": bool(a["controls"].get("all")),
+            # Where the assurance log lives, and whether the database keeps the application out of it (checked on
+            # the server). A file log is tamper-evident only.
+            "assurance_store": a["store"]["mode"], "assurance_store_separated": a["store"]["separated"]}
 
 
 def documentation(ws) -> dict:
@@ -130,6 +133,8 @@ def sources(ws) -> dict:
     setup = customer_config.export(ws.root)
     return {"source": "reference data, retrieval cubes, policy registry, customer setup",
             "customer_setup": setup["counts"], "customer_setup_fingerprint": setup["fingerprint"],
+            # Which store holds encounters, events and paused reviews. Only its kind: no address, no credentials.
+            "database": getattr(getattr(ws, "conn", None), "kind", None),
             "icd10cm_editions_loaded": [f"FY{y}" for y in loaded], "icd10cm_edition_today": f"FY{need}",
             "icd10cm_today_loaded": need in loaded,
             "next_edition_loaded": (need + 1) in loaded,

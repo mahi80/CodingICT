@@ -54,6 +54,9 @@ export default function Intelligence() {
           <Stat label="Blind QA audits" value={n(q.qa_audited)} hint={q.qa_lanes?.auto?.agreement_pct != null ? `auto-coded agreement ${q.qa_lanes.auto.agreement_pct}%` : "no audits yet"} />
           <Stat label="Assurance: serious findings" value={n(q.assurance_hard_rate_pct, "%")} hint={`${n(q.assurance_checked)} auto-coded claims checked in ${q.assurance_week ?? ""}`} />
           <Stat label="AI second opinion disagreed" value={n(q.llm_disagreement_pct, "%")} hint={q.workspace_paused ? "auto-coding paused for the workspace" : q.families_paused?.length ? `paused: ${q.families_paused.join(", ")}` : "no families paused"} />
+          <Stat label="Assurance log" value={q.assurance_store === "postgres" ? (q.assurance_store_separated ? "Separated" : "Not separated") : "File"}
+                hint={q.assurance_store === "postgres" ? (q.assurance_store_separated ? "the application's database login can only read it" : "in the database, but the application could change it: see QA audit")
+                  : "edits would show, but the application could write to it"} />
         </div>
       </Section>
 
@@ -100,6 +103,8 @@ export default function Intelligence() {
           <Stat label="Next edition" value={s.next_edition_loaded ? "loaded" : "not loaded"} hint={`loaded: ${(s.icd10cm_editions_loaded ?? []).join(", ")}`} />
           <Stat label="Stale knowledge sources" value={n(s.stale_cubes?.length)} hint={s.stale_cubes?.length ? s.stale_cubes.join(", ") : "all within their dates"} />
           <Stat label="Payer policy rules" value={n(s.policy_rules)} hint={`market ${n(s.market)}`} />
+          <Stat label="Database" value={s.database === "postgres" ? "PostgreSQL" : s.database === "sqlite" ? "SQLite files" : "—"}
+                hint={s.database === "postgres" ? "encounters, events and paused reviews" : "on the application's disk"} />
           <Stat label="Customer setup in force" value={s.customer_setup ? n(s.customer_setup.provider + s.customer_setup.payer + s.customer_setup.convention) : "—"}
                 hint={s.customer_setup ? `${s.customer_setup.provider} providers, ${s.customer_setup.payer} payers, ${s.customer_setup.convention} conventions` : undefined} />
         </div>

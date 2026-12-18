@@ -168,6 +168,8 @@ shared/persistent and `DATABASE_URL` points to managed PostgreSQL.
 
 ## 5. Backup, restore and drill
 
+(Section 5a, after this one, covers the optional PostgreSQL home for the assurance log.)
+
 **Encrypt every backup that holds real data.** Generate a key pair once, off the server: `age-keygen -o backup-key.txt`
 (keep this file offline; it is the only way to read the backups). Set `BACKUP_AGE_RECIPIENT` on the host to the public
 key it prints, and `BACKUP_ENCRYPT=required` so a plaintext backup is refused. Restore with
@@ -186,6 +188,12 @@ ARTIFACTS=/app/artifacts DATABASE_URL=postgresql://... CONFIRM=yes \
 bash scripts/backup_restore_drill.sh
 ```
 
+**On PostgreSQL the database dump needs a role that row-level security does not bind** (a superuser, or a role
+with `BYPASSRLS`). With the application's own login `pg_dump` stops with "query would be affected by row-level
+security policy". The script then exits with an error and leaves nothing in the backup folder: every file is written
+under a `.partial` name and renamed only when the whole backup has succeeded. On a managed database without such a
+role, use the provider's own backups until this is fixed.
+
 `state_backup.sh` excludes model files by default (they ship in the image); set `INCLUDE_MODELS=1` if
 you retrained models that are not in the image. Backups contain PHI and emails; `backups/` is
 gitignored. Store backups encrypted and access-controlled, and rotate them under the retention policy.
@@ -194,6 +202,54 @@ without `CONFIRM=yes`. For the optional live database drill, point `DRILL_DATABA
 and `DRILL_RESTORE_DATABASE_URL` at a throwaway database only.
 
 After restoring, start the API and run the smoke checks in section 1 and `/preflight`.
+
+## 5a. The assurance log behind database roles (optional, PostgreSQL)
+
+By default the assurance log and its pause switches are files in the workspace. Any edit shows (the log is
+hash-chained), but the application process could write them. On PostgreSQL they can be moved behind database roles
+so the application's login can only read them.
+
+You need three roles. The application must **not** be the owner, a superuser, or able to manage roles: if it is,
+the check below says so and the separation does not hold.
+
+| Role | Login used where |
+|---|---|
+| Owner | Only by you, for the setup and for backups (`ASSURANCE_ADMIN_URL`). Never set on the running service |
+| Writer | `ASSURANCE_DATABASE_URL` on the API service |
+| Reader | The application's existing `DATABASE_URL` |
+
+Steps:
+
+1. As a database administrator, create the writer role with a password you choose:
+   `CREATE ROLE codingict_assurance LOGIN PASSWORD '...' NOSUPERUSER NOCREATEDB NOCREATEROLE;`
+2. Create the tables, grants and triggers, as the owner. Either let the command do it:
+   `ASSURANCE_ADMIN_URL=<owner url> ASSURANCE_DATABASE_URL=<writer url> DATABASE_URL=<app url> python -m codingict.assurance.pg`
+   or print the SQL and run it yourself:
+   `python -m codingict.assurance.pg --print --writer codingict_assurance --reader <app role>`.
+   Running it again is safe: it resets the grants, policies and triggers and keeps the rows.
+3. Set `ASSURANCE_DATABASE_URL` on the API service and deploy.
+4. Open the QA audit page. It should read "The server confirms the application's login can read it and cannot
+   change it". If it lists problems instead, a critical alert `assurance.separation` is raised too; fix what it names.
+
+What happens on the first run: the workspace's file log is carried over with every hash unchanged, followed by one
+`adopted_file_log` entry, and the pause switches are carried over. Until that first write, the files still apply, so
+no pause is lost. A file log whose chain is already broken is not carried over.
+
+Things to know:
+
+- **Do not switch back by unsetting the variable.** The application would read the old files again, which hold
+  nothing written since the move. Pauses made in PostgreSQL would stop applying.
+- If the store cannot be read (not set up, wrong reader, database down), all auto-coding pauses until it can: it fails
+  closed, and the alert says why.
+- Backups: set `ASSURANCE_ADMIN_URL` for `state_backup.sh` and it writes `assurance.tgz` (rows only, as CSV through
+  `psql`, so a client newer or older than the server is fine). On a new host run step 2 first, then
+  `state_restore.sh` with `ASSURANCE_ADMIN_URL`. The log is restored only into an empty log,
+  never over one.
+- If the application signs in today as the database's main user, moving it to a limited role is a migration of its
+  own: the application must still own its tables, because it switches row-level security on for them at start. Plan
+  that with a backup and a quiet period. This runbook does not script it.
+- The worker still runs inside the API process, which therefore holds both logins. The database stops the coding
+  path's own connection from writing; a separate worker service that alone holds the writer login is not built.
 
 ## 6. Deletion and retention requests
 
@@ -241,7 +297,8 @@ After restoring, start the API and run the smoke checks in section 1 and `/prefl
 - **Intelligence Assurance hold:** when assurance pauses a code family (QA audit page, or `GET /assurance`), its
   claims go to review on every flow, in the `holds` queue when the flow has no review step of its own. Read the findings, fix the cause, have the family re-audited, then restore it on the QA audit
   page with a reason. Never edit `assurance/controls.json` or `assurance/log.jsonl` by hand: the log is hash-chained
-  and `/assurance` returns 409 if it was altered. Background checks run every `CODINGICT_ASSURANCE_SECONDS`.
+  and `/assurance` returns 409 if it was altered. (With section 5a switched on they are PostgreSQL rows instead, and
+  the database refuses the edit.) Background checks run every `CODINGICT_ASSURANCE_SECONDS`.
 - **Model promotion:** with `CODINGICT_PROMOTION=approval` (default) a model that passes the offline gate is only
   nominated. An admin runs the shadow comparison (`CODINGICT_SHADOW_MIN` verified encounters recorded after the
   candidate was trained, default 20); a different admin approves. The shadow loads a second model in memory: on a

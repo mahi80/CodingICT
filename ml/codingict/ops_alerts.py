@@ -117,10 +117,12 @@ def resolve(root: Path, key: str, by: str, note: str) -> dict:
 
 def check_integrity(root: Path, post=_http_post, mailer=_smtp) -> list[str]:
     """Verify every hash-chained log in this workspace; raise a critical alert for any that was altered."""
+    from .assurance import pg
     from .assurance.store import TamperedError
     broken = []
     for folder, name in (("assurance", "log.jsonl"), ("audit", "access.jsonl"), ("alerts", "log.jsonl")):
-        if not (Path(root) / folder / name).exists():
+        in_database = (folder, name) == ("assurance", "log.jsonl") and pg.enabled()
+        if not in_database and not (Path(root) / folder / name).exists():
             continue
         try:
             AssuranceStore(root, folder, name).verify()
@@ -129,6 +131,17 @@ def check_integrity(root: Path, post=_http_post, mailer=_smtp) -> list[str]:
             if folder != "alerts":  # an altered alert log cannot hold its own alert reliably; it is reported instead
                 raise_alert(root, f"integrity.{folder}", "critical", f"{folder} log altered", str(e), "integrity",
                             post, mailer)
+        except Exception:
+            if not in_database:
+                raise
+            # A database store that cannot be read (not set up, unreachable) is reported by the check below.
+    if pg.enabled():
+        # The assurance log was moved to PostgreSQL so that the application's role cannot write it. If the server
+        # says that is not true (same role, a stray grant, a disabled trigger), someone must know.
+        sep = pg.separation()
+        if not sep["separated"]:
+            raise_alert(root, "assurance.separation", "critical", "Assurance store is not separated from the application",
+                        "; ".join(sep["problems"])[:800], "integrity", post, mailer)
     return broken
 
 
