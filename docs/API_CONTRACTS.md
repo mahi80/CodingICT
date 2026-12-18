@@ -21,8 +21,14 @@ from the running `app.routes` table; response bodies are JSON unless noted.
 - The Next proxy adds `x-backend-token` and `x-user-email: <signed-in email>`. Direct API callers
   (scripts, tests) must send both when `BACKEND_TOKEN` is configured.
 - `web/app/api/[...path]/route.ts` maps browser `/api/admin/users*` to `/auth/users*`,
-  `/api/admin/pending-count` to `/auth/pending-count`, hides `/api/auth/*` (404), and rejects bodies
-  over 13 MiB with **413** before buffering. `/api/auth/*` is handled by Auth.js, not forwarded.
+  `/api/admin/pending-count` to `/auth/pending-count`, hides `/api/auth/*` (404), and refuses a body
+  over 13 MiB with **413** (`{"detail": "The file is too large."}`), before reading it when its length is
+  declared. `/api/auth/*` is handled by Auth.js, not forwarded.
+- A body is passed on whole or not at all. Next.js keeps only the first 16 MiB of a request body
+  (`experimental.proxyClientMaxBodySize`, set in `web/next.config.ts`; its default is 10 MB) and drops the rest
+  without an error, so every route that passes a body on reads it through `web/lib/body.ts`, which accepts at
+  most 15 MiB: a body that lost its end is longer than any route's limit and gets **413**. The limits are in
+  `web/lib/limits.ts`; `scripts/smoke_uploads.py` checks this on the built app in CI.
 - With `BACKEND_TOKEN` unset (local development only), auth and role checks are skipped and CORS allows
   all origins.
 - One path has no person behind it: `POST /inbound/documents` on the web service (`web/app/inbound/documents/route.ts`),

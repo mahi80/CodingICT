@@ -189,8 +189,9 @@ checked and refuses to keep unless told to; the runbook (section 5) lists these 
   database runs. One test pins how a schema is described, so that both versions describe it in the same words and a
   backup taken on one restores on the other.
 - On the hosted database (PostgreSQL 18.7) a backup was taken and checked on 19 Dec 2026: 27 tables, 8,360 rows,
-  30 MB, every tenant table checked against the database's own count. It was removed afterwards. No restore has been
-  run on the hosted database.
+  30 MB, every tenant table checked against the database's own count. It was removed afterwards. It was repeated the
+  same day after the checkpoint tables came under row-level security (25 tables then bind the login): the same 27
+  tables and 8,360 rows, none under `unassigned`. No restore has been run on the hosted database.
 
 Rehearsal:
 
