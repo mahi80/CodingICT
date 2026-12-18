@@ -78,6 +78,7 @@ Limits and open gaps that operators must not overlook:
 | F09 | State backup | Artifacts disk and PostgreSQL → backup directory | Yes | `backups/` (gitignored) | `SHA256SUMS`, confirmation gate for DB restore; backups are unencrypted |
 | F10 | Sign-in identity provider | Browser → Google/Microsoft Entra | No | Identity provider | OAuth/OIDC via Auth.js; Microsoft domain auto-approval disabled |
 | F11 | Documents from another system | Hospital system, EHR or interface engine → web `/inbound/documents` → API | Yes | The note with its encounter (as F04); `integration_keys`, `inbound_messages` (PostgreSQL) or `artifacts/integrations.sqlite`: key hashes and, per message, size, SHA-256, format and outcome, never the text | A key per sending system (below) |
+| F12 | Scans and files from another system | Hospital system or document store → web `/inbound/files` → API | Yes | The file, its reading and its case, as an upload on the Cases page (F03); `inbound_messages` holds, per file, size, SHA-256, kind, the file's name, the cases it went to and the outcome, never the text | The same key (below); the intake checks of F03; 12 MB limit |
 
 ## 3. PHI-safe logging check
 
@@ -244,28 +245,50 @@ API, switch the web service's `BACKEND_TOKEN` to the new value, then move the ne
 
 ## Keys of sending systems
 
-Another system (a hospital's interface engine, an EHR) has no person to sign in. It posts documents to one path,
-`POST /inbound/documents`, with a key an admin made for it on the Connections page. Code: `ml/codingict/integrations.py`,
-`ml/codingict/inbound_api.py`, `web/app/inbound/documents/route.ts`; tests: `ml/tests/test_inbound_door.py`.
+Another system (a hospital's interface engine, an EHR) has no person to sign in. It posts documents to
+`POST /inbound/documents` and scans and files to `POST /inbound/files`, with a key an admin made for it on the
+Connections page. Code: `ml/codingict/integrations.py`, `ml/codingict/inbound_api.py`,
+`web/app/inbound/documents/route.ts`, `web/app/inbound/files/route.ts`; tests: `ml/tests/test_inbound_door.py`,
+`ml/tests/test_inbound_files.py`.
 
 - **The key is shown once.** It is `cik_<workspace>_<id>_<secret>`, the secret being 192 random bits. Only its SHA-256
   is stored, so it cannot be read back from the server, the database or a backup. A lost key is revoked and replaced.
-- **It opens one path.** The API lets `/inbound/*` past the role check only to run its own key check; with a key and no
-  signed-in person, every other path answers 403. A key cannot read, approve or change anything.
+- **It opens the door and nothing else.** The API lets `/inbound/*` past the role check only to run its own key
+  check; with a key and no signed-in person, every other path answers 403, the people's upload path included. A key
+  cannot read, approve or change anything.
 - **It belongs to one workspace.** The key names its workspace, and that name is believed only if the workspace holds
   the key. A name that only appears in a key never creates a workspace.
 - **One answer for every bad key.** Missing, malformed, unknown, revoked or another workspace's: `401`, the same body,
   after a comparison that takes the same time whether or not the id exists.
-- **The web route passes on only the document.** It takes the bearer key and the body (2 MB limit, enforced while
-  reading) and sends them to the API with the shared backend token. No cookie, user header or other header of the
-  caller goes through, so the route cannot be used to act as a person.
-- **Limits.** 60 messages a minute per key (`INBOUND_PER_MINUTE`), 20 keys in use per workspace. The same bytes with
-  the same key are coded once; a resend gets the first reply.
-- **What is kept.** Per message: key, time, size, SHA-256, format, the message's own identifier and the outcome. The
-  note text is stored with its encounter like any other note, not in this log. Making and revoking a key records who
-  did it and when.
+- **The web route passes on only the document.** It takes the bearer key and the body (2 MB limit for a document,
+  12 MB for a file, enforced while reading) and sends them to the API with the shared backend token. For a file it
+  also passes the name the sender gave. No cookie, user header or other header of the caller goes through, so the
+  route cannot be used to act as a person.
+- **A file gets the checks an upload gets.** The type is taken from the content, and a name that disagrees with it is
+  refused; so are a damaged file, one over 30 pages and one the malware scan flags. Nothing is stored for a refused
+  file. Without a scanner the reply says the file was not scanned. The name is cut to its last part, cleaned of
+  control characters and limited to 200 characters; it is shown and recorded, never used as a path. A document that
+  was erased from the workspace is refused, so a system that sends its files again cannot bring one back. The reply
+  carries no text from the file and no patient name (`test_inbound_files.py`; each of 38 safeguards was removed in
+  turn and a test failed every time).
+- **A Word file is not opened when it unpacks to more than 48 MB, or when its text alone is larger than 12 MB.** A
+  `.docx` is a zip archive: a few hundred kilobytes can declare gigabytes, and opening it reads them all into memory.
+  Measured on synthetic files: a 0.4 MB archive unpacked to a 100 MB body and reading it peaked at 305 MB of memory;
+  a 1.5 MB archive (a 400 MB body) peaked at 1.1 GB. The check goes by the sizes the archive declares, which is all
+  the reader will unpack, and it applies to a person's upload as well as a system's. The limit on the text is the
+  one a plain text file has.
+- **A file is filed, not coded.** It lands in its patient's case with the sending system's name on it, where a person
+  sees it. Anything uncertain is flagged for a person, as for an upload.
+- **Limits.** 60 messages a minute per key (`INBOUND_PER_MINUTE`), documents and files together; 20 keys in use per
+  workspace. The same bytes with the same key are coded or filed once, at whichever address they arrive; a resend
+  gets the first reply. A refusal is not kept as the reply: what was refused is read again when it is sent again.
+- **What is kept.** Per message: key, time, size, SHA-256, format, the sender's own identifier (a message's control
+  id, a file's name), the cases a file went to and the outcome. The note text is stored with its encounter and a file
+  with its case, like any other note or upload, not in this log. A file's name can carry a patient's name or number,
+  so this log is patient data. Making and revoking a key records who did it and when.
 - **What it does not do.** It does not prove a message is unaltered beyond TLS, and it does not restrict by network
-  address. The shared `BACKEND_TOKEN` must never be given to another system: it lets the holder act as any user.
+  address. A caller whose key is only shaped like one can still make the web service read up to 12 MB before the API
+  refuses it. The shared `BACKEND_TOKEN` must never be given to another system: it lets the holder act as any user.
 
 No key exists until an admin makes one, so the door refuses everything on a server where nobody has.
 

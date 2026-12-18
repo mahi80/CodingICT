@@ -2,9 +2,11 @@
 
 // Cases: every document of one hospital visit in one place. Uploads are matched by hospital ID, ABHA number,
 // or name plus admission date; a scan holding several patients is split by page. Anything uncertain is flagged.
+// A file another system posted (Connections) is filed here the same way and says which system sent it.
+// /cases?id=<case id> opens that case.
 import { useCallback, useEffect, useState } from "react";
 
-type Doc = { sha256: string; filename: string; type: string; pages: number[] | null; matched_by: string; at: number; identity: Record<string, string | null> };
+type Doc = { sha256: string; filename: string; type: string; pages: number[] | null; matched_by: string; at: number; identity: Record<string, string | null>; sender?: string };
 type Case = { id: string; created: number; patient: string | null; hospital_id: string | null; abha: string | null; admission: string | null; flags: string[]; documents: number };
 type Full = Omit<Case, "documents"> & { documents: Doc[] };
 type Seg = { case_id: string; patient: string | null; pages: number[]; how: string; duplicate: boolean; conflict: boolean; new: boolean };
@@ -25,9 +27,13 @@ export default function CasesPage() {
   useEffect(() => { load(); }, [load]);
 
   async function open(id: string) {
-    const r = await fetch(`/api/ingest/cases/${id}`, { cache: "no-store" });
+    const r = await fetch(`/api/ingest/cases/${encodeURIComponent(id)}`, { cache: "no-store" });
     if (r.ok) setSel(await r.json());
   }
+  useEffect(() => {      // a link from the Connections page names the case to open
+    const id = new URLSearchParams(window.location.search).get("id");
+    if (id && /^case-[0-9a-f]{10}$/.test(id)) open(id);
+  }, []);
 
   async function upload(files: FileList | null) {
     if (!files?.length) return;
@@ -96,7 +102,10 @@ export default function CasesPage() {
             <table className="t small">
               <thead><tr><th>Document</th><th>Type</th><th>Filed by</th></tr></thead>
               <tbody>{sel.documents.map((d) => (
-                <tr key={d.sha256 + (d.pages ?? []).join()}><td>{d.filename}{d.pages ? ` (pages ${d.pages.join(", ")})` : ""}</td><td>{TYPE[d.type] ?? d.type}</td><td className="muted">{d.matched_by}</td></tr>))}
+                <tr key={d.sha256 + (d.pages ?? []).join()}>
+                  <td>{d.filename}{d.pages ? ` (pages ${d.pages.join(", ")})` : ""}{d.sender && <div className="muted">sent by {d.sender.replace(/^system:/, "")}</div>}</td>
+                  <td>{TYPE[d.type] ?? d.type}</td><td className="muted">{d.matched_by}</td>
+                </tr>))}
               </tbody>
             </table>
           </section>

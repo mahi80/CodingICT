@@ -28,13 +28,15 @@ from the running `app.routes` table; response bodies are JSON unless noted.
   (`experimental.proxyClientMaxBodySize`, set in `web/next.config.ts`; its default is 10 MB) and drops the rest
   without an error, so every route that passes a body on reads it through `web/lib/body.ts`, which accepts at
   most 15 MiB: a body that lost its end is longer than any route's limit and gets **413**. The limits are in
-  `web/lib/limits.ts`; `scripts/smoke_uploads.py` checks this on the built app in CI.
+  `web/lib/limits.ts` (a person's upload 13 MiB, a system's file 12 MiB, a system's document 2 MB);
+  `scripts/smoke_uploads.py` checks this on the built app in CI.
 - With `BACKEND_TOKEN` unset (local development only), auth and role checks are skipped and CORS allows
   all origins.
-- One path has no person behind it: `POST /inbound/documents` on the web service (`web/app/inbound/documents/route.ts`),
-  for other systems. It needs no session; it needs `Authorization: Bearer <integration key>`, and forwards the body
-  to FastAPI `/inbound/documents` with `x-backend-token` and `x-integration-key`, and nothing else from the caller.
-  FastAPI checks the key; no role applies, and a key opens no other path. See section 10a.
+- Two paths have no person behind them: `POST /inbound/documents` and `POST /inbound/files` on the web service
+  (`web/app/inbound/*/route.ts`), for other systems. They need no session; they need
+  `Authorization: Bearer <integration key>`, and forward the body to the same path on FastAPI with `x-backend-token`
+  and `x-integration-key` (and, for a file, its name in `x-file-name`), and nothing else from the caller. FastAPI
+  checks the key; no role applies, and a key opens no other path. See section 10a.
 
 ### Roles and permissions
 
@@ -358,10 +360,10 @@ Admin pages and endpoints (`admin:tenant`); the page is `/admin/connections`.
 |---|---|---|
 | GET | `/connections` | `{markets, coming_in, going_out, inside, counts, note}`. Each line: `{id, system, carries, standard, state, detail, address?}` with `state` one of `ready`, `needs_setup`, `sandbox`, `not_built`, worked out from this server's settings and stores. Setting values are never returned |
 | GET | `/connections/samples` | Synthetic HL7 v2 and FHIR messages for the workspace's market, to try the readers on |
-| GET | `/connections/keys` | `{keys: [{id, name, created, created_by, revoked, revoked_by, last_used, uses, active}], door, max_in_use, per_minute}`. Never the key or its hash |
+| GET | `/connections/keys` | `{keys: [{id, name, created, created_by, revoked, revoked_by, last_used, uses, active}], door, file_door, max_in_use, per_minute}`. Never the key or its hash |
 | POST | `/connections/keys` | `{name}` (3 to 60 characters). Makes a key for one sending system and returns it once in `key` (`cik_<workspace>_<id>_<secret>`); only its SHA-256 is kept. `409` for a name already in use or when 20 keys are in use |
 | POST | `/connections/keys/{id}/revoke` | Stops the key at once. `404` unknown, `409` already revoked |
-| GET | `/connections/received?limit=` | `{messages: [{id, key_id, source, received, sha256, bytes, format, document_type, source_ref, status, reason, encounter_id, encounter_status}], keys_in_use, messages_total, messages_last_day, last_received}`. No note text |
+| GET | `/connections/received?limit=` | `{messages: [{id, key_id, source, received, sha256, bytes, format, document_type, source_ref, status, reason, encounter_id, encounter_status, cases}], keys_in_use, messages_total, messages_last_day, last_received}`. Documents and files together; `cases` lists the cases a file was filed in. No text |
 
 The door for sending systems. On the web service it is `POST /inbound/documents` with `Authorization: Bearer <key>`;
 on FastAPI the same path with `x-integration-key`. The body is one FHIR R4, HL7 v2 or C-CDA document as it is
@@ -371,12 +373,28 @@ on FastAPI the same path with `x-integration-key`. The body is one FHIR R4, HL7 
 |---|---|---|
 | 200 | `{id, status: "coded", format, document_type, source_ref, date_of_service, setting, payer, unresolved, notes, encounter: {encounter_id, status, codes, em}}` | Read and run through the workspace's coding flow (`autonomous-coding`), as the sending system (`actor` is `system:<key name>`). `encounter.status` says whether it was finalized or waits for a coder |
 | 200 | `{id, status: "route_to_person", reason, ...}` | Received, not coded: inpatient or emergency, or no note text. A coder picks it up; do not resend |
-| 200 | the first reply plus `duplicate: true` | The same bytes came with the same key before. Nothing is coded twice |
+| 200 | the first reply plus `duplicate: true` | The same bytes came with the same key before and were accepted, at either address. Nothing is coded twice |
 | 401 | `{detail: "missing or invalid integration key"}` | No key, a revoked key, a key of another workspace, or one this server never made. One answer for all |
 | 409 | `{detail}` with `Retry-After` | The same bytes are still being worked on |
-| 413 / 422 | `{detail}` or `{id, status: "rejected", reason}` | Too large, empty, or not a document this server reads. Do not resend |
+| 413 / 422 | `{detail}` or `{id, status: "rejected", reason}` | Too large, empty, or not a document this server reads. Sending the same bytes again gets the same answer: a refusal is not stored as the reply, the document is read again. When the body is a file, `reason` points to `/inbound/files` |
 | 429 | `{detail}` with `Retry-After` | More than `INBOUND_PER_MINUTE` (default 60) messages a minute from this key |
 | 500 / 503 | `{id, status: "failed", reason}` | Recorded as failed; a resend is done again |
+
+The same key sends scans and files to `POST /inbound/files`: the body is one PDF, PNG, JPEG, TIFF, Word or text file
+as it is (12 MB limit), and `X-File-Name` (on FastAPI `x-file-name`) carries its name, percent-encoded, optional. A
+file is not coded. It goes through the steps of `POST /ingest/document?assemble=true` (section 3) as the sending system and
+is filed in its patient's case.
+
+| Status | Body | Meaning |
+|---|---|---|
+| 200 | `{id, status: "filed", format, document_type, source_ref, file: {sha256, bytes, malware_scan}, pages, cases: [{case_id, pages, matched_by, new, duplicate}], reasons}` | Checked, read and filed. `format` is the kind of file (`pdf`, `docx`, `png`, `jpeg`, `tiff`, `txt`), `source_ref` its name. No text and no patient name |
+| 200 | the same with `status: "route_to_person"` | Filed, and a person must check it; `reasons` says why |
+| 200 | the first reply plus `duplicate: true` | The same bytes came with the same key before and were accepted, at either address. Nothing is filed twice |
+| 401 / 409 / 429 | as above | The pace limit counts documents and files together |
+| 413 | `{detail}` | Larger than 12 MB |
+| 422 | `{detail}` | Empty body, or a name longer than 200 characters. Not recorded |
+| 422 | `{id, status: "rejected", reason, source_ref}` | A check failed (type, name against content, damaged, too many pages, malware scan), the document was erased from the workspace, or the body is an HL7 v2, FHIR or C-CDA message (`reason` points to `/inbound/documents`). Nothing is stored. Read again when sent again |
+| 500 / 503 | `{id, status: "failed", reason}` | The server could not read it this time. Recorded as failed; a resend is done again |
 
 Finished claims leave through the outbox (section 10): a person sends one from its page (`POST /encounters/{eid}/send`)
 or the end-to-end run does. Claims are not sent by themselves. A program cannot sign in to read anything back; that is

@@ -1,19 +1,24 @@
 """Keys for the systems that send documents in, and the record of what they sent.
 
 A hospital's interface engine, an EHR or a TPA's portal cannot sign in as a person. Each gets a key of its own, made
-by an admin, that opens one door: POST /inbound/documents. A key is not a user. It cannot read the queue, change a
-flow or approve anything, and what it posts goes through the same coding flow, checks and review as a note a person
-runs.
+by an admin, that opens the door for sending systems and nothing else: POST /inbound/documents for clinical documents
+sent as messages, POST /inbound/files for scans and files. A key is not a user. It cannot read the queue, change a
+flow or approve anything. A document it posts goes through the same coding flow, checks and review as a note a
+person runs; a file it posts goes through the same checks and is filed in its patient's case as an upload on the
+Cases page is.
 
 - The key is shown once, when it is made. Only its SHA-256 is kept, so it cannot be read back from this server, from
   the database or from a backup. The secret part is 192 random bits, so a plain hash is enough.
 - A key names the workspace it belongs to (cik_<workspace>_<id>_<secret>), so the door knows whose rows to look in.
   The name is believed only when that workspace holds the key.
 - Revoking is immediate: the next message with that key is refused.
-- Every message is recorded: which key, when, its size and SHA-256, the format, and what happened. The body is not
-  kept here; the note is kept with its encounter, as for any note.
-- A system that sends the same bytes twice with the same key (a retry after a time-out) gets the first answer again.
-  Nothing is coded twice.
+- Every message is recorded: which key, when, its size and SHA-256, the format, the sender's own reference (a
+  message's control id, a file's name) and what happened. The body is not kept here; a note is kept with its
+  encounter and a file with its case, as for any note or upload.
+- A system that sends the same bytes twice with the same key (a retry after a time-out) gets the first answer again,
+  whichever of the two addresses it used. Nothing is coded or filed twice.
+- What was refused is not remembered as an answer: sent again, it is read again. So a file refused at one address
+  can be sent to the other, and a document refused before a reader was improved can be sent again afterwards.
 
 PostgreSQL when DATABASE_URL is set (tables integration_keys and inbound_messages, one tenant's rows only), else a
 SQLite file in the workspace: local development and tests.
@@ -35,7 +40,8 @@ from .db import DB, tenant_of
 TOKEN = re.compile(r"cik_([a-z0-9][a-z0-9-]{0,59})_([0-9a-f]{12})_([0-9a-f]{48})")
 MAX_ACTIVE = 20                  # keys in use per workspace: one per sending system, not one per message
 STALE_SECONDS = 600              # a message still marked "received" after this long was cut short; a resend redoes it
-DOOR = "/inbound/documents"
+DOOR = "/inbound/documents"      # clinical documents sent as messages: HL7 v2, FHIR R4, C-CDA
+FILE_DOOR = "/inbound/files"     # scans and files: PDF, images, Word, text
 _NO_KEY = "0" * 64
 
 KEY_COLUMNS = "id, name, created, created_by, revoked, revoked_by, last_used, uses"
@@ -124,9 +130,9 @@ class Integrations:
 
     def begin(self, key: dict, body: bytes, now: float | None = None) -> tuple[dict, bool]:
         """Record that a message arrived. Returns (its row, mine). `mine` is False when the same bytes came with the
-        same key before and that message is done or still being worked on: the caller then repeats the stored reply
-        (row["reply"]) or asks the sender to wait. A message that failed, or was cut short more than STALE_SECONDS
-        ago, is handed to this caller to do again."""
+        same key before and that message was accepted or is still being worked on: the caller then repeats the stored
+        reply (row["reply"]) or asks the sender to wait. A message that failed, was refused, or was cut short more
+        than STALE_SECONDS ago, is handed to this caller to do again, under the same id."""
         now = time.time() if now is None else now
         digest = hashlib.sha256(body).hexdigest()
         mid = f"in-{uuid.uuid4().hex[:16]}"
@@ -136,9 +142,12 @@ class Integrations:
             "ON CONFLICT DO NOTHING", (mid, key["id"], key["name"], now, digest, len(body))).rowcount == 1
         if not mine:
             mid = self.db.execute("SELECT id FROM inbound_messages WHERE key_id=? AND sha256=?", (key["id"], digest)).fetchone()[0]
+            # The old reply goes with the old outcome, so that a copy arriving meanwhile is asked to wait and is not
+            # handed an answer that is being replaced.
             mine = self.db.execute(
-                "UPDATE inbound_messages SET received=?, status='received', reason=NULL WHERE id=? AND "
-                "(status='failed' OR (status='received' AND received<?))", (now, mid, now - STALE_SECONDS)).rowcount == 1
+                "UPDATE inbound_messages SET received=?, status='received', reason=NULL, reply=NULL WHERE id=? AND "
+                "(status IN ('failed', 'rejected') OR (status='received' AND received<?))",
+                (now, mid, now - STALE_SECONDS)).rowcount == 1
         # `uses` counts messages, so a repeat of one already counted only moves the time the key was last used.
         self.db.execute(f"UPDATE integration_keys SET last_used=?, uses=uses+{1 if first else 0} WHERE id=?", (now, key["id"]))
         r = self.db.execute(f"SELECT {MESSAGE_COLUMNS}, reply FROM inbound_messages WHERE id=?", (mid,)).fetchone()
@@ -155,9 +164,15 @@ class Integrations:
              enc.get("encounter_id"), enc.get("status"), json.dumps(reply) if reply is not None else None, mid))
 
     def received(self, limit: int = 50) -> list[dict]:
-        rows = self.db.execute(f"SELECT {MESSAGE_COLUMNS} FROM inbound_messages ORDER BY received DESC LIMIT ?",
+        """The latest messages, newest first. `cases` lists the cases a file was filed in (from the reply the sender
+        was given); the rest of that reply stays where it is."""
+        rows = self.db.execute(f"SELECT {MESSAGE_COLUMNS}, reply FROM inbound_messages ORDER BY received DESC LIMIT ?",
                                (min(max(int(limit), 1), 200),)).fetchall()
-        return [self._message(r) for r in rows]
+        out = []
+        for r in rows:
+            filed = (json.loads(r[-1]) if r[-1] else {}).get("cases") or []
+            out.append({**self._message(r[:-1]), "cases": [c["case_id"] for c in filed if c.get("case_id")]})
+        return out
 
     def summary(self, now: float | None = None) -> dict:
         """For the Connections page: keys in use, and what has come through the door."""

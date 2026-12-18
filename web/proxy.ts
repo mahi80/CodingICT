@@ -1,6 +1,6 @@
 // Every page needs a signed-in, approved user. /api/* is checked again in its route handler.
-// /inbound is the one path with no person behind it: its route handler lets nothing through without a sending
-// system's own key (app/inbound/documents/route.ts).
+// /inbound is the one path with no person behind it: its route handlers let nothing through without a sending
+// system's own key (app/inbound/documents/route.ts, app/inbound/files/route.ts).
 import { NextResponse } from "next/server";
 import { auth, AUTH_DISABLED } from "@/auth";
 

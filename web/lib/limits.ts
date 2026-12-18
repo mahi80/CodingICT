@@ -10,3 +10,6 @@ export const MAX_UPLOAD = 13 * 1024 * 1024;
 
 /** One HL7 v2, FHIR or C-CDA document from a sending system. */
 export const MAX_DOCUMENT = 2_000_000;
+
+/** One scan or file from a sending system: the API's own limit (ml/codingict/intake.py MAX_BYTES). */
+export const MAX_FILE = 12 * 1024 * 1024;

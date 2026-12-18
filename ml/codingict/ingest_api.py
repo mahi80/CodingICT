@@ -70,8 +70,9 @@ def _cases():
     return Cases(ws().root / "cases.sqlite")
 
 
-def _assemble(out: dict, filename: str) -> dict:
-    """Attach each patient's pages to the right case; one upload can hold several patients."""
+def _assemble(out: dict, filename: str, sender: str | None = None) -> dict:
+    """Attach each patient's pages to the right case; one upload can hold several patients. `sender` is the system
+    that posted the file (inbound_api.py): it is kept with the document, and it is the actor in the case registry."""
     from .ingest.assemble import identity, page_texts, split
     pages = page_texts(out["text"], out["layout"]["blocks"])
     segs = split(pages) if len(pages) > 1 else [{"pages": [1], "identity": identity(out["text"])}]
@@ -79,12 +80,12 @@ def _assemble(out: dict, filename: str) -> dict:
     results, reasons = [], []
     for s in segs:
         doc = {"sha256": out["file"]["sha256"], "filename": filename or "upload", "type": out["class"]["label"],
-               "pages": s["pages"] if len(segs) > 1 else None}
+               "pages": s["pages"] if len(segs) > 1 else None, **({"sender": sender} if sender else {})}
         r = cases.attach(doc, s["identity"])
         from .case_registry import attach_intake
         results.append({"case_id": r["case"]["id"], "patient": r["case"]["patient"], "pages": s["pages"], "how": r["how"],
                         "duplicate": r["duplicate"], "conflict": r["conflict"], "new": r["new"],
-                        "canonical_case_id": attach_intake(r["case"]["id"], s["identity"], "intake")})
+                        "canonical_case_id": attach_intake(r["case"]["id"], s["identity"], sender or "intake")})
         if r["duplicate"]:
             reasons.append(f"this file is already in case {r['case']['id']}; it was not added again")
         if r["conflict"]:
