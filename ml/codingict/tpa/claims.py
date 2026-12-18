@@ -9,27 +9,53 @@ The system prepares every figure: at discharge it reads the final bill, runs the
 applies the policy, and proposes a settlement capped by the approved amount and the remaining sum insured. Money is only
 ever approved or settled by a person, and never by the person who raised the request. Every step is an event with
 actor, time, amount and note.
+
+Storage: PostgreSQL when DATABASE_URL is set (tables tpa_claims, tpa_events, tpa_outbox, one tenant's rows only), else
+the SQLite file tpa.sqlite in the workspace: local development and tests. Every step is one transaction: what it read
+at its start is still true when it saves, and a step that fails leaves nothing behind.
 """
 from __future__ import annotations
 
+import functools
 import json
 import re
-import sqlite3
 import threading
 import time
 import uuid
+from contextlib import contextmanager
 from pathlib import Path
 
+from ..db import DB, tenant_of
 from . import clocks as _clocks
 from .eligibility import check as _waiting, coverage as _coverage
 from . import documents as _docs
 
 OPEN = {"requested", "approved", "enhancement_requested", "discharged", "query"}
 CLOSED = {"paid", "denied_final"}
+STALE_SEND_SECONDS = 900      # a message still "sending" after this long belongs to a dispatcher that died mid-send
+
+# Written SQLite style; db.store_table adds the tenant and row-level security on PostgreSQL.
+TABLES = {
+    "tpa_claims": ("id TEXT NOT NULL, created REAL, state TEXT, body TEXT", "id"),
+    "tpa_outbox": (("id TEXT NOT NULL, claim TEXT, kind TEXT, payload TEXT, status TEXT, attempts INTEGER, next_at REAL, "
+                    "last_error TEXT, created REAL, done_at REAL"), "id"),
+    "tpa_events": ("id TEXT NOT NULL, claim TEXT, at REAL, kind TEXT, actor TEXT, body TEXT", "id"),
+}
+COLUMNS = {table: tuple(part.split()[0] for part in columns.split(",")) for table, (columns, _key) in TABLES.items()}
 
 
 class ClaimError(ValueError):
     pass
+
+
+def atomic(fn):
+    """The whole method is one transaction (Claims._tx): what it read at its start is still true when it saves, and an
+    error leaves nothing behind."""
+    @functools.wraps(fn)
+    def run(self, *args, **kwargs):
+        with self._tx():
+            return fn(self, *args, **kwargs)
+    return run
 
 
 def _eligibility(policy, diagnosis, patient, policy_start, admission, declared, member_id) -> dict:
@@ -50,34 +76,62 @@ def _r(x: float) -> float:
 
 class Claims:
     def __init__(self, path: Path):
-        self.lock = threading.Lock()
-        self.db = sqlite3.connect(str(path), check_same_thread=False, timeout=30)
-        self.db.execute("""CREATE TABLE IF NOT EXISTS tpa_claims (id TEXT PRIMARY KEY, created REAL, state TEXT, body TEXT)""")
-        self.db.execute("""CREATE TABLE IF NOT EXISTS tpa_outbox (id TEXT PRIMARY KEY, claim TEXT, kind TEXT, payload TEXT,
-                           status TEXT, attempts INTEGER, next_at REAL, last_error TEXT, created REAL, done_at REAL)""")
-        self.db.execute("""CREATE TABLE IF NOT EXISTS tpa_events (id TEXT PRIMARY KEY, claim TEXT, at REAL, kind TEXT,
-                           actor TEXT, body TEXT)""")
-        self.db.commit()
+        self.root = Path(path).parent
+        # PostgreSQL when DATABASE_URL is set (the workspace's old tpa.sqlite is carried over once), else the file.
+        self.db = DB(Path(path), tenant=tenant_of(self.root))
+        self._local = threading.local()
+        self._stamps, self._last_stamp = threading.Lock(), 0.0
+        for table, (columns, key) in TABLES.items():
+            self.db.store_table(table, columns, key=key)
+        self.db.adopt_sqlite(Path(path), "tpa_claims", {table: (table, COLUMNS[table]) for table in TABLES})
+
+    # ------------------------------------------------------------------ transactions
+    @contextmanager
+    def _tx(self):
+        """One transaction for a change and everything recorded with it. A block inside another joins it. Writers take
+        turns per workspace, across processes too on PostgreSQL, as they did when the store was one SQLite file."""
+        if getattr(self._local, "tx", None) is not None:
+            yield self._local.tx
+            return
+        with self.db.transaction() as tx:
+            tx.lock("tpa_claims")
+            self._local.tx = tx
+            try:
+                yield tx
+            finally:
+                self._local.tx = None
+
+    @property
+    def _x(self):
+        """Where a statement runs: this thread's open transaction, else on its own."""
+        return getattr(self._local, "tx", None) or self.db
+
+    def _stamp(self) -> float:
+        """The time of a new event. Never the same twice in this process, so ORDER BY at is the order written."""
+        with self._stamps:
+            self._last_stamp = max(self.now(), self._last_stamp + 1e-6)
+            return self._last_stamp
 
     # ------------------------------------------------------------------ storage
     DERIVED = ("events", "clocks", "clock", "documents", "letter")
 
     def _save(self, c: dict) -> None:
         c = {k: v for k, v in c.items() if k not in self.DERIVED}
-        self.db.execute("INSERT INTO tpa_claims VALUES (?,?,?,?) ON CONFLICT(id) DO UPDATE SET state=excluded.state, body=excluded.body",
+        self._x.execute("INSERT INTO tpa_claims (id, created, state, body) VALUES (?,?,?,?) "
+                        f"ON CONFLICT({self.db.key('id')}) DO UPDATE SET state=excluded.state, body=excluded.body",
                         (c["id"], c["created"], c["state"], json.dumps(c)))
 
     def _event(self, cid: str, kind: str, actor: str | None, body: dict) -> None:
-        self.db.execute("INSERT INTO tpa_events VALUES (?,?,?,?,?,?)",
-                        (f"te-{uuid.uuid4().hex[:12]}", cid, self.now(), kind, actor, json.dumps(body, default=str)))
+        self._x.execute("INSERT INTO tpa_events (id, claim, at, kind, actor, body) VALUES (?,?,?,?,?,?)",
+                        (f"te-{uuid.uuid4().hex[:12]}", cid, self._stamp(), kind, actor, json.dumps(body, default=str)))
 
     def get(self, cid: str) -> dict:
-        r = self.db.execute("SELECT body FROM tpa_claims WHERE id=?", (cid,)).fetchone()
+        r = self._x.execute("SELECT body FROM tpa_claims WHERE id=?", (cid,)).fetchone()
         if not r:
             raise LookupError(f"no claim {cid}")
         c = json.loads(r[0])
         c["events"] = [{"at": e[0], "kind": e[1], "actor": e[2], **json.loads(e[3])} for e in
-                       self.db.execute("SELECT at, kind, actor, body FROM tpa_events WHERE claim=? ORDER BY at", (cid,)).fetchall()]
+                       self._x.execute("SELECT at, kind, actor, body FROM tpa_events WHERE claim=? ORDER BY at", (cid,)).fetchall()]
         c["documents"] = _docs.checklist(c.get("route", "cashless"), c.get("received_docs") or {}, bool(c.get("accident")))
         c["clocks"] = _clocks.clocks(c["events"], self.now())
         c["clock"] = _clocks.current(c["clocks"])
@@ -88,21 +142,31 @@ class Claims:
 
     def _events(self, cid: str) -> list[dict]:
         return [{"at": a, "kind": k} for a, k in
-                self.db.execute("SELECT at, kind FROM tpa_events WHERE claim=? ORDER BY at", (cid,)).fetchall()]
+                self._x.execute("SELECT at, kind FROM tpa_events WHERE claim=? ORDER BY at", (cid,)).fetchall()]
+
+    def _all_events(self) -> dict[str, list[dict]]:
+        """Every claim's events (time and kind), in order, from one query: lists and summaries need them all."""
+        out: dict[str, list[dict]] = {}
+        for cid, at, kind in self._x.execute("SELECT claim, at, kind FROM tpa_events ORDER BY at").fetchall():
+            out.setdefault(cid, []).append({"at": at, "kind": kind})
+        return out
 
     def timeliness(self) -> dict:
-        ids = [r[0] for r in self.db.execute("SELECT id FROM tpa_claims").fetchall()]
-        return _clocks.summary([_clocks.clocks(self._events(i), self.now()) for i in ids])
+        ids = [r[0] for r in self._x.execute("SELECT id FROM tpa_claims").fetchall()]
+        events = self._all_events()
+        return _clocks.summary([_clocks.clocks(events.get(i, []), self.now()) for i in ids])
 
     def list(self, state: str | None = None) -> list[dict]:
         q = "SELECT body FROM tpa_claims" + (" WHERE state=?" if state else "") + " ORDER BY created DESC LIMIT 200"
+        rows = self._x.execute(q, (state,) if state else ()).fetchall()
+        events = self._all_events() if rows else {}
         out = []
-        for (b,) in self.db.execute(q, (state,) if state else ()).fetchall():
+        for (b,) in rows:
             c = json.loads(b)
+            ev = events.get(c["id"], [])
             out.append({k: c.get(k) for k in ("id", "created", "state", "route", "patient", "hospital", "policy_id", "approved_total",
                                                "estimate", "proposed_settlement", "settled_amount")})
-            out[-1]["clock"] = _clocks.current(_clocks.clocks(self._events(c["id"]), self.now()))
-            ev = self._events(c["id"])
+            out[-1]["clock"] = _clocks.current(_clocks.clocks(ev, self.now()))
             out[-1]["assigned_to"] = c.get("assigned_to")
             out[-1]["waiting_hours"] = round((self.now() - (ev[-1]["at"] if ev else c["created"])) / 3600, 1)
             out[-1]["net_paid"] = (c.get("payment") or {}).get("net")
@@ -110,6 +174,7 @@ class Claims:
         return out
 
     # ------------------------------------------------------------------ steps
+    @atomic
     def request(self, actor: str, patient: str, hospital: str, policy: dict, policy_id: str, diagnosis: str,
                 estimate: float, planned_days: int | None = None, encounter_id: str | None = None, policy_start: str | None = None,
                 admission_date: str | None = None, declared: list[str] | None = None, member_id: str | None = None) -> dict:
@@ -124,12 +189,12 @@ class Claims:
              "eligibility": _eligibility(policy, diagnosis, patient, policy_start, admission_date, declared, member_id)}
         if estimate > si:
             c["notes"].append(f"Estimate {estimate:,.2f} is above the sum insured left ({si:,.2f}); at most {si:,.2f} can be approved.")
-        with self.lock:
+        with self._tx():
             self._save(c)
             self._event(c["id"], "PreauthRequested", actor, {"estimate": c["estimate"], "diagnosis": diagnosis})
-            self.db.commit()
         return self.get(c["id"])
 
+    @atomic
     def reimburse(self, actor: str, patient: str, hospital: str, policy: dict, policy_id: str, diagnosis: str, bill_text: str,
                   room_days: int | None = None, policy_start: str | None = None, admission_date: str | None = None,
                   declared: list[str] | None = None, accident: bool = False, member_id: str | None = None) -> dict:
@@ -142,15 +207,8 @@ class Claims:
              "sum_insured_left": _r(si), "notes": [], "policy_start": policy_start or policy.get("policy_start"),
              "admission_date": admission_date, "accident": accident,
              "eligibility": _eligibility(policy, diagnosis, patient, policy_start, admission_date, declared, member_id)}
-        with self.lock:
-            self._save(c)
-            self.db.commit()
-        try:
-            return self._assess(c, actor, bill_text, room_days, "ReimbursementSubmitted")
-        except ClaimError:
-            with self.lock:
-                self.db.execute("DELETE FROM tpa_claims WHERE id=?", (c["id"],)); self.db.commit()
-            raise
+        self._save(c)
+        return self._assess(c, actor, bill_text, room_days, "ReimbursementSubmitted")   # an error undoes the save too
 
     def _approver(self, c: dict, actor: str | None, raised_by: str | None) -> None:
         if not actor:
@@ -165,6 +223,7 @@ class Claims:
         if limit is not None and amount > limit + 0.005:
             raise ClaimError(f"{amount:,.2f} is above your {what} limit of {limit:,.2f}: a team lead must do this step")
 
+    @atomic
     def approve(self, cid: str, actor: str, amount: float, note: str = "", limit: float | None = None) -> dict:
         c = self.get(cid)
         if c["state"] not in ("requested", "enhancement_requested", "query"):
@@ -191,10 +250,11 @@ class Claims:
             "documents": (c.get("pending_enhancement") or {}).get("documents") if kind == "EnhancementApproved" else None}]
         c.pop("pending_enhancement", None)
         c.update(state="approved", approved_total=_r(amount))
-        with self.lock:
-            self._save(c); self._event(cid, kind, actor, {"approved_total": c["approved_total"], "note": note}); self.db.commit()
+        with self._tx():
+            self._save(c); self._event(cid, kind, actor, {"approved_total": c["approved_total"], "note": note})
         return self.get(cid)
 
+    @atomic
     def enhance(self, cid: str, actor: str, new_estimate: float, reason: str, documents: list[str] | None = None) -> dict:
         c = self.get(cid)
         if c["state"] != "approved":
@@ -206,10 +266,11 @@ class Claims:
         c.update(state="enhancement_requested", estimate=_r(new_estimate), enhancement_by=actor,
                  pending_enhancement={"reason": reason, "documents": [d[:200] for d in (documents or [])][:20],
                                       "previous_estimate": c["estimate"], "at": self.now()})
-        with self.lock:
-            self._save(c); self._event(cid, "EnhancementRequested", actor, {"estimate": c["estimate"], "reason": reason}); self.db.commit()
+        with self._tx():
+            self._save(c); self._event(cid, "EnhancementRequested", actor, {"estimate": c["estimate"], "reason": reason})
         return self.get(cid)
 
+    @atomic
     def query(self, cid: str, actor: str, question: str) -> dict:
         c = self.get(cid)
         if c["state"] not in ("requested", "enhancement_requested", "discharged"):
@@ -217,10 +278,11 @@ class Claims:
         if not question.strip():
             raise ClaimError("write the question for the hospital")
         c.update(state="query", query_from=c["state"])
-        with self.lock:
-            self._save(c); self._event(cid, "QueryRaised", actor, {"question": question}); self.db.commit()
+        with self._tx():
+            self._save(c); self._event(cid, "QueryRaised", actor, {"question": question})
         return self.get(cid)
 
+    @atomic
     def deny(self, cid: str, actor: str, reason: str, clause: str) -> dict:
         c = self.get(cid)
         if c["state"] not in OPEN:
@@ -229,10 +291,11 @@ class Claims:
         if not reason.strip() or not clause.strip():
             raise ClaimError("a denial needs a reason and the policy clause it rests on")
         c.update(state="denied")
-        with self.lock:
-            self._save(c); self._event(cid, "Denied", actor, {"reason": reason, "clause": clause}); self.db.commit()
+        with self._tx():
+            self._save(c); self._event(cid, "Denied", actor, {"reason": reason, "clause": clause})
         return self.get(cid)
 
+    @atomic
     def discharge(self, cid: str, actor: str, bill_text: str, room_days: int | None = None) -> dict:
         c = self.get(cid)
         reimb = c.get("route") == "reimbursement"
@@ -265,13 +328,13 @@ class Claims:
                  policy_estimate=est["totals"], estimate_steps=est["steps"], proposed_settlement=proposed,
                  estimate_lines=[{k: l[k] for k in ("description", "billed", "allowed", "reasons")} for l in est["lines"]],
                  patient_share=_r(est["totals"]["billed"] + (est["totals"].get("tax") or 0) - proposed), discharge_notes=gap)
-        with self.lock:
+        with self._tx():
             self._save(c)
             self._event(cid, event, actor, {"bill_total": bill.get("bill_total"), "proposed_settlement": proposed,
                                                            "findings": bill["checks"]["findings"], "risk": [r["code"] for r in bill["risk"]]})
-            self.db.commit()
         return self.get(cid)
 
+    @atomic
     def settle(self, cid: str, actor: str, amount: float, note: str = "", limit: float | None = None) -> dict:
         c = self.get(cid)
         if c["state"] != "discharged":
@@ -292,13 +355,13 @@ class Claims:
         if abs(amount - c["proposed_settlement"]) > 0.005 and not note.strip():
             raise ClaimError("the amount differs from the proposed settlement: add a note saying why")
         c.update(state="settled", settled_amount=_r(amount), settled_by=actor)
-        with self.lock:
+        with self._tx():
             self._save(c)
             self._event(cid, "Settled", actor, {"amount": c["settled_amount"], "proposed": c["proposed_settlement"], "note": note})
-            self.db.commit()
         return self.get(cid)
 
     # ------------------------------------------------------------------ claim file
+    @atomic
     def add_document(self, cid: str, actor: str, doc: str, name: str) -> dict:
         if doc not in _docs.DOCS:
             raise ClaimError(f"unknown document type {doc}")
@@ -306,10 +369,11 @@ class Claims:
         if c["state"] in ("settled", "denied"):
             raise ClaimError(f"the claim is already {c['state']}")
         c.setdefault("received_docs", {})[doc] = {"name": name[:200], "by": actor, "at": self.now()}
-        with self.lock:
-            self._save(c); self._event(cid, "DocumentReceived", actor, {"doc": doc, "name": name[:200]}); self.db.commit()
+        with self._tx():
+            self._save(c); self._event(cid, "DocumentReceived", actor, {"doc": doc, "name": name[:200]})
         return self.get(cid)
 
+    @atomic
     def request_documents(self, cid: str, actor: str) -> dict:
         import datetime as dt
         c = self.get(cid)
@@ -317,19 +381,18 @@ class Claims:
         if not missing:
             raise ClaimError("nothing is missing from the claim file")
         out = _docs.letter(c, missing, dt.date.fromtimestamp(self.now()))
-        with self.lock:
+        with self._tx():
             stored = dict(c)
             stored["documents_requested"] = {"missing": missing, "remind_on": out["remind_on"], "at": self.now()}
             self._save(stored)
             self._event(cid, "DocumentsRequested", actor, {"missing": missing, "remind_on": out["remind_on"]})
-            self.db.commit()
         return {**self.get(cid), "letter": out}
 
     def reminders_due(self) -> list[dict]:
         import datetime as dt
         today = dt.date.fromtimestamp(self.now()).isoformat()
         out = []
-        for (b,) in self.db.execute("SELECT body FROM tpa_claims").fetchall():
+        for (b,) in self._x.execute("SELECT body FROM tpa_claims").fetchall():
             c = json.loads(b)
             req = c.get("documents_requested")
             if not req or c["state"] in ("settled", "denied"):
@@ -341,6 +404,7 @@ class Claims:
         return out
 
     # ------------------------------------------------------------------ investigation (suspected fraud or abuse)
+    @atomic
     def refer(self, cid: str, actor: str, reasons: list[str], note: str = "") -> dict:
         """Refer a claim for investigation. Risk indicators are prompts, not findings: the referral says why."""
         c = self.get(cid)
@@ -353,10 +417,11 @@ class Claims:
             raise ClaimError("give at least one reason for the referral")
         c["investigation"] = {"status": "referred", "reasons": reasons, "note": note, "referred_by": actor, "at": self.now(),
                               "assigned_to": None, "findings": [], "outcome": None}
-        with self.lock:
-            self._save(c); self._event(cid, "ReferredForInvestigation", actor, {"reasons": reasons}); self.db.commit()
+        with self._tx():
+            self._save(c); self._event(cid, "ReferredForInvestigation", actor, {"reasons": reasons})
         return self.get(cid)
 
+    @atomic
     def investigate(self, cid: str, actor: str, finding: str | None = None, assign_to: str | None = None) -> dict:
         c = self.get(cid)
         inv = c.get("investigation") or {}
@@ -368,12 +433,12 @@ class Claims:
             inv["findings"].append({"text": finding.strip()[:2000], "by": actor, "at": self.now()})
         inv["status"] = "in_progress"
         c["investigation"] = inv
-        with self.lock:
+        with self._tx():
             self._save(c)
             self._event(cid, "InvestigationUpdated", actor, {"assigned_to": inv["assigned_to"], "finding": (finding or "")[:300]})
-            self.db.commit()
         return self.get(cid)
 
+    @atomic
     def close_investigation(self, cid: str, actor: str, outcome: str, note: str) -> dict:
         c = self.get(cid)
         inv = c.get("investigation") or {}
@@ -387,13 +452,13 @@ class Claims:
             raise ClaimError("write the conclusion and what it rests on")
         inv.update(status="closed", outcome=outcome, closed_by=actor, closed_at=self.now(), conclusion=note)
         c["investigation"] = inv
-        with self.lock:
-            self._save(c); self._event(cid, "InvestigationClosed", actor, {"outcome": outcome, "note": note}); self.db.commit()
+        with self._tx():
+            self._save(c); self._event(cid, "InvestigationClosed", actor, {"outcome": outcome, "note": note})
         return self.get(cid)
 
     def investigations(self) -> list[dict]:
         out = []
-        for (b,) in self.db.execute("SELECT body FROM tpa_claims").fetchall():
+        for (b,) in self._x.execute("SELECT body FROM tpa_claims").fetchall():
             c = json.loads(b)
             inv = c.get("investigation")
             if inv or c.get("investigation_suggested"):
@@ -407,26 +472,48 @@ class Claims:
     def _enqueue(self, cid: str, kind: str, payload: dict, key: str) -> None:
         """Called inside the claim's own transaction, so the state change and the message commit together or not at
         all. `key` is the idempotency key: the same key is never queued twice."""
-        self.db.execute("INSERT OR IGNORE INTO tpa_outbox VALUES (?,?,?,?,?,?,?,?,?,?)",
+        self._x.execute(f"INSERT INTO tpa_outbox ({', '.join(COLUMNS['tpa_outbox'])}) VALUES (?,?,?,?,?,?,?,?,?,?) "
+                        "ON CONFLICT DO NOTHING",
                         (key, cid, kind, json.dumps(payload), "queued", 0, self.now(), None, self.now(), None))
 
+    @atomic
     def enqueue(self, cid: str, kind: str, payload: dict, key: str, event: tuple[str, str, dict] | None = None) -> None:
-        with self.lock:
+        with self._tx():
             if event:
                 self._event(cid, *event)
             self._enqueue(cid, kind, payload, key)
-            self.db.commit()
 
     def outbox(self, status: str | None = None) -> list[dict]:
         q = "SELECT id, claim, kind, payload, status, attempts, next_at, last_error, created, done_at FROM tpa_outbox"
-        rows = self.db.execute(q + (" WHERE status=?" if status else "") + " ORDER BY created", (status,) if status else ()).fetchall()
+        rows = self._x.execute(q + (" WHERE status=?" if status else "") + " ORDER BY created", (status,) if status else ()).fetchall()
         keys = ("id", "claim", "kind", "payload", "status", "attempts", "next_at", "last_error", "created", "done_at")
         return [{**dict(zip(keys, r)), "payload": json.loads(r[3])} for r in rows]
 
+    def _take(self, mid: str) -> bool:
+        """Mark a queued message as being sent. One dispatcher gets it; any other finds it taken and leaves it."""
+        with self._tx():
+            return self._x.execute("UPDATE tpa_outbox SET status='sending', next_at=? WHERE id=? AND status='queued'",
+                                   (self.now(), mid)).rowcount == 1
+
+    def _interrupted_sends(self) -> None:
+        """A message still 'sending' long after it was taken belongs to a dispatcher that died mid-send. Nobody knows
+        whether it went out, so it becomes 'unknown': a person checks before any resend, as after a timeout."""
+        old = (self.now() - STALE_SEND_SECONDS,)
+        if not self._x.execute("SELECT 1 FROM tpa_outbox WHERE status='sending' AND next_at<?", old).fetchone():
+            return
+        why = "the send was interrupted before its result was recorded"
+        with self._tx():
+            for mid, cid, kind in self._x.execute("SELECT id, claim, kind FROM tpa_outbox WHERE status='sending' AND next_at<?", old).fetchall():
+                self._x.execute("UPDATE tpa_outbox SET status='unknown', attempts=attempts+1, last_error=? WHERE id=?", (why, mid))
+                self._event(cid, "MessageOutcomeUnknown", "system", {"message": mid, "message_kind": kind, "error": why})
+
     def dispatch(self, senders: dict, max_attempts: int = 5) -> dict:
         """Send due messages. senders[kind](payload) returns normally on success, raises TimeoutError when the outcome is
-        unknown (never retried blindly: a person reconciles it), and raises anything else for a retryable failure."""
+        unknown (never retried blindly: a person reconciles it), and raises anything else for a retryable failure.
+        A message is taken before it is sent, so two dispatchers never send the same one, and no transaction is open
+        while the sender talks to the other side."""
         done = {"sent": 0, "retry": 0, "failed": 0, "unknown": 0, "skipped": 0}
+        self._interrupted_sends()
         for m in self.outbox("queued"):
             if m["next_at"] > self.now():
                 continue
@@ -434,6 +521,8 @@ class Claims:
             if fn is None:
                 done["skipped"] += 1                     # no connector configured for this kind: stays queued, visible
                 continue
+            if not self._take(m["id"]):
+                continue                                 # another dispatcher took it between the list and here
             try:
                 fn(m["payload"])
                 status, err = "sent", None
@@ -442,37 +531,38 @@ class Claims:
             except Exception as e:  # retryable
                 status, err = ("failed" if m["attempts"] + 1 >= max_attempts else "queued"), f"{type(e).__name__}: {str(e)[:200]}"
             backoff = min(3600, 30 * 2 ** m["attempts"])
-            with self.lock:
-                self.db.execute("UPDATE tpa_outbox SET status=?, attempts=attempts+1, next_at=?, last_error=?, done_at=? WHERE id=?",
+            with self._tx():
+                self._x.execute("UPDATE tpa_outbox SET status=?, attempts=attempts+1, next_at=?, last_error=?, done_at=? WHERE id=?",
                                 (status, self.now() + backoff, err, self.now() if status == "sent" else None, m["id"]))
                 self._event(m["claim"], {"sent": "MessageSent", "unknown": "MessageOutcomeUnknown", "failed": "MessageFailed"}
                             .get(status, "MessageRetry"), "system", {"message": m["id"], "message_kind": m["kind"], "error": err})
-                self.db.commit()
             done["sent" if status == "sent" else "retry" if status == "queued" else status] += 1
         return done
 
+    @atomic
     def resolve_message(self, mid: str, actor: str, outcome: str, note: str) -> dict:
         """A person settles an 'unknown' or 'failed' message after checking with the other side."""
         if outcome not in ("sent", "requeue", "cancelled"):
             raise ClaimError("outcome must be sent, requeue or cancelled")
         if not note.strip():
             raise ClaimError("write what you checked")
-        r = self.db.execute("SELECT claim, status FROM tpa_outbox WHERE id=?", (mid,)).fetchone()
+        r = self._x.execute("SELECT claim, status FROM tpa_outbox WHERE id=?", (mid,)).fetchone()
         if not r:
             raise LookupError(f"no message {mid}")
         if r[1] not in ("unknown", "failed"):
             raise ClaimError("only an unknown or failed message needs resolving")
-        with self.lock:
-            self.db.execute("UPDATE tpa_outbox SET status=?, next_at=?, done_at=? WHERE id=?",
+        with self._tx():
+            self._x.execute("UPDATE tpa_outbox SET status=?, next_at=?, done_at=? WHERE id=?",
                             ("queued" if outcome == "requeue" else outcome, self.now(), self.now(), mid))
             self._event(r[0], "MessageResolved", actor, {"message": mid, "outcome": outcome, "note": note})
-            self.db.commit()
         return next(m for m in self.outbox() if m["id"] == mid)
 
+    @atomic
     def record(self, cid: str, kind: str, actor: str, body: dict) -> None:
-        with self.lock:
-            self._event(cid, kind, actor, body); self.db.commit()
+        with self._tx():
+            self._event(cid, kind, actor, body)
 
+    @atomic
     def set_contacts(self, cid: str, actor: str, hospital_email: str | None, patient_email: str | None) -> dict:
         c = self.get(cid)
         for k, v in (("hospital_email", hospital_email), ("patient_email", patient_email)):
@@ -481,32 +571,35 @@ class Claims:
                 if v and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", v):
                     raise ClaimError(f"{v} is not an email address")
                 c[k] = v or None
-        with self.lock:
-            self._save(c); self._event(cid, "ContactsUpdated", actor, {}); self.db.commit()
+        with self._tx():
+            self._save(c); self._event(cid, "ContactsUpdated", actor, {})
         return self.get(cid)
 
+    @atomic
     def set_hospital_org(self, cid: str, actor: str, org: dict) -> dict:
         """Record the verified hospital organisation behind a claim; later hospital acts must come from its members."""
         c = self.get(cid)
         if c.get("hospital_org") and c["hospital_org"]["id"] != org["id"]:
             raise ClaimError("this claim already belongs to another hospital organisation")
         c["hospital_org"] = {"id": org["id"], "name": org.get("name"), "verified": True}
-        with self.lock:
-            self._save(c); self._event(cid, "HospitalVerified", actor, {"organisation": org["id"]}); self.db.commit()
+        with self._tx():
+            self._save(c); self._event(cid, "HospitalVerified", actor, {"organisation": org["id"]})
         return self.get(cid)
 
     # ------------------------------------------------------------------ work assignment
+    @atomic
     def assign(self, cid: str, actor: str, to: str | None) -> dict:
         c = self.get(cid)
         if c["state"] in ("paid", "denied"):
             raise ClaimError(f"the claim is already {c['state']}")
         to = (to or "").strip().lower() or None
         c["assigned_to"] = to
-        with self.lock:
-            self._save(c); self._event(cid, "Assigned" if to else "Unassigned", actor, {"to": to}); self.db.commit()
+        with self._tx():
+            self._save(c); self._event(cid, "Assigned" if to else "Unassigned", actor, {"to": to})
         return self.get(cid)
 
     # ------------------------------------------------------------------ payment and reconciliation
+    @atomic
     def instruct_payment(self, cid: str, actor: str, tds_pct: float = 0.0, note: str = "") -> dict:
         """Step 1: a payment instruction to the bank or finance system. Nothing is paid until a confirmation arrives.
         One instruction may be open at a time, so a retry can never pay twice."""
@@ -524,15 +617,15 @@ class Claims:
         ins = {"instruction_id": f"{cid}-p{tries + 1}", "gross": gross, "tds_pct": tds_pct, "tds": tds, "net": _r(gross - tds),
                "payee": payee, "instructed_by": actor, "instructed_at": self.now(), "status": "instructed", "reconciled": False}
         c.update(state="payment_instructed", payment=ins)
-        with self.lock:
+        with self._tx():
             self._save(c)
             self._event(cid, "PaymentInstructed", actor, {"amount": ins["net"], "instruction_id": ins["instruction_id"],
                                                           "tds": tds, "note": note})
             self._enqueue(cid, "payment_instruction", {"instruction_id": ins["instruction_id"], "payee": payee,
                                                         "amount": ins["net"], "tds": tds}, key=ins["instruction_id"])
-            self.db.commit()
         return self.get(cid)
 
+    @atomic
     def confirm_payment(self, cid: str, actor: str, utr: str, paid_on: str, amount: float | None = None) -> dict:
         """Step 2: the bank's confirmation (UTR and date). The same UTR again is accepted once and ignored after."""
         import datetime as dt
@@ -549,12 +642,13 @@ class Claims:
             raise ClaimError(f"the bank paid {amount:,.2f} but the instruction was for {p['net']:,.2f}: mark it failed or investigate")
         p.update(status="paid", utr=utr.upper(), paid_on=paid_on, confirmed_by=actor, confirmed_at=self.now())
         c.update(state="paid", payment=p)
-        with self.lock:
-            self._save(c); self._event(cid, "PaymentConfirmed", actor, {"amount": p["net"], "utr": p["utr"]}); self.db.commit()
+        with self._tx():
+            self._save(c); self._event(cid, "PaymentConfirmed", actor, {"amount": p["net"], "utr": p["utr"]})
         out = self.get(cid)
         out["advice"] = payment_advice(out)
         return out
 
+    @atomic
     def fail_payment(self, cid: str, actor: str, reason: str) -> dict:
         """The bank rejected or returned the payment. The claim stays settled; a new instruction can be raised."""
         c = self.get(cid)
@@ -565,11 +659,11 @@ class Claims:
         p = {**c["payment"], "status": "failed", "failed_reason": reason, "failed_at": self.now()}
         c["payment_history"] = (c.get("payment_history") or []) + [p]
         c.update(state="payment_failed", payment=None)
-        with self.lock:
+        with self._tx():
             self._save(c); self._event(cid, "PaymentFailed", actor, {"reason": reason, "instruction_id": p["instruction_id"]})
-            self.db.commit()
         return self.get(cid)
 
+    @atomic
     def pay(self, cid: str, actor: str, utr: str, paid_on: str, tds_pct: float = 0.0, note: str = "") -> dict:
         """Kept for older callers: an instruction and its confirmation recorded together by the same person."""
         self.instruct_payment(cid, actor, tds_pct, note)
@@ -596,6 +690,7 @@ class Claims:
             "Insurance Ombudsman.", ""])
         return {"text": text, "appeal_by": by.isoformat(), "reason": d.get("reason"), "clause": d.get("clause")}
 
+    @atomic
     def appeal(self, cid: str, actor: str, grounds: str) -> dict:
         import datetime as dt
         c = self.get(cid)
@@ -607,10 +702,11 @@ class Claims:
         late = dt.date.fromtimestamp(self.now()).isoformat() > letter["appeal_by"]
         c.update(state="appeal", appeal={"grounds": grounds, "by": actor, "at": self.now(), "late": late,
                                          "denied_by": next(e["actor"] for e in reversed(c["events"]) if e["kind"] == "Denied")})
-        with self.lock:
-            self._save(c); self._event(cid, "AppealRaised", actor, {"grounds": grounds, "late": late}); self.db.commit()
+        with self._tx():
+            self._save(c); self._event(cid, "AppealRaised", actor, {"grounds": grounds, "late": late})
         return self.get(cid)
 
+    @atomic
     def decide_appeal(self, cid: str, actor: str, outcome: str, note: str) -> dict:
         c = self.get(cid)
         if c["state"] != "appeal":
@@ -624,24 +720,26 @@ class Claims:
         back = "discharged" if c.get("final_bill") else "requested"
         c["appeal"].update(outcome=outcome, decided_by=actor, decided_at=self.now(), note=note)
         c.update(state=back if outcome == "overturned" else "denied_final")
-        with self.lock:
-            self._save(c); self._event(cid, "AppealDecided", actor, {"outcome": outcome, "note": note}); self.db.commit()
+        with self._tx():
+            self._save(c); self._event(cid, "AppealDecided", actor, {"outcome": outcome, "note": note})
         return self.get(cid)
 
+    @atomic
     def grievance(self, cid: str, actor: str, text: str, channel: str = "insurer grievance cell") -> dict:
         c = self.get(cid)
         if not text.strip():
             raise ClaimError("write what the complaint is about")
         c["grievances"] = (c.get("grievances") or []) + [{"text": text, "channel": channel, "by": actor, "at": self.now()}]
-        with self.lock:
-            self._save(c); self._event(cid, "GrievanceRecorded", actor, {"channel": channel, "text": text}); self.db.commit()
+        with self._tx():
+            self._save(c); self._event(cid, "GrievanceRecorded", actor, {"channel": channel, "text": text})
         return self.get(cid)
 
+    @atomic
     def reconcile(self, rows: list[dict], actor: str, days: int = 3) -> dict:
         """Match bank statement credits/debits to recorded payments: by UTR first, then by exact amount within `days`."""
         import datetime as dt
         paid = []
-        for (b,) in self.db.execute("SELECT body FROM tpa_claims WHERE state IN ('paid','payment_instructed')").fetchall():
+        for (b,) in self._x.execute("SELECT body FROM tpa_claims WHERE state IN ('paid','payment_instructed')").fetchall():
             paid.append(json.loads(b))
         open_ = {c["id"]: c for c in paid if c.get("payment") and not c["payment"].get("reconciled")}
         matched, unmatched_rows = [], []
@@ -675,8 +773,8 @@ class Claims:
                 hit["state"] = "paid"
             hit["payment"]["reconciled"] = True
             hit["payment"]["reconciled_by"] = how
-            with self.lock:
-                self._save(hit); self._event(hit["id"], "Reconciled", actor, {"how": how, "ref": ref}); self.db.commit()
+            with self._tx():
+                self._save(hit); self._event(hit["id"], "Reconciled", actor, {"how": how, "ref": ref})
             matched.append({"claim": hit["id"], "payee": hit["payment"]["payee"], "amount": hit["payment"]["net"], "how": how})
             open_.pop(hit["id"])
         return {"matched": matched, "statement_rows_unmatched": unmatched_rows,

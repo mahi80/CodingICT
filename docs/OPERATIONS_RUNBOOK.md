@@ -155,10 +155,10 @@ shared/persistent and `DATABASE_URL` points to managed PostgreSQL.
   Schedule `--confirm` sweeps according to the client's retention agreement for `originals/`, `jobs/`,
   `e2e/`, `datasets/`.
 - **Disk/volume:** `/app/artifacts` holds uploads, models, jobs and SQLite files when Postgres is not
-  used; alert on capacity and back up before upgrades. With PostgreSQL configured, one store still writes a SQLite
-  file there: `tpa.sqlite`.
+  used; alert on capacity and back up before upgrades. With PostgreSQL configured, no claims store writes a SQLite
+  file there any more; the old files stay where they were, unread, as the last copy from before the move.
 - **Stores carried over to PostgreSQL:** with `DATABASE_URL` set, QA audits, intake cases, TPA alert records, the
-  billing outbox and US claims live in PostgreSQL. The first time a workspace starts on a build with this change, each
+  billing outbox, US claims and India TPA claims live in PostgreSQL. The first time a workspace starts on a build with this change, each
   store copies the rows of its old file (`qa.sqlite`, `cases.sqlite`, `alerts.sqlite`, `outbox.sqlite`,
   `us_claims.sqlite`) into PostgreSQL in
   one transaction and records it in the `store_adoptions` table (store, time, rows). It never runs twice. The files

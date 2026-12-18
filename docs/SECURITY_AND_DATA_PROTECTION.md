@@ -34,8 +34,9 @@ Limits and open gaps that operators must not overlook:
   the actual stores.
 - **SQLite has no row-level security.** It relies on per-tenant roots and application scoping;
   PostgreSQL RLS is only effective when enabled on the created tables. On PostgreSQL it is forced on the encounter
-  tables and, since 18 Dec 2026, on QA audits, intake cases, TPA alert records, the billing outbox and US claims.
-  TPA claims are still a SQLite file in the tenant's folder.
+  tables and, since 18 Dec 2026, on QA audits, intake cases, TPA alert records, the billing outbox and US claims,
+  and, later the same day, on India TPA claims, their events and their outbox. No claims store is left on a SQLite file
+  when PostgreSQL is configured.
 - **Securing a table is one transaction** (since 18 Dec 2026). Before, every process start dropped and re-created
   each tenant policy as separate statements; for the instant between them PostgreSQL showed other sessions an empty
   table and refused their writes. That failed closed, never open: no tenant could see another's rows. A table that
@@ -55,7 +56,7 @@ Limits and open gaps that operators must not overlook:
 | F02 | Web tier to API | Next.js proxy → FastAPI | Yes | None | `BACKEND_TOKEN`, `x-user-email`, tenant header, role permissions |
 | F03 | Document upload | Browser → `/intake/*`, `/ingest/document` | Yes | `artifacts/originals/<aa>/<sha256>` (read-only), `artifacts/cases.sqlite` | Size/type checks, malware-scan hook, write-once originals |
 | F04 | Encounter coding and review | API `Workspace` → LangGraph/model runtime | Yes | Encounters/events tables and checkpoints (PostgreSQL or `workflow.sqlite`), `feedback.jsonl`, audit log | `logsafe` redaction, append-only audit events, role checks |
-| F05 | TPA claim handling | API TPA endpoints → claim store | Yes | `artifacts/tpa.sqlite`, `artifacts/alerts.sqlite` | API auth and roles; organisation-identity wiring is open (owner A) |
+| F05 | TPA claim handling | API TPA endpoints → claim store | Yes | `tpa_claims`, `tpa_events`, `tpa_outbox`, `tpa_alerts_sent` (PostgreSQL) or `artifacts/tpa.sqlite`, `artifacts/alerts.sqlite` | API auth and roles; organisation-identity wiring is open (owner A) |
 | F06 | Claim export and outbox | API outbox → billing endpoint/export caller | Yes | `artifacts/outbox.sqlite` | HMAC request signing with `OUTBOX_SIGNING_SECRET`, dry-run output by default |
 | F07 | Optional external LLM | API/ingest OCR → configured provider | Yes | Provider-side retention per contract | Off by default; explicit provider and offsite opt-in; local Ollama option |
 | F08 | Email alerts | TPA alerts → SMTP server | Yes | Mailboxes | `SMTP_*`/`ALERT_*` configuration; sent once; operator SMTP account choice |
@@ -121,8 +122,8 @@ python -m codingict.privacy purge ../artifacts --confirm
 
 `purge_expired()` only walks the four managed directories, skips symlinks and never follows links out
 of the category root. Other state is deliberately not auto-purged: encounters/audit/checkpoints and
-sign-in/organisation stores (PostgreSQL or SQLite files), `cases.sqlite`, `tpa.sqlite`, `alerts.sqlite`,
-`outbox.sqlite`, `feedback.jsonl`, `flows/`, models, policies and rules. Those stay until an operator
+sign-in/organisation stores (PostgreSQL or SQLite files), intake cases, TPA claims, alert records and the
+billing outbox (PostgreSQL tables, or `cases.sqlite`, `tpa.sqlite`, `alerts.sqlite`, `outbox.sqlite`), `feedback.jsonl`, `flows/`, models, policies and rules. Those stay until an operator
 deletes them under the client's retention agreement or a backup expires.
 
 Deletion runbook for a specific upload or data-subject request:
