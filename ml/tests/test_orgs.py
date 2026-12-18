@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+
 import pytest
 
 from codingict.orgs import (
@@ -82,8 +84,12 @@ def test_service_account_token_is_hashed_shown_once_and_actor_is_service_account
     created = store.create_service_account("hospital-demo", "Admissions bot", "admin@example.com",
                                            role="submitter")
     assert created["token"].startswith("csa_") and created["id"].startswith("sa-")
-    raw = (tmp_path / "orgs.sqlite").read_bytes()
-    assert created["token"].encode() not in raw  # only the hash is stored
+    stored = store.db.execute("SELECT token_hash FROM organisation_service_accounts WHERE tenant_id=? AND id=?",
+                              (store.tenant, created["id"])).fetchone()
+    assert stored[0] == hashlib.sha256(created["token"].encode()).hexdigest()
+    assert created["token"] not in stored[0]
+    if store.db.kind == "sqlite":
+        assert created["token"].encode() not in (tmp_path / "orgs.sqlite").read_bytes()
     assert store.memberships("hospital-demo")[0]["principal_type"] == "service_account"
 
     ctx = store.authenticate_hospital(service_token=created["token"])
