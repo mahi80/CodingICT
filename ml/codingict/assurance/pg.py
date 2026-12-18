@@ -123,7 +123,9 @@ def setup_sql(schema_name: str, writer: str, reader: str) -> list[str]:
 def apply_setup(admin_url: str, schema_name: str, writer: str, reader: str) -> int:
     import psycopg
     statements = setup_sql(schema_name, writer, reader)
-    with psycopg.connect(admin_url, autocommit=True) as conn:
+    # One transaction: run again on a live system, the log is never without its policies, not even for a moment
+    # (between a DROP POLICY and its CREATE POLICY the reader would see an empty log and the writer be refused).
+    with psycopg.connect(admin_url, autocommit=True) as conn, conn.transaction():
         for sql in statements:
             conn.execute(sql)
     _cache.clear()

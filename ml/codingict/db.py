@@ -63,6 +63,11 @@ class _Rows:
         return iter(self._rows)
 
 
+def _pg(sql: str) -> str:
+    """SQL written SQLite style, as psycopg wants it: each '?' is a parameter, and a '%' in the text stays a '%'."""
+    return sql.replace("%", "%%").replace("?", "%s")
+
+
 def _rows(cur) -> _Rows:
     return _Rows(cur.fetchall() if cur.description else [], getattr(cur, "rowcount", -1))
 
@@ -122,7 +127,7 @@ class DB:
             # Session-scoped, but set on every checkout before the statement so a pooled connection never
             # carries another request's tenant. RLS compares rows with current_setting('app.tenant').
             conn.execute("SELECT set_config('app.tenant', %s, false)", (self.current_tenant(),))
-            return _rows(conn.execute(sql.replace("?", "%s"), tuple(params)))
+            return _rows(conn.execute(_pg(sql), tuple(params)))
 
     @contextmanager
     def transaction(self):
@@ -146,7 +151,7 @@ class DB:
         with self.pool.connection() as conn, conn.transaction():
             tenant = self.current_tenant()
             conn.execute("SELECT set_config('app.tenant', %s, false)", (tenant,))
-            yield _Tx(lambda sql, params=(): _rows(conn.execute(sql.replace("?", "%s"), tuple(params))),
+            yield _Tx(lambda sql, params=(): _rows(conn.execute(_pg(sql), tuple(params))),
                       lambda name: conn.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
                                                 (f"{self.schema}:{tenant}:{name}",)))
 
@@ -245,27 +250,52 @@ class DB:
         return saver
 
 
+RLS_POLICY = "tenant_isolation"
+RLS_MARK = "codingict tenant policy v1"     # change this when the policy below changes: every table is then secured again
+
+
+def _secured(conn, schema: str, table: str) -> bool:
+    """True when the table has row-level security on and forced, and this version of the tenant policy."""
+    rows = conn.execute(
+        "SELECT c.relrowsecurity AND c.relforcerowsecurity, obj_description(p.oid, 'pg_policy') "
+        "FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
+        "LEFT JOIN pg_policy p ON p.polrelid = c.oid AND p.polname = %s "
+        "WHERE n.nspname = %s AND c.relname = %s", (RLS_POLICY, schema, table)).fetchall()
+    return bool(rows) and rows[0][0] is True and rows[0][1] == RLS_MARK
+
+
 def apply_rls(pool, schema: str, tables: list[str]) -> list[str]:
-    """Enable and force RLS, and install the tenant policy, on each table. Returns the SQL emitted."""
+    """Enable and force RLS, and install the tenant policy, on each table that does not have them yet. Returns the SQL
+    emitted: none for a table that is already secured.
+
+    Each table is changed in one transaction. Done statement by statement, there is a moment after the old policy is
+    dropped and before the new one exists, and in that moment PostgreSQL shows every other session an empty table and
+    refuses its writes. Every process secures its tables when it starts, so that moment came with every deploy."""
     if not _SCHEMA_OK.match(schema):
         raise ValueError(f"invalid schema identifier: {schema!r}")
-    statements = []
     for table in tables:
         if not _SCHEMA_OK.match(table):
             raise ValueError(f"invalid table identifier: {table!r}")
-        qualified = f'"{schema}"."{table}"'
-        statements += [
-            f"ALTER TABLE {qualified} ENABLE ROW LEVEL SECURITY",
-            f"ALTER TABLE {qualified} FORCE ROW LEVEL SECURITY",
-            f"DROP POLICY IF EXISTS tenant_isolation ON {qualified}",
-            f"CREATE POLICY tenant_isolation ON {qualified} FOR ALL "
-            f"USING (tenant_id = current_setting('app.tenant', true)) "
-            f"WITH CHECK (tenant_id = current_setting('app.tenant', true))",
-        ]
+    emitted = []
     with pool.connection() as conn:
-        for sql in statements:
-            conn.execute(sql)
-    return statements
+        for table in tables:
+            if _secured(conn, schema, table):
+                continue
+            qualified = f'"{schema}"."{table}"'
+            statements = [
+                f"ALTER TABLE {qualified} ENABLE ROW LEVEL SECURITY",
+                f"ALTER TABLE {qualified} FORCE ROW LEVEL SECURITY",
+                f"DROP POLICY IF EXISTS {RLS_POLICY} ON {qualified}",
+                f"CREATE POLICY {RLS_POLICY} ON {qualified} FOR ALL "
+                f"USING (tenant_id = current_setting('app.tenant', true)) "
+                f"WITH CHECK (tenant_id = current_setting('app.tenant', true))",
+                f"COMMENT ON POLICY {RLS_POLICY} ON {qualified} IS '{RLS_MARK}'",
+            ]
+            with conn.transaction():
+                for sql in statements:
+                    conn.execute(sql)
+            emitted += statements
+    return emitted
 
 
 _POOLS: dict[tuple, Any] = {}

@@ -102,6 +102,43 @@ def test_the_server_confirms_the_separation_and_setup_can_run_again(roles, tmp_p
     assert AssuranceStore(tmp_path).verify()["entries"] == 1
 
 
+def test_setup_can_run_again_while_the_log_is_being_read_and_written(roles):
+    """Run statement by statement, each policy is gone for an instant between its DROP and its CREATE: the reader sees
+    an empty log and the writer is refused. Setup is one transaction, so an operator can run it again on a live system."""
+    import psycopg
+    add = f"INSERT INTO {roles.log} (tenant_id, at, kind, prev, hash, entry) VALUES ('alpha', %s, 'k', %s, %s, '{{}}')"
+    for i in range(5):
+        _as(roles.writer_url, add, (float(i), f"p{i}", f"h{i}"))
+    stop, counts, refused = threading.Event(), set(), []
+
+    def read():
+        with psycopg.connect(APP, autocommit=True) as r:
+            r.execute("SELECT set_config('app.tenant', 'alpha', false)")
+            while not stop.is_set():
+                counts.add(r.execute(f"SELECT COUNT(*) FROM {roles.log} WHERE at < 5").fetchone()[0])
+
+    def write():
+        with psycopg.connect(roles.writer_url, autocommit=True) as w:
+            k = 100
+            while not stop.is_set():
+                k += 1
+                try:
+                    w.execute(add, (float(k), f"p{k}", f"h{k}"))
+                except Exception as e:  # noqa: BLE001  the test counts them
+                    refused.append(str(e).split("\n")[0])
+    threads = [threading.Thread(target=read), threading.Thread(target=write)]
+    for t in threads:
+        t.start()
+    try:
+        for _ in range(25):
+            pg.apply_setup(ADMIN, roles.schema, roles.writer, roles.reader)
+    finally:
+        stop.set()
+        for t in threads:
+            t.join(30)
+    assert refused == [] and counts == {5}
+
+
 def test_the_application_role_can_read_its_own_tenant_and_cannot_write(roles, tmp_path):
     import psycopg
     AssuranceStore(tmp_path).append("reverified", _entry("e1"))

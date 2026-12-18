@@ -98,6 +98,10 @@ class _FakePGConn:
         self.log.append((sql, params))
         return _FakeCursor()
 
+    @contextmanager
+    def transaction(self):
+        yield
+
 
 class _FakePGPool:
     def __init__(self):
