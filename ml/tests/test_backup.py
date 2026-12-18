@@ -511,6 +511,107 @@ def test_a_backup_restores_into_a_schema_of_another_name(three, tmp_path, monkey
 
 
 @postgres
+def test_a_schema_is_described_in_the_same_words_by_every_server_version():
+    """The hosted database runs PostgreSQL 18 and this suite also runs on 16. A backup taken on one restores on the
+    other only if both describe a schema identically, so the description of one small schema is pinned here. It
+    covers what the application's tables use: a serial id, defaults, a primary key, a unique and a check constraint,
+    a foreign key, a partial index on an expression, comments, and the tenant policy with forced row-level security.
+    PostgreSQL 18 lists every NOT NULL as a constraint of its own; the description leaves those to the columns."""
+    _sql(f'CREATE SCHEMA "{db.db_schema()}"')
+    for sql in (
+            "CREATE TABLE plain (id bigserial PRIMARY KEY, note text NOT NULL DEFAULT 'none', at double precision, tags text[], body jsonb, "
+            "UNIQUE (note, at), CHECK (at IS NULL OR at >= 0))",
+            "CREATE INDEX plain_note ON plain (lower(note)) WHERE at IS NOT NULL",
+            "COMMENT ON TABLE plain IS 'kept by hand'",
+            "COMMENT ON COLUMN plain.note IS 'free text'",
+            "CREATE TABLE owned (tenant_id text NOT NULL DEFAULT current_setting('app.tenant', true), id text NOT NULL, "
+            "plain_id bigint REFERENCES plain (id), amount numeric(12, 2), PRIMARY KEY (tenant_id, id))",
+            "ALTER TABLE owned ENABLE ROW LEVEL SECURITY",
+            "ALTER TABLE owned FORCE ROW LEVEL SECURITY",
+            "CREATE POLICY tenant_isolation ON owned USING (tenant_id = current_setting('app.tenant', true)) "
+            "WITH CHECK (tenant_id = current_setting('app.tenant', true))",
+            "COMMENT ON POLICY tenant_isolation ON owned IS 'tenant policy'"):
+        _sql(sql)
+    import psycopg
+    with psycopg.connect(APP, autocommit=True) as conn:
+        conn.execute(f'SET search_path TO "{db.db_schema()}"')
+        described = backup.shape(backup.catalog(conn, db.db_schema()))
+        assert backup.unsupported(conn, db.db_schema()) == []
+    kinds = {k["kind"] for t in described["tables"].values() for k in t["constraints"]}
+    assert kinds == {"p", "u", "c", "f"}, kinds
+    assert [c["name"] for c in described["tables"]["owned"]["columns"] if c["not_null"]] == ["tenant_id", "id"]
+    # If this fails on a new server version, the message is that version's description: compare it with the old one.
+    assert backup.fingerprint(described) == "51234f67490dddf67986fc36fab43e173d60bcfb5fc1c5006cf875d6230f1a2a", \
+        json.dumps(described, sort_keys=True)
+
+
+# The tables of the hosted database, as a backup taken there listed them on 19 Dec 2026.
+HOSTED = {"billing_outbox", "canonical_cases", "case_events", "case_links", "checkpoint_blobs", "checkpoint_migrations",
+          "checkpoint_writes", "checkpoints", "encounters", "events", "extraction_events", "extractions", "inbound_messages",
+          "intake_cases", "integration_keys", "qa_items", "store_adoptions", "tpa_claims", "tpa_events", "tpa_outbox",
+          "us_claims", "us_events", "us_files", "us_inbound", "us_outbox", "us_seq", "users"}
+
+
+@postgres
+def test_the_whole_showcase_comes_back(tmp_path, monkeypatch):
+    """Every table the hosted database holds, filled the way the application fills it: the showcase (coded notes, one
+    waiting for a coder and one with a query sent; the bill and its estimate; the case registry; a US claim paid and
+    one denied; an Indian cashless claim up to its payment instruction), then a sign-in, a QA sample, an intake case,
+    a document reading, a sending system's key with a message, and a claim waiting for the billing system. The
+    database is lost and restored: it is the same row for row, and a restarted application finds its notes and
+    claims in the states they were in and can go on working them."""
+    from codingict import demo, integrations, llm as llm_mod
+    from codingict.graph import Workspace
+    from codingict.ingest.assemble import Cases, identity
+    from codingict.ingest.extractions import ExtractionStore
+    from codingict.qa import QA
+    from codingict.rcm.claims import UsClaims
+    from codingict.users import UserStore
+    monkeypatch.setattr(llm_mod, "review_codes", lambda *a, **k: {
+        "agree": True, "missing_codes": [], "unsupported_codes": [], "em_agree": True, "suggested_em": None,
+        "confidence": 1.0, "rationale": "test second opinion agrees", "provider": "test", "model": "test"})
+    shutil.copytree(ROOT / "artifacts/models/synthetic-v1", tmp_path / "models/synthetic-v1")
+    ws = Workspace(tmp_path, default_model="synthetic-v1")
+    shown = demo.seed(ws)
+    assert shown["all_as_expected"], shown
+    notes = {c["key"]: (c["encounter_id"], ws.view(c["encounter_id"])["status"]) for c in shown["cases"]}
+    claims = {c["key"]: (c["claim_id"], c["state"]) for c in shown["claims"]}
+    assert {"pending_review", "finalized", "query_sent"} <= {status for _, status in notes.values()}
+    assert claims["us-paid"][1] == "paid" and claims["india-cashless"][1] == "payment_instructed"
+    UserStore(tmp_path / "users.sqlite").login("coder@demo.example", "Coder", "google")
+    assert QA(tmp_path).draw(ws, pct=100, minimum=1, seed=1)["drawn"] >= 1
+    Cases(tmp_path / "cases.sqlite").attach({"sha256": "a" * 64, "filename": "note.txt", "type": "clinical_note"},
+                                           identity("SYNTHETIC\nPatient Name: Asha Verma\nUHID: DH-204511\nDate of Admission: 11/11/2026"))
+    ExtractionStore(tmp_path / "extractions.sqlite", "default").record(
+        {"file": {"sha256": "a" * 64}, "text": "SYNTHETIC", "class": {}, "record": {"total": 100}, "layout": {"engine": "basic"},
+         "route": "auto", "reasons": []}, "note.txt", "coder@demo.example")
+    keys = Integrations(tmp_path)
+    keys.begin(keys.check(*integrations.parse(keys.create("Demo HIS (fictional)", "admin@demo.example")["key"])[1:]), b"MSH|synthetic")
+    Outbox(tmp_path / "outbox.sqlite").enqueue({"encounter_id": "enc-1", "icd10": [{"code": "I10"}]}, "https://claims.example/hook", "human")
+
+    m = backup.dump(tmp_path / "backup", artifacts=tmp_path)
+    assert m["not_checked"] == [] and m["not_carried"] == []
+    assert set(m["tables"]) == HOSTED, sorted(set(m["tables"]) ^ HOSTED)
+    assert all(t["rows"] > 0 for t in m["tables"].values()), [n for n, t in m["tables"].items() if not t["rows"]]
+    before = _everything(ADMIN) if ADMIN else None
+    db.close_pools()
+    _sql(f'DROP SCHEMA "{db.db_schema()}" CASCADE')
+    out = backup.restore(tmp_path / "backup")
+    assert out["rows"] == sum(t["rows"] for t in m["tables"].values()) > 100
+    if before is not None:
+        assert _everything(ADMIN) == before
+
+    again = Workspace(tmp_path, default_model="synthetic-v1")           # a restarted application
+    assert {k: (e, again.view(e)["status"]) for k, (e, _) in notes.items()} == notes
+    us, india = UsClaims(tmp_path / "us_claims.sqlite"), Claims(tmp_path / "tpa.sqlite")
+    assert us.get(claims["us-paid"][0])["state"] == "paid" and us.get(claims["us-denied"][0])["state"] == "denied"
+    assert india.get(claims["india-cashless"][0])["state"] == "payment_instructed"
+    waiting = next(e for e, status in notes.values() if status == "pending_review")
+    assert again.review(waiting, "approve", reviewer="lead@x.test")["status"] == "finalized"     # its saved state came back whole
+    assert backup.dump(tmp_path / "second", artifacts=tmp_path)["fingerprint"] == m["fingerprint"]
+
+
+@postgres
 def test_the_application_carries_on_after_a_restore(tmp_path, monkeypatch):
     """Notes coded through the API, one of them paused for a coder; then the database is lost and restored. The
     paused note is still there to be approved, which needs its saved state (bytes and JSON) to be exactly as it was."""

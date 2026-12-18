@@ -162,12 +162,19 @@ refuses to keep unless told to; the runbook (section 5) lists these limits.
 - A backup is run when it is restored and decides every row of the restored database. The restore checks every file
   against the manifest, sends one statement at a time and compares the result with the manifest: that catches damage
   and accidents. It does not make a backup from an untrusted source safe to restore.
-- Tested by `ml/tests/test_backup.py` (23 tests, 22 of them on PostgreSQL in the `ml-postgres` job): the rows are the
-  ones a superuser reads; a tenant nobody named stops the backup; a claim arriving mid-backup is in none of its
-  tables; dates and numbers read back exactly even when the login is set to print them differently; a changed file
-  or manifest is refused before the database is touched; a failed restore changes nothing; the tables it makes are
-  the ones `pg_dump` describes; the application carries on from a restored database, paused notes included. Each of
-  30 safety checks in the module was removed in turn, and a test failed every time.
+- Tested by `ml/tests/test_backup.py` (25 tests, 24 of them on PostgreSQL): the rows are the ones a superuser reads;
+  a tenant nobody named stops the backup; a claim arriving mid-backup is in none of its tables; dates and numbers
+  read back exactly even when the login is set to print them differently; a changed file or manifest is refused
+  before the database is touched; a failed restore changes nothing; the tables it makes are the ones `pg_dump`
+  describes; a database holding the same 27 tables as the hosted one comes back row for row, and the application
+  carries on from it, paused notes included. Each of 30 safety checks in the module was removed in turn, and a test
+  failed every time.
+- The tests run on PostgreSQL 16 (`ml-postgres`) and on PostgreSQL 18 (`ml-postgres-18`), the version the hosted
+  database runs. One test pins how a schema is described, so that both versions describe it in the same words and a
+  backup taken on one restores on the other.
+- On the hosted database (PostgreSQL 18.7) a backup was taken and checked on 19 Dec 2026: 27 tables, 8,360 rows,
+  30 MB, every tenant table checked against the database's own count. It was removed afterwards. No restore has been
+  run on the hosted database.
 
 Rehearsal:
 
