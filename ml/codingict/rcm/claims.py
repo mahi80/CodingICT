@@ -93,7 +93,8 @@ class UsClaims:
             c = json.loads(b)
             out.append({k: c.get(k) for k in ("id", "created", "state", "patient_control_number", "encounter_id", "service_date",
                                                "total_charge", "paid", "patient_responsibility", "frequency", "replaces")}
-                       | {"payer": (c.get("payer") or {}).get("name"),
+                       | {"write_off_requested": bool(c.get("write_off_request")),
+                          "payer": (c.get("payer") or {}).get("name"),
                           "patient": " ".join(filter(None, [(c.get("subscriber") or {}).get("first"), (c.get("subscriber") or {}).get("last")])),
                           "timely_filing": self.timely(c), "denial_categories": sorted({a["category"] for a in c.get("adjustments_explained") or []
                                                                                         if a["needs_work"]})})
@@ -360,8 +361,10 @@ class UsClaims:
             self._save(c); self._file(cid, "out", "appeal", packet_text); self._event(cid, "Appealed", actor, {}); self.db.commit()
         return self.get(cid)
 
-    def close(self, cid: str, actor: str, outcome: str, note: str, approver: str | None = None) -> dict:
-        """outcome: 'closed' (nothing more to collect) or 'written_off' (needs a second person to approve)."""
+    def close(self, cid: str, actor: str, outcome: str, note: str) -> dict:
+        """outcome 'closed': nothing more to collect; one person does it.
+        outcome 'written_off': records a request only. The claim is written off when a different person approves it
+        (approve_write_off); the approver is whoever makes that call, never a name typed by the requester."""
         c = self.get(cid)
         if c["state"] in TERMINAL:
             raise RcmError(f"the claim is already {c['state']}")
@@ -369,12 +372,60 @@ class UsClaims:
             raise RcmError("outcome must be closed or written_off")
         if not note.strip():
             raise RcmError("write the reason")
-        if outcome == "written_off" and (not approver or approver.lower() == actor.lower()):
-            raise RcmError("a write-off needs a second person to approve it")
+        if c.get("write_off_request"):
+            raise RcmError("a write-off is waiting for approval: approve or reject it first")
+        if outcome == "written_off":
+            if not (actor or "").strip():
+                raise RcmError("a write-off request needs a named person")
+            c["write_off_request"] = {"note": note, "by": actor, "at": self.now(), "state": c["state"]}
+            with self.lock:
+                self._save(c); self._event(cid, "WriteOffRequested", actor, {"note": note}); self.db.commit()
+            return self.get(cid)
         c["state"] = outcome
-        c["closure"] = {"outcome": outcome, "note": note, "by": actor, "approver": approver, "at": self.now()}
+        c["closure"] = {"outcome": outcome, "note": note, "by": actor, "approver": None, "at": self.now()}
         with self.lock:
-            self._save(c); self._event(cid, "Closed", actor, {"outcome": outcome, "note": note, "approver": approver}); self.db.commit()
+            self._save(c); self._event(cid, "Closed", actor, {"outcome": outcome, "note": note, "approver": None}); self.db.commit()
+        return self.get(cid)
+
+    def approve_write_off(self, cid: str, actor: str) -> dict:
+        """Write the claim off. Only a person other than the one who asked can do this."""
+        c = self.get(cid)
+        req = c.get("write_off_request")
+        if not req:
+            raise RcmError("no write-off is waiting for approval")
+        if c["state"] in TERMINAL:
+            raise RcmError(f"the claim is already {c['state']}")
+        if c["state"] != req.get("state", c["state"]):
+            raise RcmError(f"the claim has changed since the request (it was {req['state']}, it is now {c['state']}): "
+                           "reject the request and ask again if a write-off is still right")
+        if not (actor or "").strip():
+            raise RcmError("an approval needs a named person")
+        if actor.strip().lower() == str(req["by"]).strip().lower():
+            raise RcmError("the person who asked for a write-off cannot approve it")
+        c.pop("write_off_request")
+        c["state"] = "written_off"
+        c["closure"] = {"outcome": "written_off", "note": req["note"], "by": req["by"], "requested_at": req["at"],
+                        "approver": actor, "at": self.now()}
+        with self.lock:
+            self._save(c)
+            self._event(cid, "Closed", actor, {"outcome": "written_off", "note": req["note"], "requested_by": req["by"],
+                                               "approver": actor})
+            self.db.commit()
+        return self.get(cid)
+
+    def reject_write_off(self, cid: str, actor: str, reason: str) -> dict:
+        """Turn a write-off request down, or withdraw it. The claim stays as it was."""
+        c = self.get(cid)
+        req = c.get("write_off_request")
+        if not req:
+            raise RcmError("no write-off is waiting for approval")
+        if not reason.strip():
+            raise RcmError("write the reason")
+        c.pop("write_off_request")
+        with self.lock:
+            self._save(c)
+            self._event(cid, "WriteOffRejected", actor, {"reason": reason, "requested_by": req["by"]})
+            self.db.commit()
         return self.get(cid)
 
     # -------------------------------------------------------------- EHR write-back

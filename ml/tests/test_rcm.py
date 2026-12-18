@@ -105,10 +105,35 @@ def test_appeal_packet_and_write_off_needs_second_person(s):
     assert "CO-50" in p["text"] and "A1c 9.2" in p["text"]
     a = s.appeal(c["id"], "ar@x", p["text"])
     assert a["state"] == "appealed"
-    with pytest.raises(RcmError):
-        s.close(a["id"], "ar@x", "written_off", "appeal lost", approver="ar@x")
-    done = s.close(a["id"], "ar@x", "written_off", "appeal lost", approver="lead@x")
-    assert done["state"] == "written_off"
+    asked = s.close(a["id"], "ar@x", "written_off", "appeal lost")
+    assert asked["state"] == "appealed" and asked["write_off_request"]["by"] == "ar@x"   # a request, not a write-off
+    assert s.list()[0]["write_off_requested"] is True
+    with pytest.raises(RcmError, match="cannot approve"):
+        s.approve_write_off(a["id"], "AR@x")                                # the same person, however it is typed
+    with pytest.raises(RcmError, match="waiting for approval"):
+        s.close(a["id"], "lead@x", "closed", "closing instead")           # the open request is settled first
+    done = s.approve_write_off(a["id"], "lead@x")
+    assert done["state"] == "written_off" and "write_off_request" not in done
+    assert done["closure"]["by"] == "ar@x" and done["closure"]["approver"] == "lead@x"
+    assert [e["kind"] for e in done["events"]][-2:] == ["WriteOffRequested", "Closed"]
+    with pytest.raises(RcmError, match="no write-off"):
+        s.approve_write_off(a["id"], "lead@x")
+
+
+def test_write_off_request_can_be_rejected_and_goes_stale_when_the_claim_changes(s):
+    c = s.create("coder@x", data(sandbox_scenario="denied_necessity"), ENC)
+    s.submit(c["id"], "b@x"); s.dispatch(SandboxAdapter(s))
+    s.close(c["id"], "ar@x", "written_off", "not worth an appeal")
+    with pytest.raises(RcmError, match="reason"):
+        s.reject_write_off(c["id"], "lead@x", " ")
+    back = s.reject_write_off(c["id"], "lead@x", "appeal it first")
+    assert back["state"] == "denied" and "write_off_request" not in back
+    assert back["events"][-1]["kind"] == "WriteOffRejected" and back["events"][-1]["requested_by"] == "ar@x"
+    s.close(c["id"], "ar@x", "written_off", "still not worth it")
+    p = s.appeal_packet(c["id"], [{"code": "E11.9", "text": "A1c 9.2 on metformin, insulin started"}])
+    s.appeal(c["id"], "ar@x", p["text"])                                    # the claim moved on after the request
+    with pytest.raises(RcmError, match="changed since the request"):
+        s.approve_write_off(c["id"], "lead@x")
 
 
 def test_unknown_send_outcome_is_not_resent(s):

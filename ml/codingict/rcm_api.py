@@ -214,12 +214,27 @@ def appeal(cid: str, body: Appeal, x_user_email: str | None = Header(default=Non
 class Close(BaseModel):
     outcome: str = Field(pattern="^(closed|written_off)$")
     note: str = Field(max_length=2000)
-    approver: str | None = Field(default=None, max_length=200)
 
 
 @router.post("/claims/{cid}/close")
 def close(cid: str, body: Close, x_user_email: str | None = Header(default=None)) -> dict:
-    return _call(store().close, cid, _who(x_user_email), body.outcome, body.note, body.approver)
+    """`closed` closes the claim. `written_off` only records a request: a different signed-in person approves it."""
+    return _call(store().close, cid, _who(x_user_email), body.outcome, body.note)
+
+
+class Reason(BaseModel):
+    reason: str = Field(min_length=3, max_length=2000)
+
+
+@router.post("/claims/{cid}/write-off/approve")
+def approve_write_off(cid: str, x_user_email: str | None = Header(default=None)) -> dict:
+    """The approver is the signed-in person making this call; the person who asked cannot approve."""
+    return _call(store().approve_write_off, cid, _who(x_user_email))
+
+
+@router.post("/claims/{cid}/write-off/reject")
+def reject_write_off(cid: str, body: Reason, x_user_email: str | None = Header(default=None)) -> dict:
+    return _call(store().reject_write_off, cid, _who(x_user_email), body.reason)
 
 
 @router.get("/outbox")

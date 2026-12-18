@@ -14,6 +14,7 @@ Governance rules that hold across the product:
 
 - The AI never approves, pays or submits on its own. A tool with side effect `commit` needs an idempotency key and approval from someone other than the requester.
 - Money in India TPA flows is approved or settled by a person, never the requester, within an approval limit. Hospital staff cannot approve, deny, settle or instruct payment.
-- US write-offs need a second person.
+- A US write-off is asked for by one signed-in person and approved by another. The approver is whoever makes the approval call, not a name typed by the requester.
+- Policy rules need an author, a reviewer and an approver; each is the signed-in admin who made that call. A name sent in the request cannot stand in for another person.
 - Production refuses to start without `BACKEND_TOKEN` or with `AUTH_DISABLED=1`.
 - Only synthetic data may go to OpenRouter.
