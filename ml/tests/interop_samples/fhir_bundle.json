@@ -1,0 +1,79 @@
+{
+ "resourceType": "Bundle",
+ "id": "b1",
+ "type": "collection",
+ "entry": [
+  {
+   "resource": {
+    "resourceType": "Patient",
+    "id": "p1",
+    "name": [
+     {
+      "family": "Synthetic",
+      "given": [
+       "Test"
+      ]
+     }
+    ],
+    "birthDate": "1960-01-01"
+   }
+  },
+  {
+   "resource": {
+    "resourceType": "Encounter",
+    "id": "e1",
+    "status": "finished",
+    "class": {
+     "system": "http://terminology.hl7.org/CodeSystem/v3-ActCode",
+     "code": "AMB"
+    },
+    "period": {
+     "start": "2027-01-15T09:30:00-05:00"
+    }
+   }
+  },
+  {
+   "resource": {
+    "resourceType": "Organization",
+    "id": "o1",
+    "name": "Synthetic Health Plan"
+   }
+  },
+  {
+   "resource": {
+    "resourceType": "Coverage",
+    "id": "c1",
+    "status": "active",
+    "payor": [
+     {
+      "reference": "Organization/o1"
+     }
+    ]
+   }
+  },
+  {
+   "resource": {
+    "resourceType": "DocumentReference",
+    "id": "d1",
+    "status": "current",
+    "type": {
+     "text": "Office visit note"
+    },
+    "content": [
+     {
+      "attachment": {
+       "contentType": "text/plain",
+       "data": "Q2hpZWYgY29tcGxhaW50OiBmb2xsb3ctdXAgb2YgaHlwZXJ0ZW5zaW9uIGFuZCB0eXBlIDIgZGlhYmV0ZXMuCkFzc2Vzc21lbnQ6IEVzc2VudGlhbCBoeXBlcnRlbnNpb24sIGNvbnRyb2xsZWQgb24gbGlzaW5vcHJpbC4gVHlwZSAyIGRpYWJldGVzIG1lbGxpdHVzIHdpdGhvdXQgY29tcGxpY2F0aW9ucywgQTFjIDYuOC4KUGxhbjogY29udGludWUgY3VycmVudCBtZWRpY2F0aW9ucywgcmVjaGVjayBpbiAzIG1vbnRocy4="
+      }
+     },
+     {
+      "attachment": {
+       "contentType": "application/pdf",
+       "url": "https://ehr.example/Binary/9"
+      }
+     }
+    ]
+   }
+  }
+ ]
+}
