@@ -95,3 +95,23 @@ def test_free_text_objections_are_never_decided_by_a_rule():
     r = verify(CASES["auto-endocrine"], ["E11.29", "Z79.4"], llm, "2026-12-01")
     assert {o["outcome"] for o in r["objections"]} == {"unresolved"} and not r["all_rejected"]
     assert len(r["standing"]) == 2
+
+
+def test_code_with_its_title_is_read_as_that_code_but_hedged_or_double_items_are_not():
+    from codingict.intelligence.verifier import _one_code
+    assert _one_code("I10: ESSENTIAL (PRIMARY) HYPERTENSION") == "I10"
+    assert _one_code("i10 - essential hypertension") == "I10"
+    assert _one_code("E11.22: TYPE 2 DIABETES MORE SPECIFIC THAN E11.21") is None       # two codes
+    assert _one_code("E78.00 SHOULD BE MORE SPECIFIC, CONSIDER E78.5") is None          # two codes, hedged
+    assert _one_code("Z79.4 IS NOT ALLOWED FOR TYPE 2 DIABETES") is None                # meaning-changing words
+
+
+def test_v5_rejects_a_condition_the_note_never_mentions_and_v2_reads_titled_items():
+    """Both seen live: I13.2 suggested for a note with no heart failure; 'I10: ESSENTIAL ...' for 'probable high BP'."""
+    r = verify(CASES["auto-endocrine"], ["E11.29", "N18.31"], {"missing_codes": ["I13.2"], "em_agree": True})
+    assert _by_code(r)["I13.2"]["rule"] == "V5" and r["all_rejected"]
+    r2 = verify(CASES["bill-estimate"], ["E11.21", "E78.00"],
+                {"missing_codes": ["I10: ESSENTIAL (PRIMARY) HYPERTENSION"], "em_agree": True})
+    assert _by_code(r2)["I10"]["rule"] == "V2" and r2["all_rejected"]
+    hf = "ASSESSMENT: hypertension with chronic kidney disease stage 3; chronic heart failure, stable."
+    assert _by_code(verify(hf, ["I12.9"], {"missing_codes": ["I13.0"], "em_agree": True}))["I13.0"]["outcome"] == "unresolved"
