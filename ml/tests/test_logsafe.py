@@ -65,3 +65,22 @@ def test_T3_workspace_submit_logs_metadata_without_note_text(pipe, tmp_path, cap
     assert note not in caplog.text and SECRET_LINE not in caplog.text
     audit = ws.audit(out["encounter_id"])
     assert audit and all("text" not in (e.get("payload") or {}) for e in audit)
+
+
+def test_access_log_args_keep_their_shape():
+    """uvicorn's access formatter unpacks record.args into five values; emptying them broke every access line."""
+    import logging
+
+    from codingict import logsafe
+    from uvicorn.logging import AccessFormatter
+
+    rec = logging.LogRecord("uvicorn.access", logging.INFO, __file__, 1, '%s - "%s %s HTTP/%s" %d',
+                            ("10.0.0.1:1", "GET", "/health", "1.1", 200), None)
+    logsafe.redact_record(rec)
+    assert "GET /health" in AccessFormatter("%(message)s", use_colors=False).format(rec)
+    with logsafe.protect("Patient has severe chest pain radiating to the left arm"):
+        rec = logging.LogRecord("uvicorn.access", logging.INFO, __file__, 1, '%s - "%s %s HTTP/%s" %d',
+                                ("10.0.0.1:1", "POST", "/code", "1.1", 200), None)
+        logsafe.redact_record(rec)
+        assert len(rec.args) == 5
+        assert "POST /code" in AccessFormatter("%(message)s", use_colors=False).format(rec)

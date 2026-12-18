@@ -53,9 +53,33 @@ def redact(value: object) -> str:
     return out
 
 
+def _redact_args(args):
+    if isinstance(args, tuple):
+        return tuple(redact(a) if isinstance(a, str) or redact(a) != str(a) else a for a in args)
+    if isinstance(args, dict):
+        return {k: (redact(v) if isinstance(v, str) or redact(v) != str(v) else v) for k, v in args.items()}
+    return args
+
+
 def redact_record(record: logging.LogRecord) -> logging.LogRecord:
-    record.msg = redact(record.getMessage())
-    record.args = ()
+    if not _protected.get():
+        return record  # nothing to hide: leave msg and args as they are, so formatters that read args still work
+    # Keep the shape of args (uvicorn's access formatter unpacks them) and redact each one. If a protected text still
+    # shows in the formatted message (it spans the template and an argument), flatten to the redacted message.
+    msg, args = record.msg, record.args
+    record.msg = redact(msg) if isinstance(msg, str) else msg
+    record.args = _redact_args(args) if args else args
+    try:
+        flat = record.getMessage()
+        if redact(flat) != flat:
+            raise ValueError
+    except Exception:  # noqa: BLE001 - any formatting failure falls back to the safe flat form
+        record.msg, record.args = msg, args
+        try:
+            record.msg = redact(record.getMessage())
+        except Exception:  # noqa: BLE001
+            record.msg = redact(msg)
+        record.args = ()
     for key, value in list(record.__dict__.items()):
         if key in _INTERNAL or not isinstance(value, str):
             continue
