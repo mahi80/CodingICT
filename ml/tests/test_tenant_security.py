@@ -58,7 +58,8 @@ def _insert_encounter(ws: Workspace, eid: str, flow_id: str) -> None:
     )
 
 
-def test_database_rows_are_scoped_even_in_one_shared_sqlite_file(tmp_path):
+def test_database_rows_are_scoped_even_in_one_shared_sqlite_file(tmp_path, monkeypatch):
+    monkeypatch.delenv("DATABASE_URL", raising=False)
     alpha = Workspace(tmp_path, tenant="alpha")
     beta = Workspace(tmp_path, tenant="beta")
     _insert_encounter(alpha, "shared-id", "alpha-flow")
@@ -144,7 +145,7 @@ def test_T2_postgres_execute_sets_tenant_before_every_query_and_rls_ddl_is_compl
 
 
 def test_T2_sqlite_workspace_does_not_emit_postgres_rls(tmp_path):
-    ws = Workspace(tmp_path, tenant="alpha")
+    ws = Workspace(tmp_path, tenant="alpha", db_url="")
     assert ws.conn.kind == "sqlite"
     assert ws.conn.enable_rls(["encounters"]) is None
 
