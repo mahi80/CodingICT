@@ -15,7 +15,7 @@ from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator
 
 from .policies.markets import normalize_market
 
-CASE_SURFACES = ("intake", "encounter", "e2e", "tpa_claim", "claim_export", "outbox")
+CASE_SURFACES = ("intake", "encounter", "e2e", "tpa_claim", "claim_export", "outbox", "us_claim")
 _SURFACE_ID_FIELDS = {
     "intake": "intake_case_id",
     "encounter": "encounter_id",
@@ -23,6 +23,7 @@ _SURFACE_ID_FIELDS = {
     "tpa_claim": "tpa_claim_id",
     "claim_export": "claim_export_id",
     "outbox": "outbox_message_id",
+    "us_claim": "us_claim_id",
 }
 _MARKET_COUNTRY = {"US": "US", "IN": "IN"}
 _ID = r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,79}$"
@@ -99,7 +100,7 @@ class CaseLink(BaseModel):
     market: str = Field(min_length=2, max_length=40)
     country: str | None = Field(default=None, max_length=2)
     organisation: OrganisationRef
-    source: Literal["intake", "encounter", "e2e", "tpa_claim", "claim_export", "outbox"]
+    source: Literal["intake", "encounter", "e2e", "tpa_claim", "claim_export", "outbox", "us_claim"]
     source_id: str = Field(min_length=1, max_length=120)
     linked_at: dt.datetime | None = None
 
@@ -141,6 +142,7 @@ class CaseLinks(BaseModel):
     tpa_claim_id: str | None = Field(default=None, max_length=120)
     claim_export_id: str | None = Field(default=None, max_length=120)
     outbox_message_id: str | None = Field(default=None, max_length=120)
+    us_claim_id: str | None = Field(default=None, max_length=120)
 
     @field_validator("market")
     @classmethod

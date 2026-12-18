@@ -172,6 +172,13 @@ def reimbursement(body: Reimbursement, x_user_email: str | None = Header(default
                  [d[:80] for d in body.declared], body.accident, body.member_id)
     if body.hospital_email or body.patient_email:
         c = _call(claims().set_contacts, c["id"], _who(x_user_email), body.hospital_email, body.patient_email)
+    import datetime as dt
+    from .case_registry import attach_quietly, hospital_ref
+    c["case_id"] = attach_quietly(
+        "tpa_claim", c["id"], _who(x_user_email), via=("encounter", body.encounter_id), market="IN",
+        payer=str(policy.get("source") or "unknown")[:120], product=body.policy_id, setting="inpatient",
+        service_date=body.admission_date or dt.date.today().isoformat(), organisation=hospital_ref(body.hospital),
+        patient_ref=body.member_id or None, metadata={"organisation_verified": False})
     return c
 
 
@@ -259,6 +266,13 @@ def preauth(body: Preauth, x_user_email: str | None = Header(default=None)) -> d
                  [d[:80] for d in body.declared], member_id=body.member_id)
     if body.hospital_email or body.patient_email:
         c = _call(claims().set_contacts, c["id"], _who(x_user_email), body.hospital_email, body.patient_email)
+    import datetime as dt
+    from .case_registry import attach_quietly, hospital_ref
+    c["case_id"] = attach_quietly(
+        "tpa_claim", c["id"], _who(x_user_email), via=("encounter", body.encounter_id), market="IN",
+        payer=str(policy.get("source") or "unknown")[:120], product=body.policy_id, setting="inpatient",
+        service_date=body.admission_date or dt.date.today().isoformat(), organisation=hospital_ref(body.hospital),
+        patient_ref=body.member_id or None, metadata={"organisation_verified": False})
     return c
 
 
