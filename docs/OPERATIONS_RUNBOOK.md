@@ -215,6 +215,10 @@ After restoring, start the API and run the smoke checks in section 1 and `/prefl
   reason; `to` names an earlier release). It refuses if the target's files no longer match the fingerprint recorded
   when it was released, and it records who rolled back and why in `releases.jsonl`. Do not edit `champion.json` by
   hand: that bypasses the ledger. Previous model directories are retained.
+- **Intelligence Assurance hold:** when assurance pauses a code family (QA audit page, or `GET /assurance`), its
+  claims go to review. Read the findings, fix the cause, have the family re-audited, then restore it on the QA audit
+  page with a reason. Never edit `assurance/controls.json` or `assurance/log.jsonl` by hand: the log is hash-chained
+  and `/assurance` returns 409 if it was altered. Background checks run every `CODINGICT_ASSURANCE_SECONDS`.
 - **Model promotion:** with `CODINGICT_PROMOTION=approval` (default) a model that passes the offline gate is only
   nominated. An admin runs the shadow comparison (`CODINGICT_SHADOW_MIN` verified encounters recorded after the
   candidate was trained, default 20); a different admin approves. The shadow loads a second model in memory: on a

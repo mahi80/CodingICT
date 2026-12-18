@@ -235,6 +235,15 @@ def _router(s, cfg, ctx):
     routing = pipe.route(p, rules, feats, pt, pb, threshold=thr, text=s["text"], charge=s.get("charge"),
                          charge_cap=cap, llm=s.get("llm"), require_llm=not shadow and not auto_llm)
     routing["would_auto"] = routing["decision"] == "auto"
+    if routing["decision"] == "auto":
+        # Intelligence Assurance can pause auto-coding for a code family or the whole workspace (assurance/controls.py).
+        # The router only reads that decision; a person restores automation.
+        from .assurance.controls import forced_review
+        root = ctx.feedback_path.parent if getattr(ctx, "feedback_path", None) is not None else None
+        held = forced_review(root, list(s["rules"]["codes"]))
+        if held:
+            routing = {**routing, "decision": "review", "assurance_hold": held,
+                       "reasons": list(routing.get("reasons") or []) + [held]}
     if shadow:
         routing["autonomy"] = "shadow"
         if routing["decision"] == "auto":

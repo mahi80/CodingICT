@@ -3,6 +3,7 @@
 // QA audit: a blind re-code of a weekly sample of finished claims. The auditor sees the note, never the system's codes,
 // until they have entered their own. Results feed the router's per-family calibration.
 import { useCallback, useEffect, useState } from "react";
+import Assurance from "@/components/Assurance";
 
 type Item = { encounter_id: string; week: string; lane: string; status: string; auditor: string | null;
   result?: { proposed_codes: string[]; final_codes: string[]; agreed: boolean; missed: string[]; extra: string[] } };
@@ -45,6 +46,7 @@ export default function QaPage() {
         <h1>QA audit</h1>
         <p className="muted">Each week a share of finished claims is re-coded blind: you see the note, not the system's codes, until you enter yours. Agreement is scored for auto-coded and coder-finished claims separately, and the results tune when the system may code on its own. The coder who finished a claim cannot audit it.</p>
       </div>
+      <Assurance />
       {err && <div className="err" role="alert">{err}</div>}
       <section className="card row" style={{ gap: 16 }}>
         <label className="field" style={{ maxWidth: 140 }}><span>Share to sample (%)</span><input inputMode="decimal" value={pct} onChange={(e) => setPct(e.target.value)} /></label>

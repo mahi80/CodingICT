@@ -35,7 +35,7 @@ These four workstreams come before any further AI features:
 | # | Milestone | Maturity now | Exit condition | Exit met | What unblocks it | Detail |
 |---|---|---|---|---|---|---|
 | 11 | Clinical validation programme | L2 (harness) | One independent, adjudicated study on ≥2 specialties, with protocol and intervals | **No** | Data partner, DUA/BAA, independent coders (**owner; may cost money**) | `CLINICAL_VALIDATION_PROGRAM.md` Part A |
-| 12 | Intelligence Assurance | L2 (checks inside the request path) | Separate worker and store the coding path cannot write; seeded faults caught and automation demoted; weekly report | **No** | Nothing external to build it; real traffic to be meaningful | `CLINICAL_VALIDATION_PROGRAM.md` Part B |
+| 12 | Intelligence Assurance | L3: separate worker, hash-chained log, re-verification of every auto-coded claim, family and workspace demotion, admin restore with reason, weekly report, drift monitor | Separate worker and store the coding path cannot write; seeded faults caught and automation demoted; weekly report | **Partly**: seeded faults caught and demoted in tests; store separation is by code path, not yet by access control | Read-only DB role; real traffic | `CLINICAL_VALIDATION_PROGRAM.md` Part B |
 | 13 | EHR interoperability | L2 | One EHR sandbox round trip (FHIR or HL7 in, write-back accepted) and one live pilot under a BAA | **No** | Design partner's EHR; sandbox registration (owner) | `EHR_INTEGRATION_STRATEGY.md` |
 | 14 | Enterprise security and compliance | L2 (technical controls) | HIPAA risk analysis done and blockers closed; BAAs; SOC 2 Type I issued by an independent auditor; pen test closed | **No** | Owner decisions and budget (hosting with BAA, auditor, tools) | `ENTERPRISE_COMPLIANCE_ROADMAP.md` |
 | 15 | Customer configuration | L2 | Conventions, provider and payer masters as approved, versioned records; claims replay with their config version | **No** | A partner's lists | `CUSTOMER_ONBOARDING_AND_ROI.md` Part A |
@@ -47,8 +47,7 @@ These four workstreams come before any further AI features:
 
 Work that costs nothing and needs no partner comes first within the priorities:
 
-1. **M12 Intelligence Assurance:** the separate worker, its append-only store, re-verification of every auto-coded
-   claim, the demotion authority and the weekly report.
+1. ~~M12 Intelligence Assurance~~ built 18 Dec 2026. Remaining: a read-only database role for the store.
 2. **M14, free items:**
    - dependency and container scanning in CI;
    - a read-access audit log;
