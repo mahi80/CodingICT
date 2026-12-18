@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { api, pct, type AutoLearn, type LlmSettings, type ModelInfo, type RlInfo } from "@/lib/api";
+import Releases from "@/components/Releases";
 
 const METRIC_LABEL: Record<string, string> = {
   test_claim_accuracy: "Claim accuracy (test set)",
@@ -58,8 +59,9 @@ export default function Learning() {
           <h1>Learning from coder feedback</h1>
           <div className="muted">
             Every approved or corrected claim becomes a reward signal. GRPO (group-relative policy optimisation)
-            fine-tunes the concept model on those claims; a new version replaces the champion only if it is no worse
-            on the held-out test set and on held-out feedback, and still meets the auto-coding precision target.
+            fine-tunes the concept model on those claims. A new version that is no worse on the held-out test set and
+            held-out feedback, and still meets the auto-coding precision target, is nominated; it goes live when a
+            second admin approves it after a shadow comparison on newly verified claims (see Releases).
           </div>
         </div>
         <button className="primary" onClick={run} disabled={!!st.running}>
@@ -95,6 +97,8 @@ export default function Learning() {
           </div>
         </div>
       )}
+
+      <Releases models={models.map((m) => m.name)} />
 
       <div className="card" style={{ marginBottom: 16 }}>
         <h2>Runs</h2>

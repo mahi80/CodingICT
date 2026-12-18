@@ -38,6 +38,7 @@ from .codeset_api import router as codeset_router
 from .e2e_api import router as e2e_router
 from .validate_api import router as validate_router
 from .outbox_api import router as outbox_router
+from .releases_api import router as releases_router
 from .ingest_api import router as ingest_router
 from .demo_api import router as demo_router
 from .preflight_api import router as preflight_router
@@ -85,6 +86,7 @@ app.include_router(codeset_router)
 app.include_router(e2e_router)
 app.include_router(validate_router)
 app.include_router(outbox_router)
+app.include_router(releases_router)
 app.include_router(ingest_router)
 app.include_router(demo_router)
 app.include_router(preflight_router)
