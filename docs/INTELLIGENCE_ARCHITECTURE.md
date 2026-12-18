@@ -12,7 +12,8 @@ stop a claim but never approve, pay or submit one, and it is never the only chec
 
 | Layer | Job | Built | Code |
 |---|---|---|---|
-| Intent and context | Work out the task, market, payer, date of service and case; resolve permissions from the signed-in user, never from text | Partly: market, tenant, role and case come from the request and the case registry | `api.py`, `case_registry.py`, `market.py` |
+| Intent | Task, authority asked for (read, draft, commit), document type, care setting, encounter type, requested output, and whether this product can do it (§4.1) | Built, deterministic. The task and authority come only from the person's request; a document never chooses the task or raises authority. A task the product cannot do (procedure coding from an operative report, inpatient, the other market's work) is routed to a person, never converted. Any commit goes to a person | `intelligence/intent.py` |
+| Context | Person, role, permissions, verified organisation, market, encounter (date of service, payer, earlier reviews), case and linked documents, policies in force on the date (§4.2) | Built, from records only. A role or organisation named in the request is ignored and reported; anything not found is listed as unresolved. The second look now uses the encounter's recorded date of service when none is given | `intelligence/context.py`, `intelligence_api.py` |
 | Planner | Turn a request into a typed plan of tool calls | Built for one task, checking a coded encounter. The rule-based plan is the floor; with `CODINGICT_PLANNER=llm` an LLM orders it and adds optional steps (see below). No executable code. The coding flow itself is still a fixed graph | `intelligence/orchestrator.py`, `intelligence/planner.py`, `flow.py` |
 | Tool registry | The only actions the system may take, each with a typed contract | Built | `intelligence/tools.py` |
 | Executor | Run a tool: check permission, market and input, enforce timeout and retries, validate output, trace | Built | `intelligence/tools.py` |
@@ -83,6 +84,20 @@ made with QA audit data in hand.
    carries the encounter's case id.
 
 It changes nothing on the encounter.
+
+## Understanding a request
+
+`POST /intelligence/understand` with `{request, encounter_id?, case_id?, document_text?}` returns the intent, the
+resolved context and the next step:
+
+| Next step | When |
+|---|---|
+| `route_to_person` | The request asks to submit, approve or pay; or the task is not supported here (with the reason) |
+| `second_look` | Coding or a code review on a known encounter |
+| `code_note` | Coding a new note |
+| `use_tool` | Other supported tasks: the allow-listed tools for this market |
+
+It changes nothing. Tests: `test_intent_context.py`.
 
 ## The LLM planner (plan §4.3)
 

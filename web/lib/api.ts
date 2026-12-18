@@ -313,6 +313,8 @@ export type AssuranceReport = { week: string; reverified: number; with_hard_find
 export type SecondLook = {
   encounter_id: string; decision: string; reasons: string[]; case_id: string | null;
   plan: { tool: string; why: string; required: boolean }[];
+  date_of_service?: string | null; date_of_service_source?: string | null;
+  context?: { payer?: string | null; case_id?: string | null; unresolved?: string[]; prior_decisions?: { by?: string; action?: string }[] };
   planner?: { mode: "rules" | "llm"; requested?: string; model?: string; intent?: string; notes?: string[]; fallback?: string };
   trace: { id: string; steps: { tool: string; output: any; error: { kind: string; message: string } | null }[] };
 };

@@ -41,13 +41,18 @@ export default function SecondLook({ id, onUseQuery }: { id: string; onUseQuery?
         <span className="muted small">Recommendation only; it changes nothing</span>
       </div>
       <div className="row">
-        <label className="small">Date of service <input type="date" value={dos} onChange={(e) => setDos(e.target.value)} /></label>
+        <label className="small" title="Leave empty to use the date recorded on the encounter">Date of service (optional) <input type="date" value={dos} onChange={(e) => setDos(e.target.value)} /></label>
         <button className="primary" onClick={run} disabled={busy}>{busy ? "Checking…" : look ? "Check again" : "Run the checks"}</button>
       </div>
       {err && <div className="err">{err}</div>}
       {look && (
         <>
           <div><span className={`badge ${tone}`}>{label}</span></div>
+          <p className="small muted" style={{ margin: 0 }}>
+            {look.date_of_service ? `Date of service ${look.date_of_service} (from the ${look.date_of_service_source}).` : "No date of service: code validity by edition was not checked."}
+            {look.context?.payer ? ` Payer ${look.context.payer}.` : ""}
+            {look.context?.prior_decisions?.length ? ` ${look.context.prior_decisions.length} earlier review(s).` : ""}
+          </p>
           <ul className="small" style={{ margin: 0 }}>{look.reasons.map((r, i) => <li key={i}>{r}</li>)}</ul>
           <details>
             <summary className="small">What was checked ({look.trace.steps.length} steps)</summary>
