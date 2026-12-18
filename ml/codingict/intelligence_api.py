@@ -59,6 +59,15 @@ def call(name: str, payload: dict, market: str | None = None, x_user_email: str 
     return {"output": out.model_dump(), "trace": trace.to_dict()}
 
 
+@router.get("/dashboard")
+def dashboard() -> dict:
+    """The intelligence dashboard: automation, quality, documentation, claims, model, sources and alerts, each with
+    its source. Read-only."""
+    from . import dashboard as dash
+    from .api import ws
+    return dash.compute(ws())
+
+
 @router.get("/traces")
 def recent(limit: int = 50) -> list[dict]:
     from .api import ws

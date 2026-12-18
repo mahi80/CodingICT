@@ -56,8 +56,11 @@ Work that costs nothing and needs no partner comes first within the priorities:
    - ~~draft policies and a HIPAA risk-analysis template~~ drafted 18 Dec 2026 in `docs/policies/`, awaiting the
      owner's approval.
 
-   Done 18 Dec 2026: dependency scanning and secret scanning in CI, the read-access audit log, encrypted backups, and
-   branch protection requiring all six CI checks.
+   Done 18 Dec 2026: dependency scanning and secret scanning in CI, the read-access audit log, encrypted backups,
+   alerting, and branch protection requiring all six CI checks.
+
+   Also done 18 Dec 2026: the intelligence dashboard (plan Phases 8 and 15, page `/intelligence`). Each figure comes
+   from this workspace's records and names its source. Measures with no source yet are shown as such, not as numbers.
 3. **M11 preparation:** the study protocol, pre-registration template and scoring script, ready for a partner.
 4. **M13:** FHIR R4 inbound with SMART Backend Services against a public EHR sandbox (registration by the owner),
    then HL7 v2 and C-CDA parsers tested on public example messages.
