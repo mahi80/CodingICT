@@ -211,13 +211,18 @@ def _arr(s: dict, key: str):
 
 
 def _holds(s: dict, ctx) -> list[dict]:
-    """Why this claim may not be finalized without a coder, whatever the flow looks like: an Intelligence Assurance
-    pause, or a customer convention from the configuration snapshot the encounter started with."""
+    """Why this claim may not be finalized without a coder, whatever the flow looks like: nothing was coded, an
+    Intelligence Assurance pause, or a customer convention from the configuration snapshot the encounter started with."""
     from . import customer_config
     from .assurance.controls import forced_review
     root = ctx.feedback_path.parent if getattr(ctx, "feedback_path", None) is not None else None
     codes = list(s["rules"]["codes"])
     out = []
+    if not codes:
+        # A claim with no diagnosis cannot be billed, and "nothing found" is not a coding decision a model may make
+        # alone: the visit would leave the work queue uncoded.
+        out.append({"source": "no_codes", "record": None, "queue": None,
+                    "reason": "No diagnosis code was found in this note; a coder must code it or close it"})
     paused = forced_review(root, codes)
     if paused:
         out.append({"source": "assurance", "record": None, "queue": None, "reason": paused})

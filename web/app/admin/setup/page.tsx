@@ -150,7 +150,7 @@ export default function Setup() {
                   {retiring?.ref === r.record_id && (
                     <div className="row small" style={{ marginTop: 6 }}>
                       <input autoFocus aria-label="Reason to retire" placeholder="Why it is retired" value={retiring.reason} onChange={(e) => setRetiring({ ref: r.record_id, reason: e.target.value })} />
-                      <button disabled={busy || retiring.reason.trim().length < 3} onClick={() => run(`${r.id} retired from today.`, () => api.configRetire(r.record_id, retiring.reason).then(() => setRetiring(null)))}>Retire from today</button>
+                      <button disabled={busy || retiring.reason.trim().length < 3} onClick={() => run(`${r.id} retired. Today is its last day in force.`, () => api.configRetire(r.record_id, retiring.reason).then(() => setRetiring(null)))}>Retire after today</button>
                     </div>
                   )}
                 </td>

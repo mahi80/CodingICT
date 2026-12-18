@@ -236,6 +236,8 @@ After restoring, start the API and run the smoke checks in section 1 and `/prefl
   change, retire the record or publish a new version: never edit `customer_config.json` by hand. Encounters check
   the fingerprint of the records they were decided under, and an edited published record sends their claims to
   review. Claims held by a convention wait in the queue it names, or in `holds`.
+- **The `holds` queue:** claims no flow may finalize on its own: a note where no diagnosis code was found, a code
+  family paused by Intelligence Assurance, or a convention with no queue of its own. A coder codes or closes each.
 - **Intelligence Assurance hold:** when assurance pauses a code family (QA audit page, or `GET /assurance`), its
   claims go to review on every flow, in the `holds` queue when the flow has no review step of its own. Read the findings, fix the cause, have the family re-audited, then restore it on the QA audit
   page with a reason. Never edit `assurance/controls.json` or `assurance/log.jsonl` by hand: the log is hash-chained
