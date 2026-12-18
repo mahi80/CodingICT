@@ -52,9 +52,10 @@ def run(ws) -> dict:
 
     def estimate():
         from .bill import parse_bill
-        from .policy import calculate
+        from .policies import estimate_bill
         bill = parse_bill((ROOT / spec["bill"]["bill_file"]).read_text())
-        out = calculate(bill, e2e.load_policy(spec["bill"]["policy_id"]))
+        out = estimate_bill(bill, e2e.load_policy(spec["bill"]["policy_id"]), market="IN",
+                            as_of=spec.get("date_of_service") or "2027-01-15")
         return "green", f"demo bill estimate {out['totals']['payable']:,.2f} payable"
 
     def showcase():

@@ -48,6 +48,7 @@ from .qa_api import router as qa_router
 from .tenants_api import router as tenants_router
 from .cases_api import router as case_router
 from .intelligence_api import router as intelligence_router
+from .policies_api import router as policy_registry_router
 from . import flow_versions, refdata
 from . import identity_guard
 from . import memberships
@@ -94,6 +95,7 @@ app.include_router(qa_router)
 app.include_router(tenants_router)
 app.include_router(case_router)
 app.include_router(intelligence_router)
+app.include_router(policy_registry_router)
 
 
 def _permission_for(method: str, path: str) -> str | None:
@@ -108,6 +110,8 @@ def _permission_for(method: str, path: str) -> str | None:
         return "users:approve"
     if path.startswith("/platform/"):
         return "admin:platform"
+    if path.startswith(("/policy-registry", "/policies/registry")):
+        return "admin:tenant"
     if method == "GET":
         return "read"
     if path.startswith("/flows"):

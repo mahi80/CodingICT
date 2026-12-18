@@ -15,7 +15,6 @@ import re
 from pathlib import Path
 
 from . import bill as _bill
-from . import policy as _policy
 
 POLICY_DIR = Path(__file__).resolve().parents[2] / "data" / "policies"
 _ID = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
@@ -56,20 +55,70 @@ def _finish(ws, eid: str, ctx: dict, steps: list[dict]) -> dict:
     steps.append(_step("eligibility", "not_configured",
                        **{"detail": _bill.check_eligibility(ctx.get("policy_no") or "", ctx.get("payer") or "")["needs"][0]}))
     est = None
+    estimate_status = None
     if ctx.get("bill_text"):
         parsed = _bill.parse_bill(ctx["bill_text"])
         steps.append(_step("bill", "done" if parsed["checks"]["ok"] else "check", f"{len(parsed.get('items', []))} line(s) read", warnings=parsed["checks"]["findings"]))
         policy = ctx.get("policy")
-        if policy and parsed.get("items"):
-            est = _policy.calculate(parsed, policy, ctx.get("room_days"))
-            steps.append(_step("estimate", "done", "estimate only, from the policy values supplied"))
+        rule_ref = ctx.get("policy_ref") or ctx.get("rule_id")
+        if (policy or rule_ref) and parsed.get("items"):
+            from .policies import estimate_bill
+            if policy is not None:
+                est = estimate_bill(parsed, policy, market=ctx.get("market") or "IN",
+                                    as_of=ctx.get("date_of_service"), payer=ctx.get("payer"),
+                                    policy_ref=rule_ref, room_days=ctx.get("room_days"))
+            else:
+                from .policies import get_registry
+                est = estimate_bill(parsed, registry=get_registry(ws.root), market=ctx.get("market") or "IN",
+                                    as_of=ctx.get("date_of_service"), payer=ctx.get("payer"),
+                                    policy_ref=rule_ref, room_days=ctx.get("room_days"))
+            if est.get("conflict"):
+                estimate_status = "conflict"
+                steps.append(_step("estimate", "conflict", "applicable policies conflict; routed to a person",
+                                   requires_human=True, queue=est.get("human_queue"),
+                                   conflicts=est.get("conflicts")))
+            elif not est.get("eligibility", {}).get("eligible", True):
+                estimate_status = "ineligible"
+                steps.append(_step("estimate", "ineligible", "policy restrictions apply; estimate only",
+                                   warnings=[c.get("detail") for c in est.get("eligibility", {}).get("checks", [])
+                                             if c.get("status") == "fail"]))
+            else:
+                estimate_status = "done"
+                steps.append(_step("estimate", "done", "estimate only, from the policy values supplied"))
+        elif parsed.get("items") and not rule_ref and not policy:
+            try:
+                from .policies import estimate_bill, get_registry
+                est = estimate_bill(parsed, registry=get_registry(ws.root), market=ctx.get("market") or "IN",
+                                    as_of=ctx.get("date_of_service"), payer=ctx.get("payer"),
+                                    room_days=ctx.get("room_days"))
+                if est.get("conflict"):
+                    estimate_status = "conflict"
+                    steps.append(_step("estimate", "conflict", "applicable policies conflict; routed to a person",
+                                       requires_human=True, queue=est.get("human_queue"),
+                                       conflicts=est.get("conflicts")))
+                elif not est.get("eligibility", {}).get("eligible", True):
+                    estimate_status = "ineligible"
+                    steps.append(_step("estimate", "ineligible", "policy restrictions apply; estimate only"))
+                else:
+                    estimate_status = "done"
+                    steps.append(_step("estimate", "done", "estimate only, from the published policy rules"))
+            except Exception as e:
+                from .policies import NoEffectiveRule
+                if not isinstance(e, NoEffectiveRule):
+                    raise
+                est = None
+                steps.append(_step("estimate", "skipped", "no policy given"))
         else:
-            steps.append(_step("estimate", "skipped", "no policy given" if not policy else "no bill lines were read"))
+            steps.append(_step("estimate", "skipped", "no policy given" if not (policy or rule_ref) else "no bill lines were read"))
     else:
         steps.append(_step("bill", "skipped", "no bill given"))
     steps.append(_queue_for_billing(ws, eid, claim))
-    return {"encounter_id": eid, "stage": "complete", "steps": steps, "estimate": est,
-            "claim_links": {"fhir": f"/encounters/{eid}/claim/fhir", "x12": f"/encounters/{eid}/claim/x12"}}
+    out = {"encounter_id": eid, "stage": "needs_policy_review" if estimate_status == "conflict" else "complete",
+           "steps": steps, "estimate": est,
+           "claim_links": {"fhir": f"/encounters/{eid}/claim/fhir", "x12": f"/encounters/{eid}/claim/x12"}}
+    if estimate_status == "conflict":
+        out.update({"requires_human": True, "human_queue": est.get("human_queue") if est else "policy_conflict"})
+    return out
 
 
 def _queue_for_billing(ws, eid: str, claim: dict) -> dict:
@@ -92,12 +141,14 @@ def _queue_for_billing(ws, eid: str, claim: dict) -> dict:
 
 def run(ws, note: str, flow_id: str | None, actor: str | None, payer: str | None, dos: str | None,
         bill_text: str | None = None, policy: dict | None = None, policy_id: str | None = None,
-        policy_no: str | None = None, room_days: int | None = None) -> dict:
+        policy_no: str | None = None, room_days: int | None = None, policy_ref: str | None = None,
+        market: str = "IN") -> dict:
     if policy is None and policy_id:
         policy = load_policy(policy_id)
     sub = ws.submit(note, flow_id, None, actor, payer, dos)
     eid = sub["encounter_id"]
-    ctx = {"bill_text": bill_text, "policy": policy, "policy_no": policy_no, "payer": payer, "room_days": room_days}
+    ctx = {"bill_text": bill_text, "policy": policy, "policy_no": policy_no, "payer": payer, "room_days": room_days,
+           "date_of_service": dos, "policy_ref": policy_ref, "market": market}
     _ctx_path(ws, eid).write_text(json.dumps(ctx))
     status = (ws.view(eid) or {}).get("status")
     steps: list[dict] = []
