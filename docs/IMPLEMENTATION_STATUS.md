@@ -37,7 +37,7 @@ flowchart LR
   A -. "/retrieve only" .-> R["retrieval/<br/>cubes, HashingEmbedder"]
   G --> DB[("PostgreSQL or SQLite<br/>encounters, audit, checkpoints")]
   TPA --> S1[("tpa.sqlite")]
-  RCM --> S2[("us_claims.sqlite")]
+  RCM --> S2[("us_* tables in PostgreSQL, or us_claims.sqlite")]
   ING --> S3[("cases.sqlite")]
   X1["orgs.py"] ~~~ X2["case_schema.py"] ~~~ X3["policies/ registry"] ~~~ X4["graphstore/"] ~~~ X5["privacy.py"]
 ```
@@ -95,7 +95,7 @@ Traced as API -> service -> model / rules / retrieval -> storage -> external ada
 | 2 | A tenant is the user's email domain. Everyone at `gmail.com` would share a tenant, and anyone with a company address joins that company's tenant without approval | Cross-client exposure | Tenant from verified membership in `orgs.py`, not the domain |
 | 3 | Without `BACKEND_TOKEN` the API has no sign-in and allows any origin; with `AUTH_DISABLED=1` the web has none. Nothing stops production starting that way | One wrong setting opens everything | Refuse to start in production with either fallback (PR 2) |
 | 4 | The backend token is compared with `!=` and is one shared secret | Timing leak; no rotation | Constant-time compare; accept a current and a next token |
-| 5 | TPA, US claims, Cases, QA, alerts and outbox are SQLite files in the tenant folder; only the encounter store can use PostgreSQL row-level security | Isolation rests on the folder path alone | Owner's direction, 18 Dec 2026: PostgreSQL, not SQLite. **Moved the same day:** QA, intake cases, TPA alerts and the billing outbox, with row-level security and tests that each tenant sees only its own rows (`test_pg_stores.py`). **Still SQLite files:** US claims and TPA claims |
+| 5 | TPA, US claims, Cases, QA, alerts and outbox are SQLite files in the tenant folder; only the encounter store can use PostgreSQL row-level security | Isolation rests on the folder path alone | Owner's direction, 18 Dec 2026: PostgreSQL, not SQLite. **Moved the same day:** QA, intake cases, TPA alerts and the billing outbox (`test_pg_stores.py`), then US claims (`test_us_claims_store.py`), each with row-level security and tests that a tenant sees only its own rows. **Still a SQLite file:** TPA claims |
 | 6 | Hospitals and payers on the India desk are free text (`hospital:<name>`) | A name is not an identity | Link them to verified organisations |
 | 7 | Every approved user can read every claim (all GETs are "read"), US and India alike | More access than a role needs | Market- and role-scoped read permissions |
 | 8 | The LLM sees note text; its answer can stop auto-coding but cannot approve, pay or submit | Correct authority boundary; injected text in a note could still make it object | Keep it advisory, and check every objection deterministically |

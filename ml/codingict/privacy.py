@@ -34,7 +34,9 @@ STATE_STORES = (
     {"name": "intake cases", "module": "ingest/assemble.py",
      "store": "PostgreSQL table intake_cases when DATABASE_URL is set, else artifacts/cases.sqlite"},
     {"name": "TPA claims", "module": "tpa/claims.py", "store": "artifacts/tpa.sqlite"},
-    {"name": "US claims, their files and outbox", "module": "rcm/claims.py", "store": "artifacts/us_claims.sqlite"},
+    {"name": "US claims, their files and outbox", "module": "rcm/claims.py",
+     "store": "PostgreSQL tables us_claims, us_events, us_files, us_outbox, us_seq, us_inbound when DATABASE_URL is set, "
+              "else artifacts/us_claims.sqlite"},
     {"name": "sent TPA alerts", "module": "tpa/alerts.py",
      "store": "PostgreSQL table tpa_alerts_sent when DATABASE_URL is set, else artifacts/alerts.sqlite"},
     {"name": "claim outbox", "module": "outbox/outbox.py",

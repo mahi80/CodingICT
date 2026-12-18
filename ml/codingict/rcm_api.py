@@ -131,10 +131,7 @@ def submit(cid: str, body: Submit, x_user_email: str | None = Header(default=Non
     if body.sandbox_scenario:
         if body.sandbox_scenario not in sandbox.SCENARIOS:
             raise HTTPException(422, f"scenario must be one of {', '.join(sandbox.SCENARIOS)}")
-        c = _call(s.get, cid)
-        c["sandbox_scenario"] = body.sandbox_scenario
-        with s.lock:
-            s._save(c); s.db.commit()
+        _call(s.set_sandbox_scenario, cid, body.sandbox_scenario)
     out = _call(s.submit, cid, _who(x_user_email))
     out["dispatch"] = s.dispatch(adapters.configured(s), ehr=adapters.ehr())
     return {**s.get(cid), "dispatch": out["dispatch"]}

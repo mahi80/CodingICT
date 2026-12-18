@@ -151,11 +151,12 @@ shared/persistent and `DATABASE_URL` points to managed PostgreSQL.
   Schedule `--confirm` sweeps according to the client's retention agreement for `originals/`, `jobs/`,
   `e2e/`, `datasets/`.
 - **Disk/volume:** `/app/artifacts` holds uploads, models, jobs and SQLite files when Postgres is not
-  used; alert on capacity and back up before upgrades. With PostgreSQL configured, two stores still write SQLite
-  files there: `us_claims.sqlite` and `tpa.sqlite`.
-- **Stores carried over to PostgreSQL:** with `DATABASE_URL` set, QA audits, intake cases, TPA alert records and the
-  billing outbox live in PostgreSQL. The first time a workspace starts on a build with this change, each store
-  copies the rows of its old file (`qa.sqlite`, `cases.sqlite`, `alerts.sqlite`, `outbox.sqlite`) into PostgreSQL in
+  used; alert on capacity and back up before upgrades. With PostgreSQL configured, one store still writes a SQLite
+  file there: `tpa.sqlite`.
+- **Stores carried over to PostgreSQL:** with `DATABASE_URL` set, QA audits, intake cases, TPA alert records, the
+  billing outbox and US claims live in PostgreSQL. The first time a workspace starts on a build with this change, each
+  store copies the rows of its old file (`qa.sqlite`, `cases.sqlite`, `alerts.sqlite`, `outbox.sqlite`,
+  `us_claims.sqlite`) into PostgreSQL in
   one transaction and records it in the `store_adoptions` table (store, time, rows). It never runs twice. The files
   are only read and are left in place; after you have checked the counts you may archive them. If a file cannot be
   read, nothing is copied and the store reports the error instead of starting empty. **Rolling back** to a build
@@ -281,6 +282,7 @@ Things to know:
 | `ModelIntegrityError` / model not signed | Model signed with production key but `CODINGICT_MODEL_SIGNING_KEY` unset, or files altered | Set key or re-seed/resign model artifacts; verify storage |
 | Scans return 503/422 or OCR amber in preflight | Tesseract/Poppler missing or OCR engine config off/not allowed | Install tesseract/poppler in image/host; check `CODINGICT_OCR_LLM*` |
 | Outbox messages stay queued | `BILLING_WEBHOOK_URL` or `OUTBOX_SIGNING_SECRET` unset, or receiver error | Configure both; inspect message state; fix receiver and requeue dead message (admin) |
+| A US claim file in `GET /rcm/outbox` stays `sending`, then turns `unknown` | The process died while the file was being sent, so nobody knows whether it went out. After 15 minutes the next dispatch or resolve marks it `unknown` | Check with the clearinghouse (or the EHR), then `POST /rcm/outbox/{id}/resolve` with `sent`, `requeue` or `cancelled` and what you checked. It is never resent on its own |
 | No alert emails | `SMTP_HOST` or `ALERT_EVERY_SECONDS` unset; alerts already sent once | Configure SMTP/alert env; check `GET /tpa/alerts` and sent-state store |
 | `state_restore.sh` refuses database step | `CONFIRM=yes` not set | Set `CONFIRM=yes` only when restoring over the intended database |
 | Local tests fail in OCR LLM tests on Windows | Hardcoded DejaVu font path | Expected baseline environment issue; run on Linux/CI for full green |

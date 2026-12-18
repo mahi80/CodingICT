@@ -2,7 +2,7 @@
 
 Set DATABASE_URL (for example Render's internal Postgres URL) and CodingICT keeps encounters, the
 audit log, sign-in approvals, the LangGraph checkpoints (paused review threads) and the per-workspace
-stores that use this module (QA audits, intake cases, TPA alert records, the billing outbox) in
+stores that use this module (QA audits, intake cases, TPA alert records, the billing outbox, US claims) in
 Postgres, under its own schema (CODINGICT_DB_SCHEMA, default "codingict") so it can share an existing
 database. Without DATABASE_URL it uses SQLite files under the artifacts directory: local development
 and tests.

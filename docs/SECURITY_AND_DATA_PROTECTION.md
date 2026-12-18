@@ -34,8 +34,8 @@ Limits and open gaps that operators must not overlook:
   the actual stores.
 - **SQLite has no row-level security.** It relies on per-tenant roots and application scoping;
   PostgreSQL RLS is only effective when enabled on the created tables. On PostgreSQL it is forced on the encounter
-  tables and, since 18 Dec 2026, on QA audits, intake cases, TPA alert records and the billing outbox. US claims and
-  TPA claims are still SQLite files in the tenant's folder.
+  tables and, since 18 Dec 2026, on QA audits, intake cases, TPA alert records, the billing outbox and US claims.
+  TPA claims are still a SQLite file in the tenant's folder.
 - **Securing a table is one transaction** (since 18 Dec 2026). Before, every process start dropped and re-created
   each tenant policy as separate statements; for the instant between them PostgreSQL showed other sessions an empty
   table and refused their writes. That failed closed, never open: no tenant could see another's rows. A table that
