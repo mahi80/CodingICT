@@ -149,6 +149,8 @@ def unsupported(conn, schema: str) -> list[str]:
     add("identity or generated columns", "SELECT c.relname || '.' || a.attname FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid "
         "WHERE c.relnamespace = %(ns)s AND c.relkind = 'r' AND a.attnum > 0 AND NOT a.attisdropped AND (a.attidentity <> '' OR a.attgenerated <> '')")
     add("extended statistics", "SELECT stxname FROM pg_statistic_ext WHERE stxnamespace = %(ns)s")
+    add("NOT NULL constraints that were never checked against the rows",
+        "SELECT conname FROM pg_constraint WHERE connamespace = %(ns)s AND contype::text = 'n' AND NOT convalidated")
     add("operators, collations or text search objects",
         "SELECT oprname FROM pg_operator WHERE oprnamespace = %(ns)s UNION ALL SELECT collname FROM pg_collation WHERE collnamespace = %(ns)s "
         "UNION ALL SELECT conname FROM pg_conversion WHERE connamespace = %(ns)s UNION ALL SELECT opcname FROM pg_opclass WHERE opcnamespace = %(ns)s "
@@ -178,8 +180,10 @@ def catalog(conn, schema: str) -> dict:
                        "FROM pg_attribute a JOIN pg_type t ON t.oid = a.atttypid "
                        "LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum "
                        "WHERE a.attrelid = %s AND a.attnum > 0 AND NOT a.attisdropped ORDER BY a.attnum", (oid,)).fetchall()]
+        # NOT NULL is read from the columns above. PostgreSQL 18 also lists each one as a constraint of its own
+        # (kind n); those are left out, so that 16, 17 and 18 describe the same schema in the same words.
         constraints = [{"name": r[0], "kind": r[1], "definition": r[2]} for r in conn.execute(
-            "SELECT conname, contype::text, pg_get_constraintdef(oid, true) FROM pg_constraint WHERE conrelid = %s "
+            "SELECT conname, contype::text, pg_get_constraintdef(oid, true) FROM pg_constraint WHERE conrelid = %s AND contype::text <> 'n' "
             "ORDER BY array_position(ARRAY['p','u','x','c','f'], contype::text), conname", (oid,)).fetchall()]
         indexes = [{"name": r[0], "definition": r[1]} for r in conn.execute(
             "SELECT ci.relname, pg_get_indexdef(i.indexrelid, 0, true) FROM pg_index i JOIN pg_class ci ON ci.oid = i.indexrelid "

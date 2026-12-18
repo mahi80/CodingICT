@@ -42,6 +42,38 @@ jobs:
               conn.execute("ALTER DATABASE ci OWNER TO app")
           PY
       - run: pytest -q
+  ml-postgres-18:
+    # The hosted database runs PostgreSQL 18 (seen 19 Dec 2026). The same tests on that version: a backup, a restore
+    # or a table that behaves differently there must show up here, not on the live site.
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: ml } }
+    services:
+      postgres:
+        image: postgres:18
+        env: { POSTGRES_USER: ci, POSTGRES_PASSWORD: ci, POSTGRES_DB: ci }
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgresql://app:app@localhost:5432/ci
+      DATABASE_ADMIN_URL: postgresql://ci:ci@localhost:5432/ci
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install torch==2.15.0 --index-url https://download.pytorch.org/whl/cpu
+      - run: pip install -e ".[dev]"
+      - name: Create non-superuser test role
+        run: |
+          python - <<'PY'
+          import os
+          import psycopg
+
+          with psycopg.connect(os.environ["DATABASE_ADMIN_URL"], autocommit=True) as conn:
+              print(conn.execute("SHOW server_version").fetchone()[0])
+              conn.execute("CREATE ROLE app LOGIN PASSWORD 'app' NOSUPERUSER NOCREATEDB NOCREATEROLE")
+              conn.execute("ALTER DATABASE ci OWNER TO app")
+          PY
+      - run: pytest -q -rs
   secret-scan:
     # The repository is public: fail if a key, token or password is committed anywhere in its history.
     # A false positive is allowed by its fingerprint in .gitleaksignore, with a comment saying why.
