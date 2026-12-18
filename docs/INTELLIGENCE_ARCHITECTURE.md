@@ -13,11 +13,11 @@ stop a claim but never approve, pay or submit one, and it is never the only chec
 | Layer | Job | Built | Code |
 |---|---|---|---|
 | Intent and context | Work out the task, market, payer, date of service and case; resolve permissions from the signed-in user, never from text | Partly: market, tenant, role and case come from the request and the case registry | `api.py`, `case_registry.py`, `market.py` |
-| Planner | Turn a request into a typed plan of tool calls | Not yet; the coding flow is a fixed graph the flow builder edits | `flow.py` |
+| Planner | Turn a request into a typed plan of tool calls | Built for one task, checking a coded encounter: a rule-based plan of typed steps (no LLM, no executable code). The coding flow itself is still a fixed graph | `intelligence/orchestrator.py`, `flow.py` |
 | Tool registry | The only actions the system may take, each with a typed contract | Built | `intelligence/tools.py` |
 | Executor | Run a tool: check permission, market and input, enforce timeout and retries, validate output, trace | Built | `intelligence/tools.py` |
 | Verifier | Check proposals independently of the component that made them | Built for LLM objections | `intelligence/verifier.py` |
-| Decision | Name where the work stands | States defined; the flow still reports auto, review or query | `intelligence/schemas.py` |
+| Decision | Name where the work stands | Built for the encounter check (`POST /intelligence/check/{id}`); the flow still reports auto, review or query | `intelligence/orchestrator.py` |
 | Trace | Every call, input, output, error, time and the deciding rule | Built for tool calls | `intelligence/trace.py` |
 
 ## Tools
@@ -63,10 +63,26 @@ objections then appear in the claim's watch list. A note that tries to instruct 
 unresolved objection always goes to a person. Turning the setting on changes who decides, so it is the client's call,
 made with QA audit data in hand.
 
+## Checking an encounter end to end
+
+`POST /intelligence/check/{encounter_id}?date_of_service=YYYY-MM-DD` runs a read-only second look:
+
+1. Plan: for each code, `code_validity` (US) and `evidence_check`; if the LLM disagreed, `llm_objection_verifier`.
+2. Execute each step through the executor (permissions, market, timeouts, trace).
+3. Decide, in this order: a code invalid on the date or cited text negated, family or historical gives
+   `REJECTED_BY_VALIDATION`; an open provider query gives `NEEDS_DOCUMENTATION`; uncertain-only evidence gives
+   `NEEDS_CLINICAL_CLARIFICATION`; no supporting text gives `INSUFFICIENT_EVIDENCE`; an unsettled LLM objection, an
+   unloaded code set or a check that could not run gives `NEEDS_HUMAN_APPROVAL`; otherwise a finalized encounter is
+   `READY_FOR_AUTHORIZED_WORKFLOW` and a pending one `APPROVED_FOR_CODER_REVIEW`. A check that could not run never
+   counts as a pass.
+4. The trace, with the decision and the tools it rested on, is stored per tenant (`GET /intelligence/traces`) and
+   carries the encounter's case id.
+
+It changes nothing on the encounter.
+
 ## What comes next
 
-1. A planner that produces a typed plan of the registry's tools for a request, with no executable code.
-2. Map the flow's outcomes onto the decision states, so a claim says "needs documentation" or "rejected by
-   validation" rather than only "review".
+1. An LLM planner for open requests, constrained to emit the same typed plan; the rule-based plan stays the fallback.
+2. Show the decision state on the review screen, and feed it from the flow itself rather than a separate check.
 3. Retrieval tools (coding guidance, payer policy) once Milestone 3 gives them evaluated, cited sources.
 4. Measure the verifier: how often each rule fires, and how often QA auditors agree with its rejections.

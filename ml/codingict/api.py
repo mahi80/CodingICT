@@ -116,7 +116,7 @@ def _permission_for(method: str, path: str) -> str | None:
         return "admin:tenant"
     if path.startswith("/encounters/") and path.endswith("/review"):
         return "review:write"
-    if path.startswith("/intelligence/tools/"):
+    if path.startswith(("/intelligence/tools/", "/intelligence/check/")):
         return "read"                 # each tool then checks its own permission in the executor
     if path.startswith("/qa/items/") and path.endswith("/audit"):
         return "read"                 # auditors hold read only; the endpoint itself checks for an audit role
