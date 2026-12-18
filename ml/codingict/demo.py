@@ -116,6 +116,15 @@ def seed_claims(ws, cases: list[dict], spec: dict, before: list[dict] | None = N
     def add(key, title, story, link, state, ok, **extra):
         out.append({"key": key, "title": title, "story": story, "link": link, "state": state, "ok": ok, **extra})
 
+    def case_for(source: str, cid: str, **kw) -> str | None:
+        """Link a showcase claim to its case the way the claim endpoints do. Never blocks the showcase."""
+        try:
+            from .case_registry import CaseRegistry
+            reg = CaseRegistry(ws.root / "case_registry.sqlite", getattr(ws, "tenant", None) or "default")
+            return reg.attach(ACTOR, source, cid, **kw)["case_id"]
+        except Exception:  # noqa: BLE001
+            return None
+
     auto = next((c for c in cases if c["expect"] == "auto" and c.get("ok")), None)
     try:
         from .rcm.adapters import SandboxAdapter
@@ -145,7 +154,16 @@ def seed_claims(ws, cases: list[dict], spec: dict, before: list[dict] | None = N
             us.submit(c["id"], ACTOR)
             us.dispatch(SandboxAdapter(us))
             c = us.get(c["id"])
-            add(key, title, story, "/rcm", c["state"], c["state"] == want, claim_id=c["id"], pcn=c["patient_control_number"])
+            bp = c.get("billing_provider") or {}
+            case_id = case_for("us_claim", c["id"], via=("encounter", auto["encounter_id"]), market="US",
+                               payer=(c.get("payer") or {}).get("name") or "unknown",
+                               product=(c.get("payer") or {}).get("payer_id") or "unknown",
+                               service_date=c["service_date"], setting="outpatient",
+                               organisation={"id": "npi-" + str(bp.get("npi") or "unknown"), "kind": "other",
+                                             "name": bp.get("name") or None},
+                               metadata={"organisation_verified": False, "synthetic": True})
+            add(key, title, story, "/rcm", c["state"], c["state"] == want, claim_id=c["id"],
+                pcn=c["patient_control_number"], case_id=case_id)
     except Exception as e:  # the coding showcase must still load if a claim step fails
         add("us-claims", "US claims", "Could not prepare the US claims.", "/rcm", "error", False, error=str(e)[:200])
     try:
@@ -162,11 +180,15 @@ def seed_claims(ws, cases: list[dict], spec: dict, before: list[dict] | None = N
             k = tpa.add_document(k["id"], f"hospital:{hosp.lower()}", d, f"{d} (synthetic)")
         k = tpa.settle(k["id"], "showcase-desk@demo", k["proposed_settlement"])
         k = tpa.instruct_payment(k["id"], "showcase-finance@demo", 10.0)
+        from .case_registry import hospital_ref
+        india_case = case_for("tpa_claim", k["id"], market="IN", payer="demo policy (fictional)", product=b["policy_id"],
+                              service_date=time.strftime("%Y-%m-%d"), setting="inpatient",
+                              organisation=hospital_ref(hosp), metadata={"organisation_verified": False, "synthetic": True})
         add("india-cashless", "India cashless claim: pre-auth to payment",
             "Pre-authorisation approved inside the 1-hour limit, final bill read and checked, deductions applied with "
             "their clauses, claim file complete, settled by the desk, and a payment instruction sent by finance. Confirm "
             "it with a bank reference, or paste a bank statement to match it.", "/tpa", k["state"],
-            k["state"] == "payment_instructed", claim_id=k["id"], settled=k["settled_amount"])
+            k["state"] == "payment_instructed", claim_id=k["id"], settled=k["settled_amount"], case_id=india_case)
     except Exception as e:
         add("india-cashless", "India cashless claim", "Could not prepare the cashless claim.", "/tpa", "error", False, error=str(e)[:200])
     return out

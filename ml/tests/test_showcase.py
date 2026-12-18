@@ -84,3 +84,28 @@ def test_a_case_stopped_by_an_unsettled_objection_is_explained(tmp_path):
                 "standing": ["unsupported I50.42"]}}}}
     w = demo.why_a_coder(WS(), "e1")
     assert w["kind"] == "llm_objection" and "unsupported I50.42" in w["text"] and "Z79.4 (V3)" in w["text"]
+
+
+def test_showcase_claims_belong_to_cases(tmp_path, monkeypatch):
+    """US claims join the case of the encounter they were billed from; the India claim gets an India case."""
+    from codingict import api, market
+    from codingict.case_registry import CaseRegistry
+    monkeypatch.setattr(api, "ARTIFACTS", tmp_path)
+    api.ws.cache_clear()
+    import shutil
+    from pathlib import Path
+    shutil.copytree(Path(__file__).resolve().parents[2] / "artifacts" / "models", tmp_path / "models")
+    market.set_market(tmp_path, "US", "admin@x")
+    from codingict import demo
+    out = demo.seed(api.ws())
+    reg = CaseRegistry(tmp_path / "case_registry.sqlite", api.ws().tenant)
+    claims = {c["key"]: c for c in out["claims"] if c.get("claim_id")}
+    assert set(claims) == {"us-paid", "us-denied", "india-cashless"}, out["claims"]
+    assert claims, out["claims"]
+    for key in ("us-paid", "us-denied"):
+        if key in claims:
+            enc_case = reg.case_of("encounter", reg.get(claims[key]["case_id"])["links"][0]["source_id"])
+            assert claims[key]["case_id"] == enc_case and reg.get(enc_case)["market"] == "US"
+    if "india-cashless" in claims:
+        assert reg.get(claims["india-cashless"]["case_id"])["market"] == "IN"
+    api.ws.cache_clear()
