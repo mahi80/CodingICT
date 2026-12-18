@@ -1,9 +1,9 @@
-"""Fill the local, throw-away workspace with synthetic work to film (see record6.py). It mirrors the live demo: the same
-coding flow (demo_flow.json), the showcase, and only notes whose path needs no new AI answer. Everything is fictional and
-stays on this machine. Run it against a backend started on an empty CODINGICT_ARTIFACTS, then set the market:
+"""Fill the local, throw-away workspace with synthetic work to film (see record7.py and prepare7.sh). It mirrors the
+live demo: the same coding flow, the showcase, and only notes whose path needs no new AI answer. It then adds example
+customer-setup records for the market and one key for a sending system. Everything is fictional and stays on this
+machine. Set the market before running it, so that the showcase builds that market's claims.
 
-    python scripts/walkthrough/seed6.py scripts/walkthrough/demo_flow.json
-    curl -X POST localhost:8000/market -H 'content-type: application/json' -d '{"market": "IN"}'
+    python scripts/walkthrough/seed7.py scripts/walkthrough/demo_flow.json IN /tmp/film7/work-in
 """
 import json
 import sys
@@ -68,18 +68,40 @@ def publish(rec, stop_at=None):
     return {"state": r.get("status") or r.get("state") or r, "ref": ref}
 
 
-print(publish(record("provider", "IN", "Sunrise Multispeciality Hospital (fictional)", {
-    "name": "Sunrise Multispeciality Hospital (fictional)", "registration_no": "ROHINI-0000000",
-    "specialty": "Multispeciality"})))
-print(publish(record("provider", "IN", "Lakeview Day Care Centre (fictional)", {
-    "name": "Lakeview Day Care Centre (fictional)", "registration_no": "ROHINI-0000001", "specialty": "Day care surgery"})))
-print(publish(record("payer", "IN", "Suraksha General Insurance (fictional)", {
-    "name": "Suraksha General Insurance (fictional)", "plan_types": ["Group mediclaim", "Retail indemnity"]})))
-print(publish(record("payer", "IN", "Arogya TPA Services (fictional)", {
-    "name": "Arogya TPA Services (fictional)", "aliases": ["Arogya TPA"], "plan_types": ["Third-party administrator"]})))
-print(publish(record("convention", "IN", "Behavioural health is always reviewed", {
+MARKET = sys.argv[2] if len(sys.argv) > 2 else "IN"
+if MARKET == "IN":
+    print(publish(record("provider", "IN", "Sunrise Multispeciality Hospital (fictional)", {
+        "name": "Sunrise Multispeciality Hospital (fictional)", "registration_no": "ROHINI-0000000",
+        "specialty": "Multispeciality"})))
+    print(publish(record("provider", "IN", "Lakeview Day Care Centre (fictional)", {
+        "name": "Lakeview Day Care Centre (fictional)", "registration_no": "ROHINI-0000001", "specialty": "Day care surgery"})))
+    print(publish(record("payer", "IN", "Suraksha General Insurance (fictional)", {
+        "name": "Suraksha General Insurance (fictional)", "plan_types": ["Group mediclaim", "Retail indemnity"]})))
+    print(publish(record("payer", "IN", "Arogya TPA Services (fictional)", {
+        "name": "Arogya TPA Services (fictional)", "aliases": ["Arogya TPA"], "plan_types": ["Third-party administrator"]})))
+else:
+    print(publish(record("provider", "US", "Demo Family Practice (fictional)", {
+        "name": "Demo Family Practice (fictional)", "npi": "1234567893", "role": "both", "specialty": "Family medicine",
+        "taxonomy": "207Q00000X"})))
+    print(publish(record("payer", "US", "Sandbox Health Plan (fictional)", {
+        "name": "Sandbox Health Plan (fictional)", "payer_ids": ["SBX01"], "timely_filing_days": 180,
+        "plan_types": ["Commercial PPO"]})))
+    print(publish(record("payer", "US", "Northbrook Mutual (fictional)", {
+        "name": "Northbrook Mutual (fictional)", "payer_ids": ["NBM22"], "timely_filing_days": 365,
+        "plan_types": ["Commercial HMO"]})))
+print(publish(record("convention", MARKET, "Behavioural health is always reviewed", {
     "type": "never_auto_code", "code_prefixes": ["F"],
     "reason": "Behavioural health codes are always confirmed by a coder here", "queue": "behavioural"})))
-print(publish(record("convention", "IN", "Work injuries go to a specialist", {
+print(publish(record("convention", MARKET, "Work injuries go to a specialist", {
     "type": "review_when_note_mentions", "phrases": ["workers compensation", "work injury"],
     "reason": "Work-related injuries are billed to a different payer"}), stop_at="review"))
+
+# 6. a key for one sending system, as an admin makes it on the Connections page. It exists only in this throw-away
+#    workspace; the recorder reads it from the file to play the hospital system during the take.
+made = call("/connections/keys", {"name": "Sunrise HIS (fictional)" if MARKET == "IN" else "Demo Practice EHR (fictional)"},
+            who="asha.admin@demo.example")
+assert "key" in made, made
+if len(sys.argv) > 3:
+    open(sys.argv[3] + "/key.txt", "w").write(made["key"])
+print("key made for:", made["name"])
+

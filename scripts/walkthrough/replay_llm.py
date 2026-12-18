@@ -1,6 +1,6 @@
-"""Local stand-in for the AI provider while the walkthrough is filmed (see record6.py).
+"""Local stand-in for the AI provider while the walkthroughs are filmed (see record7.py; prepare7.sh starts it).
 
-    python3 scripts/walkthrough/replay_llm.py 8899 /tmp/film6/replay.log
+    python3 scripts/walkthrough/replay_llm.py 8899 /tmp/film7/replay.log
     # the backend then runs with CODINGICT_LLM_PROVIDER=openrouter OPENROUTER_BASE_URL=http://127.0.0.1:8899/v1
     # OPENROUTER_MODEL=meta-llama/llama-3.3-70b-instruct CODINGICT_LLM_OBJECTIONS=verified and any non-empty key
 
@@ -38,7 +38,7 @@ VERDICTS = {
                      "blood pressure should not be coded as it is uncertain."},
 }
 ASK = re.compile(r"<clinical_note>\n(.*)\n</clinical_note>\n\nPROPOSED ICD-10-CM CODES:\n(.*)\n\nPROPOSED E/M: (\S+)", re.DOTALL)
-LOG = open(sys.argv[2] if len(sys.argv) > 2 else "/tmp/film6/replay.log", "a")      # one line per question asked
+LOG = open(sys.argv[2] if len(sys.argv) > 2 else "/tmp/film7/replay.log", "a")      # one line per question asked
 
 
 class Handler(BaseHTTPRequestHandler):

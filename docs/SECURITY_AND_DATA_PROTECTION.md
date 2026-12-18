@@ -61,6 +61,7 @@ Limits and open gaps that operators must not overlook:
 | F08 | Email alerts | TPA alerts → SMTP server | Yes | Mailboxes | `SMTP_*`/`ALERT_*` configuration; sent once; operator SMTP account choice |
 | F09 | State backup | Artifacts disk and PostgreSQL → backup directory | Yes | `backups/` (gitignored) | `SHA256SUMS`, confirmation gate for DB restore; backups are unencrypted |
 | F10 | Sign-in identity provider | Browser → Google/Microsoft Entra | No | Identity provider | OAuth/OIDC via Auth.js; Microsoft domain auto-approval disabled |
+| F11 | Documents from another system | Hospital system, EHR or interface engine → web `/inbound/documents` → API | Yes | The note with its encounter (as F04); `integration_keys`, `inbound_messages` (PostgreSQL) or `artifacts/integrations.sqlite`: key hashes and, per message, size, SHA-256, format and outcome, never the text | A key per sending system (below) |
 
 ## 3. PHI-safe logging check
 
@@ -179,6 +180,33 @@ refuses to start without `BACKEND_TOKEN`, and both the API and the web app refus
 The API compares the backend token in constant time. To rotate it, set the new value as `BACKEND_TOKEN_NEXT` on the
 API, switch the web service's `BACKEND_TOKEN` to the new value, then move the new value into the API's
 `BACKEND_TOKEN` and clear `BACKEND_TOKEN_NEXT`. Code: `ml/codingict/identity_guard.py`, `web/auth.ts`.
+
+## Keys of sending systems
+
+Another system (a hospital's interface engine, an EHR) has no person to sign in. It posts documents to one path,
+`POST /inbound/documents`, with a key an admin made for it on the Connections page. Code: `ml/codingict/integrations.py`,
+`ml/codingict/inbound_api.py`, `web/app/inbound/documents/route.ts`; tests: `ml/tests/test_inbound_door.py`.
+
+- **The key is shown once.** It is `cik_<workspace>_<id>_<secret>`, the secret being 192 random bits. Only its SHA-256
+  is stored, so it cannot be read back from the server, the database or a backup. A lost key is revoked and replaced.
+- **It opens one path.** The API lets `/inbound/*` past the role check only to run its own key check; with a key and no
+  signed-in person, every other path answers 403. A key cannot read, approve or change anything.
+- **It belongs to one workspace.** The key names its workspace, and that name is believed only if the workspace holds
+  the key. A name that only appears in a key never creates a workspace.
+- **One answer for every bad key.** Missing, malformed, unknown, revoked or another workspace's: `401`, the same body,
+  after a comparison that takes the same time whether or not the id exists.
+- **The web route passes on only the document.** It takes the bearer key and the body (2 MB limit, enforced while
+  reading) and sends them to the API with the shared backend token. No cookie, user header or other header of the
+  caller goes through, so the route cannot be used to act as a person.
+- **Limits.** 60 messages a minute per key (`INBOUND_PER_MINUTE`), 20 keys in use per workspace. The same bytes with
+  the same key are coded once; a resend gets the first reply.
+- **What is kept.** Per message: key, time, size, SHA-256, format, the message's own identifier and the outcome. The
+  note text is stored with its encounter like any other note, not in this log. Making and revoking a key records who
+  did it and when.
+- **What it does not do.** It does not prove a message is unaltered beyond TLS, and it does not restrict by network
+  address. The shared `BACKEND_TOKEN` must never be given to another system: it lets the holder act as any user.
+
+No key exists until an admin makes one, so the door refuses everything on a server where nobody has.
 
 ## Tenants from verified membership
 

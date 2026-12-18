@@ -1,0 +1,79 @@
+"""The two stand-alone scripts under scripts/integration: the sender a hospital's interface engine can copy, and the
+stand-in billing system. They import nothing from the product, so these tests check that they agree with it."""
+from __future__ import annotations
+
+import importlib.util
+import json
+import threading
+import urllib.request
+from pathlib import Path
+
+import pytest
+
+from codingict.outbox import Outbox, run_once
+from codingict.outbox.sign import HEADER, sign
+
+SCRIPTS = Path(__file__).resolve().parents[2] / "scripts" / "integration"
+CLAIM = {"encounter_id": "enc-1", "icd10": [{"code": "E03.9", "title": "Hypothyroidism, unspecified"}],
+         "em": {"code": "99212", "title": ""}, "source": "coder"}
+
+
+def _load(name: str):
+    spec = importlib.util.spec_from_file_location(name, SCRIPTS / f"{name}.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_the_sender_never_sends_a_key_without_https():
+    send = _load("send_document")
+    assert send.address("https://codingict.example/") == "https://codingict.example/inbound/documents"
+    assert send.address("http://localhost:3100") == "http://localhost:3100/inbound/documents"
+    for bad in ("http://codingict.example", "ftp://codingict.example", "codingict.example", ""):
+        with pytest.raises(ValueError):
+            send.address(bad)
+    assert send.main(["send_document.py"]) == 1                       # no arguments: says how, sends nothing
+
+
+def test_the_receiver_checks_what_the_server_signs():
+    rx = _load("receive_claims").Receiver("shared-secret")
+    body = json.dumps(CLAIM, sort_keys=True).encode()
+    good = sign("shared-secret", body, 1000)                          # the product's own signature
+    assert rx.take(body, good, "key-1", now=1001) == (200, {"accepted": True, "duplicate": False})
+    assert rx.take(body, good, "key-1", now=1002)[1]["reason"] == "replayed request"          # the same request again
+    assert rx.take(body, sign("shared-secret", body, 1003), "key-1", now=1003) == (200, {"accepted": True, "duplicate": True})
+    assert rx.listing()["count"] == 1 and rx.listing()["claims"][0]["codes"] == ["E03.9"] and rx.listing()["claims"][0]["em"] == "99212"
+    for signature, at, why in ((sign("another-secret", body, 1000), 1001, "signature does not match"),
+                               (sign("shared-secret", body + b" ", 1000), 1001, "signature does not match"),
+                               (sign("shared-secret", body, 1000), 1000 + 301, "timestamp outside the allowed window"),
+                               ("nonsense", 1001, "malformed signature header"), (None, 1001, "malformed signature header")):
+        status, out = rx.take(body, signature, "key-2", now=at)
+        assert status == 401 and out["reason"] == why
+    assert rx.take(body, sign("shared-secret", body, 2000), None, now=2000)[0] == 400         # no idempotency key
+    assert rx.listing()["count"] == 1
+    with pytest.raises(ValueError):
+        _load("receive_claims").Receiver("")                           # no secret: it must not accept anything
+
+
+def test_a_claim_sent_from_the_outbox_arrives_signed_over_http(tmp_path):
+    receive = _load("receive_claims")
+    server, _ = receive.serve(0, "shared-secret", quiet=True)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        url = f"http://localhost:{server.server_port}/claims"
+        box = Outbox(tmp_path / "outbox.sqlite")
+        box.enqueue(CLAIM, url, "human")
+        assert run_once(box, "shared-secret") == {"acknowledged": 1, "retry": 0, "dead": 0}
+        assert box.counts() == {"acknowledged": 1}
+        got = json.loads(urllib.request.urlopen(url, timeout=10).read())
+        assert got["count"] == 1 and got["claims"][0]["encounter_id"] == "enc-1" and got["claims"][0]["codes"] == ["E03.9"]
+        box.enqueue({**CLAIM, "encounter_id": "enc-2"}, url, "human")
+        assert run_once(box, "a-different-secret")["dead"] == 1        # a receiver refuses what it cannot verify; nothing is retried blindly
+        assert json.loads(urllib.request.urlopen(url, timeout=10).read())["count"] == 1
+        unsigned = urllib.request.Request(url, data=b"{}", method="POST", headers={"Idempotency-Key": "k"})
+        with pytest.raises(urllib.error.HTTPError) as e:
+            urllib.request.urlopen(unsigned, timeout=10)
+        assert e.value.code == 401 and HEADER
+    finally:
+        server.shutdown()
+        server.server_close()

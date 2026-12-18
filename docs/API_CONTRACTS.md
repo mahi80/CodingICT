@@ -25,6 +25,10 @@ from the running `app.routes` table; response bodies are JSON unless noted.
   over 13 MiB with **413** before buffering. `/api/auth/*` is handled by Auth.js, not forwarded.
 - With `BACKEND_TOKEN` unset (local development only), auth and role checks are skipped and CORS allows
   all origins.
+- One path has no person behind it: `POST /inbound/documents` on the web service (`web/app/inbound/documents/route.ts`),
+  for other systems. It needs no session; it needs `Authorization: Bearer <integration key>`, and forwards the body
+  to FastAPI `/inbound/documents` with `x-backend-token` and `x-integration-key`, and nothing else from the caller.
+  FastAPI checks the key; no role applies, and a key opens no other path. See section 10a.
 
 ### Roles and permissions
 
@@ -337,6 +341,38 @@ names the convention; `waiting_on` shows the "Finalize claim" step. A US claim c
 
 Signing uses `OUTBOX_SIGNING_SECRET` (HMAC) and target `BILLING_WEBHOOK_URL`; without the secret
 nothing is sent. A background worker runs every `OUTBOX_WORKER_SECONDS` when configured.
+
+## 10a. Connections: other systems in and out
+
+Admin pages and endpoints (`admin:tenant`); the page is `/admin/connections`.
+
+| Method | Path | Contract |
+|---|---|---|
+| GET | `/connections` | `{markets, coming_in, going_out, inside, counts, note}`. Each line: `{id, system, carries, standard, state, detail, address?}` with `state` one of `ready`, `needs_setup`, `sandbox`, `not_built`, worked out from this server's settings and stores. Setting values are never returned |
+| GET | `/connections/samples` | Synthetic HL7 v2 and FHIR messages for the workspace's market, to try the readers on |
+| GET | `/connections/keys` | `{keys: [{id, name, created, created_by, revoked, revoked_by, last_used, uses, active}], door, max_in_use, per_minute}`. Never the key or its hash |
+| POST | `/connections/keys` | `{name}` (3 to 60 characters). Makes a key for one sending system and returns it once in `key` (`cik_<workspace>_<id>_<secret>`); only its SHA-256 is kept. `409` for a name already in use or when 20 keys are in use |
+| POST | `/connections/keys/{id}/revoke` | Stops the key at once. `404` unknown, `409` already revoked |
+| GET | `/connections/received?limit=` | `{messages: [{id, key_id, source, received, sha256, bytes, format, document_type, source_ref, status, reason, encounter_id, encounter_status}], keys_in_use, messages_total, messages_last_day, last_received}`. No note text |
+
+The door for sending systems. On the web service it is `POST /inbound/documents` with `Authorization: Bearer <key>`;
+on FastAPI the same path with `x-integration-key`. The body is one FHIR R4, HL7 v2 or C-CDA document as it is
+(2 MB limit); `?format=` (`fhir`, `hl7v2`, `ccda`) is optional.
+
+| Status | Body | Meaning |
+|---|---|---|
+| 200 | `{id, status: "coded", format, document_type, source_ref, date_of_service, setting, payer, unresolved, notes, encounter: {encounter_id, status, codes, em}}` | Read and run through the workspace's coding flow (`autonomous-coding`), as the sending system (`actor` is `system:<key name>`). `encounter.status` says whether it was finalized or waits for a coder |
+| 200 | `{id, status: "route_to_person", reason, ...}` | Received, not coded: inpatient or emergency, or no note text. A coder picks it up; do not resend |
+| 200 | the first reply plus `duplicate: true` | The same bytes came with the same key before. Nothing is coded twice |
+| 401 | `{detail: "missing or invalid integration key"}` | No key, a revoked key, a key of another workspace, or one this server never made. One answer for all |
+| 409 | `{detail}` with `Retry-After` | The same bytes are still being worked on |
+| 413 / 422 | `{detail}` or `{id, status: "rejected", reason}` | Too large, empty, or not a document this server reads. Do not resend |
+| 429 | `{detail}` with `Retry-After` | More than `INBOUND_PER_MINUTE` (default 60) messages a minute from this key |
+| 500 / 503 | `{id, status: "failed", reason}` | Recorded as failed; a resend is done again |
+
+Finished claims leave through the outbox (section 10): a person sends one from its page (`POST /encounters/{eid}/send`)
+or the end-to-end run does. Claims are not sent by themselves. A program cannot sign in to read anything back; that is
+not built.
 
 ## 11. Contract gaps and change rules
 
