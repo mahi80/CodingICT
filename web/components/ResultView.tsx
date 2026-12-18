@@ -91,7 +91,10 @@ export default function ResultView({ view }: { view: EncounterView }) {
           <ul className="reasons small">{r.reasons.map((x, i) => <li key={i}>{shortReason(x)}</li>)}</ul>
         )}
         {r.watch.length > 0 && (
-          <div className="small muted" style={{ marginTop: 6 }}>Notes (did not block): {r.watch.join(" · ")}</div>
+          <div className="small muted" style={{ marginTop: 6 }}>
+            Notes (did not block):
+            <ul className="reasons small">{r.watch.map((x, i) => <li key={i}>{shortReason(x)}</li>)}</ul>
+          </div>
         )}
         {view.trace.length > 0 && (
           <div className="trace" style={{ marginTop: 10 }}>

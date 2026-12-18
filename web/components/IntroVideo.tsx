@@ -2,8 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 
-// Showcase walkthrough filmed from the real app (scripts/walkthrough/record3.py) with captions burned in and a
-// voice-over track. It starts muted so the browser lets it autoplay; the button turns the voice on.
+// Walkthrough filmed from a production build of the app on synthetic data (scripts/walkthrough/record6.py), with
+// captions burned in and a voice-over track. It starts muted so the browser lets it autoplay; the button turns the voice on.
 export default function IntroVideo() {
   const ref = useRef<HTMLVideoElement>(null);
   const [voice, setVoice] = useState(false);

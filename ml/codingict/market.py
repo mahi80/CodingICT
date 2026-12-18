@@ -19,7 +19,8 @@ PROFILES = {
         "diagnosis_codes": "ICD-10-CM", "procedure_codes": "CPT and HCPCS", "rule_pack": "us-default",
         "claim_formats": ["X12 837P", "FHIR R4 Claim"], "privacy": "HIPAA, with a business associate agreement",
         "time_limits": [{"step": "Claim filed (Medicare)", "limit": "12 months from the date of service"}],
-        "screens": ["/flows", "/data", "/", "/cases", "/run", "/rcm", "/queue", "/qa", "/metrics", "/learning", "/showcase"],
+        "screens": ["/flows", "/data", "/", "/cases", "/run", "/rcm", "/queue", "/qa", "/intelligence", "/metrics", "/learning",
+                    "/showcase"],
         "readiness": [
             {"item": "ICD-10-CM code set by date of service", "status": "built"},
             {"item": "CPT and HCPCS", "status": "partial", "note": "needs an AMA licence for full CPT"},
@@ -35,7 +36,8 @@ PROFILES = {
         "privacy": "Digital Personal Data Protection Act 2023; data held in India",
         "time_limits": [{"step": "Cashless decision", "limit": "1 hour (IRDAI)"},
                         {"step": "Final authorisation at discharge", "limit": "3 hours (IRDAI)"}],
-        "screens": ["/flows", "/data", "/", "/cases", "/run", "/billing", "/tpa", "/queue", "/qa", "/metrics", "/learning", "/showcase"],
+        "screens": ["/flows", "/data", "/", "/cases", "/run", "/billing", "/tpa", "/queue", "/qa", "/intelligence", "/metrics",
+                    "/learning", "/showcase"],
         "readiness": [
             {"item": "Cashless claims with IRDAI time limits", "status": "built"},
             {"item": "Waiting-period and pre-existing-disease check", "status": "built"},

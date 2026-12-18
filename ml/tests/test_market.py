@@ -25,6 +25,20 @@ def test_set_and_profiles(tmp_path):
         pass
 
 
+def test_every_page_in_the_menu_is_shown_in_a_market_unless_it_belongs_to_the_other_one():
+    """A market's list of screens filters the side menu. A page added to the menu and forgotten here would vanish for
+    every tenant that has chosen a market (the Intelligence page did)."""
+    import re
+    from pathlib import Path
+    nav = (Path(__file__).resolve().parents[2] / "web" / "components" / "Nav.tsx").read_text()
+    menu = set(re.findall(r'\{ href: "(/[^"]*)", label:', nav.split("export default function Nav")[0]))
+    assert {"/flows", "/intelligence", "/rcm", "/tpa"} <= menu
+    only = {"US": {"/rcm"}, "IN": {"/tpa", "/billing"}}
+    for m, profile in market.PROFILES.items():
+        other = set().union(*(pages for k, pages in only.items() if k != m))
+        assert set(profile["screens"]) == menu - other, m
+
+
 def test_api_round_trip(tmp_path, monkeypatch):
     from types import SimpleNamespace
     from codingict import api

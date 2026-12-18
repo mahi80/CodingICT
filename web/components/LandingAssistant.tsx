@@ -15,7 +15,7 @@ const FAQ: { keys: RegExp; a: string }[] = [
   { keys: /review|human|coder|unsure|safe/, a: "When the system is unsure, conflicting or flagged, the claim waits in a review queue for a coder to approve or correct. Nothing goes to a payer without passing its checks." },
   { keys: /flow|workflow|builder|drag|langgraph|custom/, a: "The flow builder lets you drag, connect and change steps without writing code. A test run lights each step green, amber or red." },
   { keys: /learn|train|model|reinforce|grpo|automl/, a: "Every approval or correction is a reward. A new model goes live only if it beats the current one on held-out data. You can also upload labeled notes as CSV or JSON and train." },
-  { keys: /video|demo|show|see it|walkthrough/, a: "The video above is a screen recording of the live app. Press Play with voice under it to hear it narrated." },
+  { keys: /video|demo|show|see it|walkthrough/, a: "The video above is a screen recording of the app itself, running on synthetic data. Press Play with voice under it to hear it narrated." },
   { keys: /nuclei|assistant|chat|bot/, a: "I'm Nuclei. Here I only explain the product. Once you sign in, I can look up codes, summarise the review queue, explain how an encounter was coded and run a note for you, and I ask before I change anything." },
   { keys: /what|do|does|about|explain|^hi|hello|hey/, a: "CodingICT reads a clinical note and produces the claim: ICD-10-CM diagnoses and the E/M level. Every code shows its evidence, and a person decides whenever the system is unsure." },
 ];
