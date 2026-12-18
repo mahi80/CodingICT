@@ -305,6 +305,11 @@ export type ReleaseStatus = { mode: "approval" | "auto"; min_shadow_cases: numbe
 export type ShadowReport = { candidate: string; live: string; cases: number; live_correct: number; candidate_correct: number;
   candidate_only_correct: number; live_only_correct: number; agreement: number | null; verdict: string };
 
+// The intelligence dashboard (GET /intelligence/dashboard). Sections are loosely typed: each may carry an error.
+type Sec = { source?: string; error?: string; [k: string]: any }; // eslint-disable-line @typescript-eslint/no-explicit-any
+export type Dashboard = { generated_at: number; note: string; automation: Sec; quality: Sec; documentation: Sec;
+  us_claims: Sec; india_claims: Sec; model: Sec; sources: Sec; alerts: Sec; revenue_opportunities: { source: string; note: string } };
+
 export type OpsAlerts = { open: number; channels: { webhook: boolean; email: boolean };
   alerts: { key: string; severity: string; title: string; detail: string; source: string; open: boolean; count: number; last: number }[] };
 
@@ -365,6 +370,7 @@ export const api = {
   releases: () => req<ReleaseStatus>("/releases"),
   assurance: () => req<AssuranceReport>("/assurance"),
   opsAlerts: () => req<OpsAlerts>("/ops/alerts"),
+  dashboard: () => req<Dashboard>("/intelligence/dashboard"),
   opsAlertResolve: (key: string, note: string) => req<unknown>("/ops/alerts/resolve", { method: "POST", ...body({ key, note }) }),
   assuranceRun: () => req<{ reverified: number; demoted: string[] }>("/assurance/run", { method: "POST" }),
   assuranceRestore: (family: string | null, reason: string) =>
