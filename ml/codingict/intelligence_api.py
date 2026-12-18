@@ -66,3 +66,23 @@ def recent(limit: int = 50) -> list[dict]:
         return []
     lines = p.read_text(encoding="utf-8").splitlines()[-max(1, min(limit, 500)):]
     return [json.loads(x) for x in reversed(lines)]
+
+
+@router.post("/check/{encounter_id}")
+def check(encounter_id: str, date_of_service: str | None = None, x_user_email: str | None = Header(default=None)) -> dict:
+    """A read-only second look at a coded encounter: a typed plan of tools, the findings and the decision state."""
+    from .api import ws
+    from .case_registry import registry
+    from .intelligence.orchestrator import check_encounter
+    view = ws().view(encounter_id)
+    if not view:
+        raise HTTPException(404, "no such encounter")
+    try:
+        case_id = registry().case_of("encounter", encounter_id)
+    except Exception:
+        case_id = None
+    out = check_encounter(view, actor=(x_user_email or "local-user").lower(), permissions=_permissions(x_user_email),
+                          market=_market(), date_of_service=date_of_service, case_id=case_id)
+    trace = out.pop("trace")
+    save(trace)
+    return {**out, "case_id": case_id, "trace": trace.to_dict()}
