@@ -144,7 +144,7 @@ def test_T2_postgres_execute_sets_tenant_before_every_query_and_rls_ddl_is_compl
 
 
 def test_T2_sqlite_workspace_does_not_emit_postgres_rls(tmp_path):
-    ws = Workspace(tmp_path, tenant="alpha")
+    ws = Workspace(tmp_path, tenant="alpha", db_url="")
     assert ws.conn.kind == "sqlite"
     assert ws.conn.enable_rls(["encounters"]) is None
 

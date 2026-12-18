@@ -177,7 +177,7 @@ def test_user_store_migrates_old_roleless_table_and_guards_admin_role(tmp_path, 
                 (_email("legacy"), "Legacy", "google", "approved", 1.0, 1.0, None, None))
     con.commit()
     con.close()
-    us = UserStore(p)
+    us = UserStore(p, db_url="")  # exercise the legacy SQLite migration even when DATABASE_URL is set
     assert us.get(_email("legacy"))["role"] == "coder"
     assert us.set_role(_email("legacy"), "auditor", _email("boss"))["role"] == "auditor"
     with pytest.raises(ValueError):
