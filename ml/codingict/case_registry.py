@@ -179,3 +179,37 @@ def backfill(reg: CaseRegistry, us_claims: list[dict], tpa_claims: list[dict], a
                    metadata={"organisation_verified": False, "backfilled": True})
         done["tpa_claim"] += 1
     return done
+
+
+def link_to_encounter_case(source: str, source_id: str, encounter_id: str | None, actor: str) -> str | None:
+    """Add a record (an outbox message, a claim export) to the case its encounter already belongs to. Creates no case:
+    a hand-off is part of an episode, not the start of one. Never raises."""
+    try:
+        reg = registry()
+        case_id = reg.case_of("encounter", encounter_id) if encounter_id else None
+        if case_id:
+            reg.link(case_id, source, source_id, actor)
+        return case_id
+    except Exception:
+        return None
+
+
+def attach_intake(intake_case_id: str, ident: dict, actor: str) -> str | None:
+    """Give a Cases-page file its canonical case. Payer and product are not known from documents yet, so they are
+    recorded as "unknown" with metadata.pending; the market is the organisation's chosen one. With no market chosen
+    the file is left unlinked (a case must belong to one market). Never raises."""
+    try:
+        from . import market
+        from .api import ws
+        m = market.get(ws().root)["market"]
+        if m not in ("US", "IN"):
+            return None
+        import datetime as dt
+        return registry().attach(actor, "intake", intake_case_id, market=m, payer="unknown", product="unknown",
+                                 service_date=ident.get("admission") or dt.date.today().isoformat(), setting="other",
+                                 organisation={"id": "unknown-hospital", "kind": "hospital", "name": None},
+                                 patient_ref=ident.get("hospital_id") or ident.get("abha") or None,
+                                 metadata={"organisation_verified": False, "pending": ["payer", "product", "organisation"]}
+                                 )["case_id"]
+    except Exception:
+        return None

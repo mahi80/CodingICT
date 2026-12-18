@@ -50,16 +50,16 @@ production setting:
 
 | Blocker | Why it matters | Next step / owner |
 |---|---|---|
-| Wire case links across stores | One case ID must join intake, coding, TPA, export and outbox for audit and deletion | Owner A (item 62 wiring) |
-| Replace TPA hospital free text with organisation identity | Prevents impersonation and makes approvals/partitions attributable to verified parties | Owner A (item 63 wiring) |
-| Transactional TPA + outbox, reconcile unknown sends | Avoids lost/duplicated claim state on failure | Owner A (item 64) |
-| Payment instruction/confirmation, failures, double-pay prevention | Financial correctness for India TPA flows | Owner A (item 65) |
-| Pre-auth coverage checks, document corrections/versioned extractions, denial/appeal workflow | Claim accuracy and deletion requirements | Owner A (items 66, 67, 68, 70) |
+| Wire case links across stores | One case ID must join intake, coding, TPA, export and outbox for audit and deletion | Done except claim exports (not stored) and the Cases-file-to-encounter join; see CASE_IDENTITY_MIGRATION.md |
+| Replace TPA hospital free text with organisation identity | Prevents impersonation and makes approvals/partitions attributable to verified parties | Done; desk-keyed requests stay allowed and marked unverified until `CODINGICT_HOSPITAL_IDENTITY=verified` is set (owner decision) |
+| Transactional TPA + outbox, reconcile unknown sends | Avoids lost/duplicated claim state on failure | Done for TPA (item 64) |
+| Payment instruction/confirmation, failures, double-pay prevention | Financial correctness for India TPA flows | Done (item 65) |
+| Pre-auth coverage checks, document corrections/versioned extractions, denial/appeal workflow | Claim accuracy and deletion requirements | 66, 67, 68 done; 70 (document corrections, versioned extractions) open, owner A |
 | Encryption at rest and encrypted backups | Artifacts, SQLite/PostgreSQL and backups contain PHI; scripts do not encrypt | Operator / platform, documented in security pack |
 | PostgreSQL backup restore drill | Required before claiming database restore readiness | Operator runs drill with `DRILL_DATABASE_URL` and throwaway `DRILL_RESTORE_DATABASE_URL` |
 | US deployment region, BAAs (LLM/hosting), offshore access policy | Compliance prerequisites if serving US clients | Owner decisions in [`TODO.md`](TODO.md) |
 | Licensed DRG grouper; CPT/SNOMED/RxNorm/NCCI/WHO data under licence | Must not be hand-built or committed; use licensed files under gitignored paths | Owner decisions / operator |
-| Clearinghouse sandbox and 835 denial handling; EHR write-back | Needed for production revenue-cycle integrations | Owner A (items 49, 50, 53) |
+| Clearinghouse sandbox and 835 denial handling; EHR write-back | Needed for production revenue-cycle integrations | Built against a labelled simulator (49, 50, 53); a live clearinghouse account and conformance testing are still needed |
 | Scheduled retention sweep and deletion workflow across stores/backups | Operator must run and evidence retention | Operator per security pack; extend when owner-A deletion work lands |
 | Multi-replica scaling | Current stores/workers assume a single API writer; background workers are in-process threads | Move state to PostgreSQL/shared storage and split workers before horizontal scaling |
 

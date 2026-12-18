@@ -53,8 +53,10 @@ def _assemble(out: dict, filename: str) -> dict:
         doc = {"sha256": out["file"]["sha256"], "filename": filename or "upload", "type": out["class"]["label"],
                "pages": s["pages"] if len(segs) > 1 else None}
         r = cases.attach(doc, s["identity"])
+        from .case_registry import attach_intake
         results.append({"case_id": r["case"]["id"], "patient": r["case"]["patient"], "pages": s["pages"], "how": r["how"],
-                        "duplicate": r["duplicate"], "conflict": r["conflict"], "new": r["new"]})
+                        "duplicate": r["duplicate"], "conflict": r["conflict"], "new": r["new"],
+                        "canonical_case_id": attach_intake(r["case"]["id"], s["identity"], "intake")})
         if r["duplicate"]:
             reasons.append(f"this file is already in case {r['case']['id']}; it was not added again")
         if r["conflict"]:

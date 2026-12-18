@@ -13,8 +13,10 @@ kept in the tenant's own folder (`case_registry.sqlite`, or the shared PostgreSQ
 Each record belongs to at most one case. A case may hold several records of one kind (a claim and its corrected
 claim). Every creation and link is an event; nothing is deleted.
 
-The organisation on a case is a reference, not an identity. A hospital typed on a pre-authorisation is recorded with
-`metadata.organisation_verified = false` until it is linked to a verified organisation. A case link never grants
+The organisation on a case is a reference, not an identity. When a pre-authorisation comes from a verified hospital
+account (a member of a verified hospital organisation, or its service account), the case names that organisation and
+`metadata.organisation_verified` is true. When the TPA desk keys in a hospital's request, the typed name is recorded and
+`metadata.organisation_verified` is false. A case link never grants
 access to anything; access still comes from the signed-in user's tenant and role.
 
 ## What is linked
@@ -25,6 +27,8 @@ access to anything; access still comes from the signed-in user's tenant and role
 | Corrected US claim | Created (`POST /rcm/claims/{id}/corrected`) | To the case of the claim it replaces |
 | India cashless claim | Pre-authorisation raised (`POST /tpa/claims`) | To the case of its encounter when given; else a new India case |
 | Encounter | When the first claim is billed from it | Linked to the claim's case |
+| Cases page file (`intake`) | Documents are filed on the Cases page | A new case in the organisation's chosen market, with payer, product and organisation recorded as unknown and listed in `metadata.pending`. With no market chosen the file is left unlinked |
+| Outbox message | A finalized claim is queued for billing | To its encounter's case, when the encounter has one; no case is created for a hand-off |
 
 A US claim and an India claim billed from the same encounter therefore share a case. If linking fails, the claim is
 still made and its `case_id` is empty; the failure is logged.
@@ -33,10 +37,9 @@ still made and its `case_id` is empty; the failure is logged.
 
 | Record | Why | Next step |
 |---|---|---|
-| Cases page documents (`intake`) | A Cases file is gathered before the market and payer are known | Link when the file is turned into an encounter |
+| A Cases file and the encounter coded from it | No shared key yet: documents and encounters are created separately | Carry the Cases id when an encounter is started from a file |
 | Reimbursement claims, appeals, letters, payments | They live inside the claim record, so they already follow it | None needed |
-| Claim exports and outbox messages | Keyed by encounter or claim today | Link in the orchestrator milestone, when hand-offs go through typed tools |
-| Verified organisations | `orgs.py` is not wired | Replace the unverified reference when a hospital is verified |
+| Claim exports | Built on request and not stored | Link if exports become stored records |
 
 ## Endpoints
 

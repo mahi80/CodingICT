@@ -73,6 +73,8 @@ def send(eid: str, x_user_email: str | None = Header(default=None)) -> dict:
     if not msg["duplicate"]:
         ws()._event(eid, "ClaimQueuedForBilling", {"message_id": msg["id"], "idempotency_key": msg["key"],
                                                    "approval": msg["approval"]}, x_user_email)
+    from .case_registry import link_to_encounter_case
+    msg = {**msg, "case_id": link_to_encounter_case("outbox", msg["id"], eid, (x_user_email or "local-user").lower())}
     return msg
 
 

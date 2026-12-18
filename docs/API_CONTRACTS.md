@@ -206,8 +206,12 @@ registry yet.
 
 All routes are prefixed `/tpa` and store claims in `artifacts/tpa.sqlite`. Approve, deny, settle, pay,
 assign and reconcile require `review:write` (or admin check); other non-GET routes need
-`encounters:write`. The hospital actor is currently derived as `hospital:<name>` from the request's
-`hospital` field; moving it to verified organisation identity (`orgs.py`) is an open owner-A wiring item.
+`encounters:write`. Hospital acts (pre-auth, documents, enhancement, discharge, appeal) are recorded as the
+hospital's: a member of a verified hospital organisation acts as `user:<email>`, a hospital service account sends
+`x-hospital-token` and acts as `service_account:<id>` (`orgs.authenticate_hospital`). A desk user keying in a
+hospital's request is recorded as `hospital:<name>` and marked unverified; `CODINGICT_HOSPITAL_IDENTITY=verified`
+refuses that. Once a claim belongs to a verified hospital, only its members continue it, and its members get 403 on
+approve, deny, settle and instruct-payment. A new pre-auth returns `case_id`.
 
 | Method | Path | Contract |
 |---|---|---|
@@ -251,9 +255,10 @@ nothing is sent. A background worker runs every `OUTBOX_WORKER_SECONDS` when con
   preferred; breaking changes should introduce a versioned path or negotiate through OpenAPI.
 - Endpoint models are Pydantic v2 and reject invalid payloads with 422; request field limits are
   defined in each router (for example `E2ERun.text` 10-200000 chars, TPA `patient` 1-120 chars).
-- The canonical case model (`ml/codingict/case_schema.py`) is not yet accepted/returned by routes;
-  owner A wires case IDs through intake, TPA, outbox and export stores.
-- The rule registry (`policies/registry.py`) and organisation identity (`orgs.py`) are not yet exposed
-  over HTTP or wired into TPA claim actors.
+- Canonical cases are served under `/case` (list, one, lookup by record, link, backfill); US claims, India
+  pre-auths, Cases files (`canonical_case_id`) and outbox messages return their case id. Claim exports are not stored
+  and are not linked.
+- Organisation identity is wired into India desk actors; organisations are not yet managed over HTTP. The rule
+  registry (`policies/registry.py`) is not exposed over HTTP.
 - Save flow responses and uploads are validated at the API boundary; never bypass FastAPI and write
   store files directly.
