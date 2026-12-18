@@ -52,6 +52,7 @@ from .tenants_api import router as tenants_router
 from .cases_api import router as case_router
 from .intelligence_api import router as intelligence_router
 from .policies_api import router as policy_registry_router
+from .interop_api import router as interop_router
 from . import access_log, flow_versions, refdata
 from . import identity_guard
 from . import memberships
@@ -102,6 +103,7 @@ app.include_router(tenants_router)
 app.include_router(case_router)
 app.include_router(intelligence_router)
 app.include_router(policy_registry_router)
+app.include_router(interop_router)
 
 
 def _permission_for(method: str, path: str) -> str | None:

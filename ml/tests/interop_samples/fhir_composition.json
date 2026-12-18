@@ -1,0 +1,27 @@
+{
+ "resourceType": "Composition",
+ "id": "cmp1",
+ "status": "final",
+ "title": "Progress note",
+ "date": "2027-02-03",
+ "type": {
+  "text": "Progress note"
+ },
+ "subject": {
+  "reference": "Patient/p1"
+ },
+ "author": [
+  {
+   "display": "Dr Synthetic"
+  }
+ ],
+ "section": [
+  {
+   "title": "Assessment",
+   "text": {
+    "status": "generated",
+    "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p>Acute sinusitis, &amp; mild cough.</p><ul><li>Amoxicillin 10 days</li></ul></div>"
+   }
+  }
+ ]
+}

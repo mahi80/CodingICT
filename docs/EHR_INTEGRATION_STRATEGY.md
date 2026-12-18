@@ -25,10 +25,10 @@ live interoperability. An adapter that exists in code is not an integration unti
 | SAS datasets and programs | In | `sas_connector.py` | L2 | Customer validation | Matches the customer's own extract | `test_sas_connector.py` |
 | REST API | In/out | `api.py` and routers; `/encounters`, `/intelligence/*`, `/rcm/*`, `/tpa/*` | L3 | Public API versioning, per-client keys, rate limits, OpenAPI published per version | Contract tests per version; breaking change needs a new version | `API_CONTRACTS.md`, router tests |
 | FHIR R4 out (claim) | Out | `claimout.py` `to_fhir`; `rcm/fhir.py` transaction Bundle; `rcm/adapters.py` `FhirEhrAdapter` | L2 | Real EHR sandbox; US Core profile validation; auth | Bundle accepted by a target EHR's sandbox; profile validation passes | `test_rcm.py` (bundle and queue) |
-| FHIR R4 in (DocumentReference, Encounter, Patient, Coverage) | In | None | L0 | Client, SMART Backend Services auth, Bulk Data export | Pull a day's encounters from a sandbox and code them | none |
+| FHIR R4 in (DocumentReference, Composition, DiagnosticReport, Encounter, Coverage) | In | `interop/fhir_in.py`; `POST /interop/read`, `/interop/code` | L2 (parser on synthetic samples; no client) | Client, SMART Backend Services auth, Bulk Data export; fetching URL-only attachments | Pull a day's encounters from a sandbox and code them | `test_interop.py` |
 | SMART on FHIR app launch | In/UI | None | L0 | Launch context, scopes | Launch from an EHR sandbox into the review screen with patient context | none |
-| HL7 v2 (ADT, ORU, MDM^T02 documents, DFT out) | In/out | None | L0 | MLLP listener or interface-engine feed, parser, ACK | Receive MDM^T02 with a note and ADT context; return DFT charges; ACK/NAK handling | none |
-| C-CDA (CCD, Progress Note) | In | None | L0 | Parser for sections (problems, meds, results, notes) | Parse sample C-CDAs from the HL7 example set; code from the progress-note section | none |
+| HL7 v2 (ADT, ORU, MDM^T02 documents, DFT out) | In/out | `interop/hl7v2.py` reads MDM T02/T04/T06/T08/T10 and ORU^R01 text OBX, PV1, TXA, OBR, IN1 | L2 (parser only) | MLLP listener or interface-engine feed, ACK/NAK, ADT context, DFT out | Receive MDM^T02 with a note and ADT context; return DFT charges; ACK/NAK handling | `test_interop.py` |
+| C-CDA (CCD, Progress Note) | In | `interop/ccda.py`: section narratives or nonXMLBody, encounter date and class, payer; DTDs and entities refused (defusedxml) | L2 (parser on synthetic samples) | Run on the HL7 C-CDA example set; structured entries (problems, meds) as evidence | Parse sample C-CDAs from the HL7 example set; code from the progress-note section | `test_interop.py` |
 | X12 837P | Out | `rcm/x12.py` | L3 (own simulator only) | Clearinghouse conformance; 837I | See [US_SANDBOX_VALIDATION.md](US_SANDBOX_VALIDATION.md) | `test_rcm.py` |
 | X12 999, 277CA, 835 | In | `rcm/responses.py`, `rcm/claims.py` `receive` (replay-safe) | L3 (own simulator) | Real clearinghouse variants | Same | `test_rcm.py` |
 | X12 270/271, 276/277 | Out/in | `rcm/claims.py` `check_eligibility`, `status_inquiry` | L2 (simulator) | Real clearinghouse | Same | `test_rcm.py` |
@@ -54,7 +54,8 @@ live interoperability. An adapter that exists in code is not an integration unti
 |---|---|
 | Existing code and integration path | Inbound: `intake.py` and `ingest/` produce note text, then `ws.submit` runs the flow, and `case_registry.attach_intake` links the case. Outbound: `claimout.py`, `rcm/fhir.py`, `rcm/x12.py`, delivered through `outbox/` or `rcm/adapters.py` |
 | Maturity | L2 overall: files, API and outbound formats exist; no live EHR |
-| Missing | FHIR in, SMART, HL7 v2, C-CDA, interface-engine deployment, RPA, real sandboxes |
+| Built 18 Dec 2026 | Readers for FHIR R4, HL7 v2 and C-CDA into one shape (`interop/`): note text, date of service, setting, payer, source ids. No demographics are copied, no URL is fetched, and inpatient or emergency documents go to a person. The payer is used only when it matches a configured payer id; otherwise it is reported as unmapped |
+| Missing | FHIR client and SMART auth, MLLP or interface-engine feed with ACK, DFT out, SMART launch, RPA, real sandboxes |
 | Dependencies | A design partner's EHR and interface team; developer sandbox accounts (free for most vendors, but registration is the owner's); BAA before any PHI |
 | Acceptance criteria (M13 exit) | One EHR sandbox round trip: notes in via FHIR or HL7, coded, reviewed, codes back via FHIR or DFT, with the EHR accepting the write. Plus one live pilot under a BAA |
 | Tests | As listed per interface; new adapters each get parser and contract tests with public example messages |

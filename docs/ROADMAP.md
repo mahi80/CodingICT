@@ -63,8 +63,9 @@ Work that costs nothing and needs no partner comes first within the priorities:
    from this workspace's records and names its source. Measures with no source yet are shown as such, not as numbers.
 3. ~~**M11 preparation**~~ done 18 Dec 2026: [study/PROTOCOL.md](study/PROTOCOL.md), a pre-registration template
    and `validate/study.py`, ready for a partner. No study has run.
-4. **M13:** FHIR R4 inbound with SMART Backend Services against a public EHR sandbox (registration by the owner),
-   then HL7 v2 and C-CDA parsers tested on public example messages.
+4. **M13:** the FHIR R4, HL7 v2 and C-CDA readers were built on 18 Dec 2026 (`interop/`, `POST /interop/read` and
+   `/interop/code`), tested on synthetic samples. Next: run them on the public HL7 example sets, then a FHIR client
+   with SMART Backend Services against a public EHR sandbox (registration by the owner).
 5. **M15:** provider and payer masters and customer conventions on the policy-registry lifecycle.
 
 Waiting on the owner: a data partner (M11, M4, M7, M8), a clearinghouse account (M6), hosting with a BAA and auditors
