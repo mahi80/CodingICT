@@ -89,7 +89,7 @@ class HashingEmbedder:
     def embed(self, text: str) -> np.ndarray:
         v = np.zeros(self.dim, dtype=np.float32)
         for tok in _WORD.findall(str(text).lower()):
-            h = int(hashlib.md5(tok.encode()).hexdigest()[:8], 16)
+            h = int(hashlib.md5(tok.encode(), usedforsecurity=False).hexdigest()[:8], 16)
             v[h % self.dim] += 1.0 if (h >> 8) & 1 else -1.0
         n = float(np.linalg.norm(v))
         return v / n if n else v

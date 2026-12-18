@@ -7,7 +7,6 @@ tier and specialty (`limits=`).
 """
 from __future__ import annotations
 
-import datetime as dt
 import re
 
 from .bill_checks import _d

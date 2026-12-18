@@ -26,7 +26,7 @@ def run(ws) -> dict:
     auto_case = next(c for c in spec["cases"] if c["expect"] == "auto")
 
     def model():
-        p = ws.pipeline(ws.resolve(None))
+        ws.pipeline(ws.resolve(None))
         return "green", f"model {ws.resolve(None)} loaded and its signature verified"
 
     def coding():

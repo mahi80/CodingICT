@@ -25,7 +25,7 @@ import numpy as np
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import interrupt
 
-from .codes import EM_LEVELS, ICD10, title
+from .codes import EM_LEVELS, title
 from .edits import PAYERS, evaluate as evaluate_edits
 from .pipeline import CodingPipeline, specialty_of
 from .rules import RULE_IDS, RulesResult, apply_guidelines, extract_facts
