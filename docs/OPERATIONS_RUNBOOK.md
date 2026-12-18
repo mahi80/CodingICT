@@ -179,6 +179,14 @@ shared/persistent and `DATABASE_URL` points to managed PostgreSQL.
 - **Model/rules:** model promotion only moves `champion.json` after the promotion gate. Published rule
   versions are immutable; create a new version and retire/supersede the old one.
 
+**Tenant isolation in the database.** The Preflight report (`GET /preflight`, shown on the Showcase page) has a
+line "Tenant isolation". On PostgreSQL it is green when every table is either under row-level security with the
+tenant policy or one of the few shared on purpose (`users`, the organisation and membership registers, and
+`checkpoint_migrations`, which are read before a tenant is known or hold no tenant's data). It turns red and names
+the tables when any other table is not under the policy: a table added by hand, or the flow checkpoint tables if
+securing them failed at start (the API log then has "could not be put under row-level security" with the reason).
+On SQLite it is amber: only the workspace's folder keeps tenants apart there.
+
 ## 4a. Connecting other systems
 
 `docs/INTEGRATION_GUIDE.md` is what to give the owner of the other system. On this server:
@@ -255,8 +263,11 @@ saves nothing.
 
 What that check cannot do, so you know when not to rely on it:
 
-- The count is exact only while `ANALYZE` reads the whole table: up to 300 × `default_statistics_target` pages,
-  about 230 MB a table with the default setting. A larger table is reported as not checked and the backup fails.
+- `ANALYZE` gives the count exactly only while it reads the whole table: up to 300 × `default_statistics_target`
+  pages, about 230 MB a table with the default setting. A larger table is counted by a `VACUUM` that skips no page
+  (and leaves indexes and the TOAST table alone). That is exact too, but it reads the whole table, once before and
+  once after the rows are read, so a backup of a large database takes a while. A table with more than 16 million
+  rows cannot be counted exactly either way: it is reported as not checked and the backup fails.
   `BACKUP_ALLOW_UNVERIFIED=1` keeps such a backup, and its `manifest.json` says which tables were not checked. On a
   database that size, use `pg_dump` with a role that row-level security does not bind.
 - Take it at a quiet moment, or with the API stopped. A table that changes while the backup runs is reported as not
@@ -382,7 +393,7 @@ Things to know:
 | No alert emails | `SMTP_HOST` or `ALERT_EVERY_SECONDS` unset; alerts already sent once | Configure SMTP/alert env; check `GET /tpa/alerts` and sent-state store |
 | `state_restore.sh` refuses database step | `CONFIRM=yes` not set | Set `CONFIRM=yes` only when restoring over the intended database |
 | Backup fails with "rows were left out: `<table>` holds N rows but M were read" | A tenant has rows in the database but was not in the list the export read (no folder under the artifacts directory, say), or rows were added and removed while it ran | Name the tenant in `BACKUP_TENANTS` (or `--tenant`), or run it again at a quiet moment. Nothing was saved |
-| Backup fails with "could not show that it holds every tenant's rows ... NOT CHECKED" | A table changed while the backup ran, is larger than the database can count exactly (about 230 MB by default), or belongs to another role | Run it again with the API stopped; or use `pg_dump` with a role that row-level security does not bind; or keep it knowingly with `BACKUP_ALLOW_UNVERIFIED=1` (the manifest lists the unchecked tables) |
+| Backup fails with "could not show that it holds every tenant's rows ... NOT CHECKED" | A table changed while the backup ran, holds more than 16 million rows, or belongs to another role | Run it again with the API stopped; or use `pg_dump` with a role that row-level security does not bind; or keep it knowingly with `BACKUP_ALLOW_UNVERIFIED=1` (the manifest lists the unchecked tables) |
 | Backup fails with "holds things this backup cannot write out again" | A view, function, trigger, partitioned table or similar was added to the schema by hand | Use `pg_dump` with a role that row-level security does not bind |
 | Restore fails with "the tables to replace were in use ... stop the application first" | The API (or another session) held a table for more than 60 seconds | Stop the API and run the restore again. Nothing was changed |
 | Restore fails with "the schema that was made is not the one the backup describes" | The server describes the schema in other words than the one the backup came from (another major version), or the backup is damaged | Read the differences it lists. If they are wording only, restore by hand with the backup's `restore.sql`. Nothing was changed |
@@ -391,6 +402,15 @@ Things to know:
 
 ## 8. Rollback
 
+- **Do not roll the API back past 19 Dec 2026 on PostgreSQL without the step below.** Since that day the flow
+  checkpoint tables (`checkpoints`, `checkpoint_blobs`, `checkpoint_writes`) are under row-level security and carry
+  a `tenant_id` that fills itself from the tenant the saver's connection names. A build older than commit `a1b02d8`
+  names no tenant there: it would find no paused note and could save none. If you must run such a build, first run
+  these three statements for each of the three tables, as the application's database login:
+  `ALTER TABLE <table> NO FORCE ROW LEVEL SECURITY; ALTER TABLE <table> DISABLE ROW LEVEL SECURITY;
+  ALTER TABLE <table> ALTER COLUMN tenant_id DROP NOT NULL;`
+  That takes the database's own separation of saved threads away until a current build starts again; a current
+  build puts it back by itself when it starts, and gives the rows saved in between their tenant.
 - **Model:** Learning → Releases → "Roll back to the previous release" (or `POST /releases/rollback` with a
   reason; `to` names an earlier release). It refuses if the target's files no longer match the fingerprint recorded
   when it was released, and it records who rolled back and why in `releases.jsonl`. Do not edit `champion.json` by

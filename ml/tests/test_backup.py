@@ -456,6 +456,48 @@ def test_a_table_another_role_owns_cannot_be_counted_and_the_backup_says_so(thre
 
 
 @postgres
+def test_a_table_too_large_for_a_sample_is_counted_by_a_vacuum_that_reads_all_of_it(three, tmp_path):
+    """ANALYZE counts a table exactly only while it reads every page of it. With the setting lowered here that is 300
+    pages, and the table below has more than twice that. The backup then has the database count it with a VACUUM that
+    skips no page, and a tenant nobody named is caught in it all the same."""
+    from urllib.parse import quote
+
+    import psycopg
+
+    from codingict.db import DB
+    small = APP + ("&" if "?" in APP else "?") + "options=" + quote("-c default_statistics_target=1")
+    DB(tmp_path / "big.sqlite", tenant="alpha").store_table("big", "id TEXT NOT NULL, body TEXT", key="id")
+    _sql("INSERT INTO big (id, body) SELECT g::text, repeat('x', 400) FROM generate_series(1, 12000) g", tenant="alpha")
+    _sql("INSERT INTO big (id, body) VALUES ('1', 'a row of a tenant nobody named')", tenant="ghost")
+    with psycopg.connect(small, autocommit=True) as conn:
+        counted = backup._counts(conn, db.db_schema(), ["big", "tpa_claims"])
+    assert counted["big"]["pages"] > 600 and (counted["big"]["by"], counted["big"]["exact"], counted["big"]["rows"]) == ("VACUUM", True, 12001)
+    assert (counted["tpa_claims"]["by"], counted["tpa_claims"]["exact"], counted["tpa_claims"]["rows"]) == ("ANALYZE", True, 5)
+    with pytest.raises(BackupError) as e:
+        backup.dump(tmp_path / "backup", url=small, artifacts=three)
+    assert "big holds 12001 rows but 12000 were read" in str(e.value)
+    m = backup.dump(tmp_path / "backup", url=small, artifacts=three, tenants=("ghost",))
+    assert m["tables"]["big"]["checked"] == "the database counts 12001 rows in this table, and 12001 were read" and m["not_checked"] == []
+    _sql(f'DROP SCHEMA "{db.db_schema()}" CASCADE')
+    backup.restore(tmp_path / "backup")
+    assert _sql("SELECT count(*), sum(length(body)) FROM big", tenant="alpha") == [(12000, 4800000)]
+
+
+@postgres
+def test_rows_that_belong_to_no_workspace_are_backed_up_too(three, tmp_path):
+    """A saved flow thread whose id names no tenant is kept under the tenant "unassigned" (db.secure_checkpoints).
+    No folder and no register names that tenant, so the backup always reads it."""
+    from codingict.db import UNASSIGNED
+    assert backup.UNASSIGNED == UNASSIGNED
+    nobody = tmp_path / "another-disk" / "tenants" / UNASSIGNED
+    nobody.mkdir(parents=True)
+    _claim(nobody, "Patient of no workspace")
+    m = backup.dump(tmp_path / "backup", artifacts=three)
+    assert m["tenants"] == ["alpha", "beta", "default", "unassigned"] and m["not_checked"] == []
+    assert m["tables"]["tpa_claims"]["per_tenant"] == {"alpha": 3, "beta": 1, "default": 1, "unassigned": 1}
+
+
+@postgres
 def test_the_tables_it_makes_are_the_ones_pg_dump_describes(three, tmp_path):
     if not shutil.which("pg_dump"):
         pytest.skip("pg_dump is not installed")
@@ -597,7 +639,7 @@ def test_the_whole_showcase_comes_back(tmp_path, monkeypatch):
     assert m["not_checked"] == [] and m["not_carried"] == []
     assert set(m["tables"]) == HOSTED, sorted(set(m["tables"]) ^ HOSTED)
     whole = {name for name, t in m["tables"].items() if not t["bound"]}  # read whole: row-level security does not cover them
-    assert whole == {"checkpoint_blobs", "checkpoint_migrations", "checkpoint_writes", "checkpoints", "users"}, sorted(whole)
+    assert whole == {"checkpoint_migrations", "users"}, sorted(whole)   # shared on purpose; every other table is tenant by tenant
     assert all(t["rows"] > 0 for t in m["tables"].values()), [n for n, t in m["tables"].items() if not t["rows"]]
     before = _everything(ADMIN) if ADMIN else None
     db.close_pools()

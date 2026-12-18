@@ -20,7 +20,7 @@ retention schedule and log-scan patterns as JSON.
 | T05 | Licensed code data (CPT, SNOMED, RxNorm, NCCI, WHO ICD-10) is committed | Git history and working tree | Licensed directories are gitignored; only public-domain ICD-10-CM and synthetic demo data are tracked | Implemented | `.gitignore`, `data/reference/README`, `scripts/fetch_ncci.py` |
 | T06 | Secrets (client secrets, API keys, signing keys) are committed | Repository and container images | Secrets come from environment or host secret stores; `web/.env*` and `backups/` are gitignored; Render uses `sync: false` | Implemented | `.gitignore`, `render.yaml`, `infra/k8s/base/secret.example.yaml` |
 | T07 | PHI leaves the deployment to an external LLM provider | `llm.py`, `ingest/llm_ocr.py` | LLM review and LLM OCR are off by default; offsite OCR needs `CODINGICT_OCR_LLM_ALLOW_OFFSITE=1`; local Ollama option | Implemented | `ml/codingict/llm.py`, `ml/codingict/ingest/llm_ocr.py` |
-| T08 | State is lost on host failure or migration | Artifacts disk and database | `state_backup.sh`/`state_restore.sh` with sha256 manifest, age encryption (`BACKUP_ENCRYPT=required` refuses plaintext), a database export the application's own login can take under row-level security (checked against the database's own row counts) or `pg_dump` for a login that is not bound, confirmation gate; drill script | Implemented with limits | `scripts/state_backup.sh`, `scripts/state_restore.sh`, `ml/codingict/backup.py`, `ml/tests/test_backup.py`; not scheduled and no off-platform store chosen; a table over about 230 MB cannot be counted exactly and needs `pg_dump` with an unbound role |
+| T08 | State is lost on host failure or migration | Artifacts disk and database | `state_backup.sh`/`state_restore.sh` with sha256 manifest, age encryption (`BACKUP_ENCRYPT=required` refuses plaintext), a database export the application's own login can take under row-level security (checked against the database's own row counts) or `pg_dump` for a login that is not bound, confirmation gate; drill script | Implemented with limits | `scripts/state_backup.sh`, `scripts/state_restore.sh`, `ml/codingict/backup.py`, `ml/tests/test_backup.py`; not scheduled and no off-platform store chosen; a table of more than 16 million rows cannot be counted exactly and needs `pg_dump` with an unbound role |
 | T09 | PHI is kept longer than retention allows | `originals/`, `jobs/`, `e2e/`, `datasets/` under artifacts | Retention schedule, dry-run plan, confirm-gated purge | Implemented with limits | Runs only when the operator schedules it; see section 4 |
 | T10 | Published coding rules or model artifacts are altered without review | Rule files, model directories, audit provenance | Rule registry draft/review/approve/publish lifecycle with immutable published versions, hashes in provenance, optional model artifact signing | Implemented with limits | `ml/codingict/policies/registry.py`, `ml/codingict/models/artifacts.py` |
 
@@ -41,10 +41,17 @@ Limits and open gaps that operators must not overlook:
   those tables already had; each of these stores names its own tenant on every connection it uses, so it reads and
   writes its own rows whatever the request around it says (`ml/tests/test_tenant_column_rls.py`). Tables that were
   already there were secured in place, rows untouched.
-- **Not under row-level security on PostgreSQL** (as of 19 Dec 2026): the flow checkpoint tables (the saved state
-  of a paused note, its text included; the saver's connections now name the workspace's tenant, which is the step
-  before securing them), and, by design, `users` and the organisation and membership registers, which are read at
-  sign-in before a tenant is known. For these, tenants are kept apart by the application's queries only.
+- **The flow checkpoint tables** (`checkpoints`, `checkpoint_blobs`, `checkpoint_writes`: the saved state of every
+  paused note, its text included) are under the tenant policy since 19 Dec 2026. LangGraph owns these tables and
+  takes its connections itself, so two things were needed: the saver is lent connections that name the workspace's
+  tenant, and the tables got a `tenant_id` that fills itself from that name. Rows saved before took the tenant
+  their thread id names (`<tenant>:<encounter id>`, or the bare id in the shared workspace). Until then a saver
+  asked for another tenant's thread id would have returned it; only the naming kept tenants apart
+  (`ml/tests/test_checkpoint_rls.py`).
+- **Not under row-level security on PostgreSQL, on purpose:** `users` and the organisation and membership
+  registers, which are read at sign-in before a tenant is known, and `checkpoint_migrations`, which holds LangGraph's
+  schema version and no tenant's data. The Preflight report's "Tenant isolation" line lists them, and turns red if
+  any other table is found outside the policy.
 - **Securing a table is one transaction** (since 18 Dec 2026). Before, every process start dropped and re-created
   each tenant policy as separate statements; for the instant between them PostgreSQL showed other sessions an empty
   table and refused their writes. That failed closed, never open: no tenant could see another's rows. A table that
@@ -159,9 +166,10 @@ login. `ml/codingict/backup.py` is the backup that login can take: it reads ever
 for each tenant table compares the rows it wrote with the database's own count (`ANALYZE`, which row-level security
 does not bind), so a tenant it did not know about makes the backup fail instead of going missing. Restore is one
 transaction that puts row-level security back on and checks the tables and each tenant's rows before it commits.
-The script uses it when the login is bound and keeps `pg_dump` for a login that is not. What it cannot show (tables
-over about 230 MB, tables changing during the backup, tables owned by another role) it reports as not checked and
-refuses to keep unless told to; the runbook (section 5) lists these limits.
+The script uses it when the login is bound and keeps `pg_dump` for a login that is not. A table too large for
+`ANALYZE` to read whole (about 230 MB) is counted by a `VACUUM` that skips no page. What it cannot show (tables of
+more than 16 million rows, tables changing during the backup, tables owned by another role) it reports as not
+checked and refuses to keep unless told to; the runbook (section 5) lists these limits.
 
 - The export holds every tenant's rows together. It is as sensitive as the database itself and more so than any one
   tenant's data: treat the archive and its key accordingly.
@@ -170,12 +178,12 @@ refuses to keep unless told to; the runbook (section 5) lists these limits.
 - A backup is run when it is restored and decides every row of the restored database. The restore checks every file
   against the manifest, sends one statement at a time and compares the result with the manifest: that catches damage
   and accidents. It does not make a backup from an untrusted source safe to restore.
-- Tested by `ml/tests/test_backup.py` (25 tests, 24 of them on PostgreSQL): the rows are the ones a superuser reads;
+- Tested by `ml/tests/test_backup.py` (27 tests, 26 of them on PostgreSQL): the rows are the ones a superuser reads;
   a tenant nobody named stops the backup; a claim arriving mid-backup is in none of its tables; dates and numbers
   read back exactly even when the login is set to print them differently; a changed file or manifest is refused
   before the database is touched; a failed restore changes nothing; the tables it makes are the ones `pg_dump`
   describes; a database holding the same 27 tables as the hosted one comes back row for row, and the application
-  carries on from it, paused notes included. Each of 30 safety checks in the module was removed in turn, and a test
+  carries on from it, paused notes included. Each of 33 safety checks in the module was removed in turn, and a test
   failed every time.
 - The tests run on PostgreSQL 16 (`ml-postgres`) and on PostgreSQL 18 (`ml-postgres-18`), the version the hosted
   database runs. One test pins how a schema is described, so that both versions describe it in the same words and a
