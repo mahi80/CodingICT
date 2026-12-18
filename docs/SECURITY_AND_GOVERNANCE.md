@@ -6,6 +6,10 @@ The plan asks for this document by name. The content lives in these documents:
 - [CASE_IDENTITY_MIGRATION.md](CASE_IDENTITY_MIGRATION.md): canonical case identity and tenant scoping.
 - [INTELLIGENCE_ARCHITECTURE.md](INTELLIGENCE_ARCHITECTURE.md): tool permissions, approval for commit tools, verifier rules, traces.
 
+- [policies/](policies/README.md): draft security policies (information security, access control, change
+  management, incident response, vendors, retention, continuity) and the first-pass HIPAA risk analysis, awaiting
+  the owner's approval.
+
 Governance rules that hold across the product:
 
 - The AI never approves, pays or submits on its own. A tool with side effect `commit` needs an idempotency key and approval from someone other than the requester.
