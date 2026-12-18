@@ -384,6 +384,10 @@ Things to know:
   from `ml/`, then remove related rows/files in `cases.sqlite`, encounter/TPA/outbox stores and flow
   backups according to the data agreement. Record the action in the operator log. The record of what other
   systems sent (`inbound_messages`) holds no note text, only sizes, hashes and encounter ids.
+- A document erased with `POST /ingest/extractions/{sha256}/erase`, or by the sweep, is not taken in again: an
+  upload of the same file is refused ("This document was erased from this workspace on ..."), and nothing is stored
+  or read. There is no way to lift that for one document. If a document must come back after its retention period,
+  that is a rule to change (`ingest_api.refuse_erased`), not a row to edit.
 - Remember that backups and logs are separate copies: expire rotated backups and scan job logs before
   archiving or sharing.
 

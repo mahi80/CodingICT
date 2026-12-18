@@ -1,6 +1,9 @@
 """POST /ingest/document?filename=&expect= : secure intake, layout, class, canonical record and route."""
 from __future__ import annotations
 
+import hashlib
+import time
+
 from fastapi import APIRouter, Header, HTTPException, Request
 from pydantic import BaseModel, Field
 
@@ -11,6 +14,25 @@ from .llm import LLMError
 router = APIRouter(prefix="/ingest", tags=["ingest"])
 
 
+class Erased(ValueError):
+    """The document was erased from this workspace, so it is not taken in again."""
+
+
+def refuse_erased(data: bytes) -> None:
+    """Raise Erased when these exact bytes are a document whose content was erased from this workspace, whether a
+    person asked for that or the retention period ran out. Call it before the file is stored or read.
+
+    Without this, an upload of the same file put the original back on disk while its reading still said "erased":
+    the erasure was undone, and the retention sweep, which goes by readings that are not yet erased, never removed
+    the copy. Whether a document may come back after its retention period is the owner's decision; until it is
+    made, it does not."""
+    when = extractions().erased(hashlib.sha256(data).hexdigest())
+    if when:
+        day = time.gmtime(when)
+        raise Erased(f"This document was erased from this workspace on {day.tm_mday} {time.strftime('%b %Y', day)}. "
+                     "It is not stored or read again.")
+
+
 @router.post("/document")
 async def document(request: Request, filename: str = "", expect: str | None = None, engine: str = "auto",
                    assemble: bool = False) -> dict:
@@ -18,6 +40,10 @@ async def document(request: Request, filename: str = "", expect: str | None = No
     data = await request.body()
     if len(data) > MAX_BYTES:
         raise HTTPException(413, "file too large")
+    try:
+        refuse_erased(data)
+    except Erased as e:
+        raise HTTPException(409, str(e)) from None
     try:
         out = process(data, filename, store_root=ws().root, expect=expect, engine=engine)
         ext = extractions().record(out, filename, (request.headers.get("x-user-email") or "local-user").lower())
