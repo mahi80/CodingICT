@@ -1,0 +1,1 @@
+# Gitleaks false positives, one fingerprint per line (commit:file:rule:line), each with a comment saying why it is safe.
