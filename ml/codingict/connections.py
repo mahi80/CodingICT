@@ -53,7 +53,8 @@ def _documents_in(markets: set[str], door: dict) -> dict:
     keys, seen = int(door.get("keys_in_use") or 0), int(door.get("messages_total") or 0)
     if keys:
         detail = (f"{keys} sending system{'s hold' if keys != 1 else ' holds'} a key. "
-                  + (f"{seen} message{'s' if seen != 1 else ''} received so far." if seen else "No message has arrived yet."))
+                  + (f"{seen} message{'s' if seen != 1 else ''} received so far, files included." if seen
+                     else "No message has arrived yet."))
     else:
         detail = "No sending system has a key yet. Make one below and give it to the system's owner."
     return _line(
@@ -64,11 +65,15 @@ def _documents_in(markets: set[str], door: dict) -> dict:
                  "forwards the message.", address=f"POST {DOOR}", try_it=True, door=door)
 
 
-def _files_in() -> dict:
+def _files_in(door: dict) -> dict:
+    from .integrations import FILE_DOOR
+    system = ("A sending system posts them with its key, as it posts documents." if int(door.get("keys_in_use") or 0)
+              else "A sending system can post them too, once it has a key.")
     return _line("files_in", "Scans and files", "Bills, discharge summaries, lab reports, identity documents",
                  "PDF, images (scans and photos), Word, text", "ready",
-                 "People upload these on the Cases page. Each document is filed with its patient; anything uncertain is "
-                 "flagged for a person. Another system cannot post files yet, only documents as messages.")
+                 f"People upload these on the Cases page. {system} Either way each file is checked, read and filed "
+                 "with its patient, and anything uncertain is flagged for a person. A file is filed, not coded.",
+                 address=f"POST {FILE_DOOR}")
 
 
 def _api_in() -> dict:
@@ -178,7 +183,8 @@ def _us() -> tuple[list[dict], list[dict]]:
 def overview(root: Path) -> dict:
     """What this server can exchange with other systems, for the workspace's market."""
     markets = _markets(Path(root))
-    coming = [_documents_in(markets, _door(Path(root))), _files_in()]
+    door = _door(Path(root))
+    coming = [_documents_in(markets, door), _files_in(door)]
     going = [_claims_out(Path(root)), _exports(markets)]
     if "IN" in markets:
         c, g = _india()

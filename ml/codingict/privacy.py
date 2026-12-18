@@ -42,7 +42,7 @@ STATE_STORES = (
      "store": "PostgreSQL table tpa_alerts_sent when DATABASE_URL is set, else artifacts/alerts.sqlite"},
     {"name": "claim outbox", "module": "outbox/outbox.py",
      "store": "PostgreSQL table billing_outbox when DATABASE_URL is set, else artifacts/outbox.sqlite"},
-    {"name": "keys of sending systems (hashes only) and the record of what they sent (no note text)",
+    {"name": "keys of sending systems (hashes only) and the record of what they sent (no text; a file's name is kept)",
      "module": "integrations.py",
      "store": "PostgreSQL tables integration_keys, inbound_messages when DATABASE_URL is set, else "
               "artifacts/integrations.sqlite"},
@@ -150,6 +150,17 @@ DATA_FLOWS = (
      "controls": "a key per sending system, shown once and kept as a SHA-256; the key opens this one path and no "
                  "other, names its workspace, and is revoked at once; 2 MB limit; 60 messages a minute per key; the "
                  "same bytes are coded once; the web route passes on nothing else from the caller"},
+    {"id": "F12", "name": "Scans and files from another system", "source": "a hospital system or document store",
+     "destination": "web /inbound/files, then API /inbound/files",
+     "data": "one PDF, image, Word or text file: a bill, discharge summary, report or identity document, with its "
+             "file name", "phi": True, "transport": "HTTPS, then the private network",
+     "storage": "the file, its reading and its case, as an upload on the Cases page (F03); inbound_messages holds, "
+                "per file, size, SHA-256, kind, the file's name, the cases it went to and the outcome, never the "
+                "text",
+     "controls": "the same key as F11 and the same pace limit, counted together; the intake checks of F03 (type from "
+                 "the content, name against content, page limit, malware-scan hook); 12 MB limit; the same bytes "
+                 "are filed once; an erased document is refused; the reply carries no text and no patient name; the "
+                 "web route passes on only the file and its name"},
 )
 
 _PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (

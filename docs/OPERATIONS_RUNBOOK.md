@@ -96,7 +96,9 @@ Set these through the hosting secret store/environment, never in git:
   `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `ALERT_FROM`, `ALERT_TO`,
   `ALERT_EVERY_SECONDS` (alerts only run when both `SMTP_HOST` and `ALERT_EVERY_SECONDS > 0` are set).
 - **Other systems:** `INBOUND_PER_MINUTE` (default 60) limits each sending system's key on
-  `POST /inbound/documents`. The keys themselves are made on the Connections page, not set here (section 4a).
+  `POST /inbound/documents` and `POST /inbound/files`, counted together. The keys themselves are made on the
+  Connections page, not set here (section 4a). A system's files are read by the same engines as uploads, so the
+  OCR settings above apply to them, and `CODINGICT_MALWARE_SCANNER=clamd` scans them too.
 - **Optional market/TPA:** `CODINGICT_WHO_ICD10`, `CODINGICT_INDIA_RATES`, `CODINGICT_TPA_LIMITS`,
   `CODINGICT_TDS_PCT`, `ELIGIBILITY_URL`, `MULTI_TENANT=1` when serving isolated tenants.
 
@@ -151,8 +153,8 @@ shared/persistent and `DATABASE_URL` points to managed PostgreSQL.
 4. Run the workbench and flow-builder golden path signed in; verify login redirect, pending-user
    handling and role restrictions.
 5. Confirm background workers you rely on: outbox worker and alert loop log no repeated errors.
-6. `curl -s -o /dev/null -w '%{http_code}' -X POST https://<site>/inbound/documents` answers `401`: the door for
-   other systems is up and shut to a caller without a key.
+6. `curl -s -o /dev/null -w '%{http_code}' -X POST https://<site>/inbound/documents` answers `401`, and so does
+   `.../inbound/files`: the door for other systems is up and shut to a caller without a key.
 
 ## 4. Monitoring and routine checks
 
@@ -199,14 +201,16 @@ On SQLite it is amber: only the workspace's folder keeps tenants apart there.
 
 `docs/INTEGRATION_GUIDE.md` is what to give the owner of the other system. On this server:
 
-**A system that sends documents (hospital system, EHR, interface engine)**
+**A system that sends documents or files (hospital system, EHR, interface engine, document store)**
 
 1. Sign in as an admin, open **Connections**, name the system and press **Make a key**. Copy the key at once: it is
    shown one time and only its hash is kept.
-2. Give the key to the system's owner over a channel fit for a password, with the address shown on the page
-   (`https://<site>/inbound/documents`).
+2. Give the key to the system's owner over a channel fit for a password, with the addresses shown on the page:
+   `https://<site>/inbound/documents` for HL7 v2, FHIR and C-CDA documents, `https://<site>/inbound/files` for scans
+   and files (PDF, image, Word, text). One key opens both.
 3. Ask them to send a test message. It appears under **Received from your systems** within a few seconds, with what
-   the coding flow did. The system's line under **Coming in** turns to "Works here" once a key is in use.
+   the coding flow did, or for a file the case it was filed in. The system's line under **Coming in** turns to
+   "Works here" once a key is in use.
 4. A key that is lost, or a system that is retired: press **Revoke**. It stops at once. Make a new key if needed;
    there is no way to show an old one again.
 
@@ -214,9 +218,15 @@ Every document a system sends runs through the coding flow named `autonomous-cod
 second-opinion step and the provider is an outside one, each document's note text leaves the server (flow F07).
 Check that before giving a key to a system that sends patient data.
 
+A file a system sends is not coded. It is checked, read and filed in its patient's case like an upload, and shows
+on the Cases page with the system's name. Without a malware scanner (`CODINGICT_MALWARE_SCANNER`) every reply says
+`malware_scan: "not_scanned"`: set one up before taking files from outside. A `503` on files means this server could
+not read a scan (no Tesseract or poppler, or reading ran out of time): the system should send the file again once
+that is fixed, and it will be read then.
+
 `401` for a system that worked yesterday means its key was revoked or mistyped. `429` means it is sending more than
-`INBOUND_PER_MINUTE` messages a minute. The record of arrivals is on the Connections page and in
-`GET /connections/received`.
+`INBOUND_PER_MINUTE` messages a minute. `422` on a file names what is wrong with it. The record of arrivals is on the
+Connections page and in `GET /connections/received`.
 
 **A billing system that receives claims**
 
@@ -383,7 +393,8 @@ Things to know:
   `python -c "from codingict import privacy; print(privacy.delete_original(r'<artifacts>', '<sha256>'))"`
   from `ml/`, then remove related rows/files in `cases.sqlite`, encounter/TPA/outbox stores and flow
   backups according to the data agreement. Record the action in the operator log. The record of what other
-  systems sent (`inbound_messages`) holds no note text, only sizes, hashes and encounter ids.
+  systems sent (`inbound_messages`) holds no text, only sizes, hashes, encounter and case ids, and for a file its
+  name. A file's name can identify a patient, so include that record when a patient's data must go.
 - A document erased with `POST /ingest/extractions/{sha256}/erase`, or by the sweep, is not taken in again: an
   upload of the same file is refused ("This document was erased from this workspace on ..."), and nothing is stored
   or read. There is no way to lift that for one document. If a document must come back after its retention period,

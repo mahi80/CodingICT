@@ -102,10 +102,11 @@ def smoke_landing(page: Page, base: str, out: Path) -> None:
         check(resp.headers.get("content-type", "").startswith("video/mp4"), f"{name}: unexpected content-type {resp.headers.get('content-type')}")
 
     # The door for other systems is reachable without a person signed in, and shut without a key.
-    for headers in ({}, {"Authorization": "Bearer not-a-key"}, {"Authorization": "Bearer cik_default_000000000000_" + "0" * 48}):
-        resp = page.request.post(f"{base}/inbound/documents", data="MSH|^~\\&|SMOKE", headers=headers, max_redirects=0)
-        check(resp.status == 401, f"/inbound/documents without a valid key returned HTTP {resp.status}")
-        check(resp.json() == {"detail": "missing or invalid integration key"}, f"unexpected body: {resp.text()[:200]}")
+    for door in ("/inbound/documents", "/inbound/files"):
+        for headers in ({}, {"Authorization": "Bearer not-a-key"}, {"Authorization": "Bearer cik_default_000000000000_" + "0" * 48}):
+            resp = page.request.post(f"{base}{door}", data="MSH|^~\\&|SMOKE", headers=headers, max_redirects=0)
+            check(resp.status == 401, f"{door} without a valid key returned HTTP {resp.status}")
+            check(resp.json() == {"detail": "missing or invalid integration key"}, f"unexpected body: {resp.text()[:200]}")
 
     page.goto(f"{base}/flows", wait_until="domcontentloaded")
     page.wait_for_url("**/welcome**", timeout=30_000)

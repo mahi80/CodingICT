@@ -24,6 +24,7 @@ import tempfile
 from pathlib import Path
 
 MAX_BYTES = 12 * 1024 * 1024
+MAX_DOCX_UNPACKED = 4 * MAX_BYTES   # a .docx is a zip: 12 MB of it can declare gigabytes, all read into memory on opening
 MAX_PAGES = 30
 MAX_CSV_ROWS = 200
 MAX_CELL_CHARS = 20_000
@@ -36,6 +37,12 @@ TEXT_PAGE_MIN = 20        # a page with fewer characters than this is probably b
 
 class IntakeError(ValueError):
     """The file cannot be used at all (wrong type, too big, corrupt)."""
+
+
+class IntakeUnavailable(IntakeError):
+    """This server could not read the file this time (no OCR engine, or reading ran out of time). The file itself may
+    be fine, so the same file may be read later. A person sees the same message either way; a sending system is told
+    to send it again (inbound_api.py)."""
 
 
 def ocr_available() -> bool:
@@ -56,6 +63,13 @@ def sniff(data: bytes, filename: str = "") -> str:
         try:
             with zipfile.ZipFile(io.BytesIO(data)) as z:
                 if "word/document.xml" in z.namelist():
+                    # The sizes the archive declares are what the reader will unpack, never more (zipfile stops there).
+                    if sum(i.file_size for i in z.infolist()) > MAX_DOCX_UNPACKED:
+                        raise IntakeError(f"This Word file unpacks to more than {MAX_DOCX_UNPACKED // (1024 * 1024)} MB. "
+                                          "It was not opened.")
+                    if z.getinfo("word/document.xml").file_size > MAX_BYTES:      # its text: no more than a text file may hold
+                        raise IntakeError(f"The text of this Word file is larger than {MAX_BYTES // (1024 * 1024)} MB. "
+                                          "It was not opened.")
                     return "docx"
         except zipfile.BadZipFile as e:
             raise IntakeError("The file looks like a zip archive but cannot be opened.") from e
@@ -96,7 +110,7 @@ def _tesseract(png_path: Path) -> tuple[str, float | None]:
         r = subprocess.run(["tesseract", str(png_path), "stdout", "-l", "eng", "--psm", "6", "tsv"],
                            capture_output=True, text=True, timeout=120, check=False)
     except subprocess.TimeoutExpired as e:
-        raise IntakeError("Reading the scan took too long. Try a smaller or cleaner file.") from e
+        raise IntakeUnavailable("Reading the scan took too long. Try a smaller or cleaner file.") from e
     if r.returncode != 0:
         raise IntakeError("The OCR engine could not read this image.")
     lines: dict[tuple[str, str, str], list[str]] = {}
@@ -149,7 +163,7 @@ def _render_pdf_pages(data: bytes, page_numbers: list[int]) -> list:
     """Render the given 1-based PDF pages with poppler, one at a time."""
     from PIL import Image
     if not shutil.which("pdftoppm"):
-        raise IntakeError("Scanned PDFs need poppler, which is not installed on this server.")
+        raise IntakeUnavailable("Scanned PDFs need poppler, which is not installed on this server.")
     out = []
     with tempfile.TemporaryDirectory() as d:
         src = Path(d) / "in.pdf"
@@ -276,7 +290,7 @@ def extract_document(data: bytes, filename: str = "") -> dict:
         pages = _docx_pages(data)
     elif kind in ("png", "jpeg", "tiff"):
         if not ocr_available():
-            raise IntakeError("Reading images needs an OCR engine, which is not installed on this server. Upload the typed note or a text PDF.")
+            raise IntakeUnavailable("Reading images needs an OCR engine, which is not installed on this server. Upload the typed note or a text PDF.")
         pages = _ocr_images(_open_image(data))
     else:
         text, fallback = _decode(data)

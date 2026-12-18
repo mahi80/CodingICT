@@ -2,6 +2,7 @@
 
 A key is shown once and kept only as a hash; it opens the door and nothing else; revoking it is immediate; the same
 bytes sent twice are coded once; a key belongs to one workspace; and every message is recorded without its text.
+Scans and files come through the same door at another address: test_inbound_files.py.
 """
 from __future__ import annotations
 
@@ -60,7 +61,7 @@ def test_a_key_is_shown_once_and_only_its_hash_is_kept(door, tmp_path):
     workspace, kid, secret = integrations.parse(made["key"])
     assert workspace == "default" and made["id"] == kid and made["name"] == "Sunrise HIS (Mirth)" and made["active"]
     listed = door.get("/connections/keys").json()
-    assert [k["id"] for k in listed["keys"]] == [kid] and listed["door"] == "/inbound/documents"
+    assert [k["id"] for k in listed["keys"]] == [kid] and listed["door"] == "/inbound/documents" and listed["file_door"] == "/inbound/files"
     assert secret not in str(listed) and "secret" not in str(listed) and "key" not in listed["keys"][0]
     if not Integrations(tmp_path).db.url:                       # the file itself holds no key either
         raw = sqlite3.connect(tmp_path / "integrations.sqlite").execute("SELECT * FROM integration_keys").fetchall()
@@ -146,8 +147,9 @@ def test_what_cannot_be_read_is_refused_and_what_cannot_be_coded_goes_to_a_perso
     key = _key(door)["key"]
     r = _send(door, key, b"hello, this is not a document")
     assert r.status_code == 422 and r.json()["status"] == "rejected" and "not a FHIR" in r.json()["reason"]
-    again = _send(door, key, b"hello, this is not a document")
-    assert again.status_code == 422 and again.json()["duplicate"] is True
+    again = _send(door, key, b"hello, this is not a document")        # a refusal is not kept as the answer: it is read again
+    assert again.status_code == 422 and again.json() == r.json() and "duplicate" not in again.json()
+    assert len(door.get("/connections/received").json()["messages"]) == 1 and door.get("/connections/keys").json()["keys"][0]["uses"] == 1
     person = _send(door, key, (S / "oru_ed.hl7").read_bytes())
     assert person.status_code == 200 and person.json()["status"] == "route_to_person" and "encounter" not in person.json()
     assert "not supported" in person.json()["reason"]
@@ -242,7 +244,7 @@ def test_a_key_opens_the_door_and_nothing_else(signed):
     r = _send(signed, key["key"], **web)                                      # as the web service passes it on: no person
     assert r.status_code == 200 and r.json()["status"] == "coded"
     for method, path in (("get", "/encounters"), ("get", "/connections/keys"), ("get", "/flows"), ("post", "/interop/code"),
-                         ("post", "/connections/keys"), ("get", "/connections/received")):
+                         ("post", "/connections/keys"), ("get", "/connections/received"), ("post", "/ingest/document")):
         r = getattr(signed, method)(path, headers={**web, "x-integration-key": key["key"]})
         assert r.status_code == 403, (path, r.status_code)                    # a key is not a person
 
@@ -286,6 +288,7 @@ def test_a_real_message_goes_through_the_coding_flow_as_the_sending_system(tmp_p
     try:
         c = TestClient(api.app)
         assert connections.overview(tmp_path)["coming_in"][0]["state"] == "needs_setup"   # no system has a key yet
+        assert "once it has a key" in connections.overview(tmp_path)["coming_in"][1]["detail"]
         key = _key(c, "Sunrise HIS (fictional)")["key"]
         sample = next(s for s in connections.samples(tmp_path) if s["format"] == "hl7v2")
         r = c.post("/inbound/documents", content=sample["text"].encode(), headers={"x-integration-key": key})
@@ -299,6 +302,8 @@ def test_a_real_message_goes_through_the_coding_flow_as_the_sending_system(tmp_p
         line = connections.overview(tmp_path)["coming_in"][0]
         assert line["id"] == "documents_in" and line["state"] == "ready" and "1 message received" in line["detail"]
         assert line["door"]["keys_in_use"] == 1 and line["address"] == "POST /inbound/documents"
+        files = connections.overview(tmp_path)["coming_in"][1]
+        assert files["id"] == "files_in" and files["address"] == "POST /inbound/files" and "posts them with its key" in files["detail"]
         assert c.post("/inbound/documents", content=sample["text"].encode(), headers={"x-integration-key": key}).json()["duplicate"] is True
         assert len([e for e in c.get("/encounters?limit=50").json()["items"]]) == 1          # coded once
     finally:

@@ -10,6 +10,8 @@ from pathlib import Path
 
 import pytest
 
+from codingict import intake
+from codingict.inbound_api import file_name
 from codingict.outbox import Outbox, run_once
 from codingict.outbox.sign import HEADER, sign
 
@@ -33,6 +35,28 @@ def test_the_sender_never_sends_a_key_without_https():
         with pytest.raises(ValueError):
             send.address(bad)
     assert send.main(["send_document.py"]) == 1                       # no arguments: says how, sends nothing
+
+
+def test_the_file_sender_keeps_the_key_to_https_and_sends_only_the_name_of_the_file(tmp_path, monkeypatch):
+    send = _load("send_file")
+    assert send.address("https://codingict.example/") == "https://codingict.example/inbound/files"
+    assert send.address("http://127.0.0.1:3100") == "http://127.0.0.1:3100/inbound/files"
+    for bad in ("http://codingict.example", "ftp://codingict.example", "codingict.example", ""):
+        with pytest.raises(ValueError):
+            send.address(bad)
+    r = send.request("https://codingict.example", b"%PDF-1.4", "cik_x", "C:\\scans\\ward 3\\\u0930\u093f\u092a\u094b\u0930\u094d\u091f.pdf")
+    assert r.get_method() == "POST" and r.full_url == "https://codingict.example/inbound/files" and r.data == b"%PDF-1.4"
+    assert r.get_header("Authorization") == "Bearer cik_x" and r.get_header("Content-type") == "application/octet-stream"
+    name = r.get_header("X-file-name")
+    assert name.isascii() and "ward" not in name and "scans" not in name          # the folders stay on the sender's side,
+    assert file_name(name) == "\u0930\u093f\u092a\u094b\u0930\u094d\u091f.pdf"
+    assert send.request("https://codingict.example", b"x", "cik_x").get_header("X-file-name") is None
+    assert send.main(["send_file.py"]) == 1                                       # no arguments: says how, sends nothing
+    big = tmp_path / "big.bin"
+    big.write_bytes(b"0" * (send.MAX_BYTES + 1))
+    monkeypatch.setenv("CODINGICT_KEY", "cik_x")
+    assert send.main(["send_file.py", "http://localhost:9", str(big)]) == 1       # too large: refused here, nothing is sent
+    assert send.MAX_BYTES == intake.MAX_BYTES and send.DOOR == "/inbound/files"
 
 
 def test_the_receiver_checks_what_the_server_signs():

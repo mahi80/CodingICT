@@ -1,8 +1,9 @@
 "use client";
 
 // Connections: where this workspace meets other systems. The server works out the state of each line from its own
-// settings and stores; this page only shows it. A sending system gets a key here and posts documents to /inbound/documents;
-// what it sent is listed below, without the note text. "Try a message" runs a synthetic message through the same readers.
+// settings and stores; this page only shows it. A sending system gets a key here and posts documents to
+// /inbound/documents and scans and files to /inbound/files; what it sent is listed below, without the text.
+// "Try a message" runs a synthetic message through the same readers.
 import { useCallback, useEffect, useState } from "react";
 import { api, type ConnectionLine, type Connections, type ConnectionSample, type ConnectionState, type InboundDocument,
   type InboundLog, type InboundMessage, type IntegrationKey, type IntegrationKeys, type InteropCoded } from "@/lib/api";
@@ -16,7 +17,11 @@ const STATE: Record<ConnectionState, [string, string]> = {
 const ORDER: ConnectionState[] = ["ready", "needs_setup", "sandbox", "not_built"];
 const TALLY: Record<ConnectionState, string> = { ready: "work here", needs_setup: "need set-up", sandbox: "sandbox only", not_built: "not built" };
 const FORMAT: Record<string, string> = { hl7v2: "HL7 v2", fhir: "FHIR R4", ccda: "C-CDA" };
+const FILE: Record<string, string> = { pdf: "PDF", docx: "Word file", png: "PNG image", jpeg: "JPEG image", tiff: "TIFF image", txt: "Text file" };
+const KIND: Record<string, string> = { clinical_note: "clinical note", invoice: "bill", discharge_summary: "discharge summary",
+  lab_report: "lab report", prescription: "prescription", policy: "policy", authorisation: "authorisation" };
 
+const size = (bytes: number) => (bytes >= 1024 * 1024 ? `${(bytes / (1024 * 1024)).toFixed(1)} MB` : `${(bytes / 1024).toFixed(1)} KB`);
 const day = (t: number | null) => (t ? new Date(t * 1000).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : "never");
 function ago(t: number | null, now: number): string {
   if (!t) return "never";
@@ -70,7 +75,7 @@ function Read({ d }: { d: InboundDocument }) {
   );
 }
 
-/** What happened to a message a system sent, in a coder's words. */
+/** What happened to a document or a file a system sent, in a coder's words. */
 function outcome(m: InboundMessage): [string, string] {
   if (m.status === "received") return ["Being read", "info"];
   if (m.status === "coded") {
@@ -78,8 +83,9 @@ function outcome(m: InboundMessage): [string, string] {
     if (m.encounter_status === "pending_review") return ["Coded, waiting for a coder", "warn"];
     return ["Coded", "good"];
   }
-  if (m.status === "route_to_person") return ["Not coded: for a coder", "warn"];
-  if (m.status === "rejected") return ["Refused: could not be read", "crit"];
+  if (m.status === "filed") return ["Filed with its patient", "good"];
+  if (m.status === "route_to_person") return m.format && FILE[m.format] ? ["Filed: a person must check", "warn"] : ["Not coded: for a coder", "warn"];
+  if (m.status === "rejected") return ["Refused", "crit"];
   return ["Failed: the system should send it again", "crit"];
 }
 
@@ -115,22 +121,31 @@ function Keys({ onChange, arrivals }: { onChange: () => void; arrivals: number }
     catch (e) { setErr(String((e as Error).message || e)); } finally { setBusy(false); }
   }
   const address = `${origin}${k?.door ?? "/inbound/documents"}`;
+  const fileAddress = `${origin}${k?.file_door ?? "/inbound/files"}`;
   const example = (key: string) => `curl -X POST ${address} \\\n  -H "Authorization: Bearer ${key}" \\\n  --data-binary @note.hl7`;
+  const fileExample = (key: string) => `curl -X POST ${fileAddress} \\\n  -H "Authorization: Bearer ${key}" \\\n  -H "X-File-Name: discharge-summary.pdf" \\\n  --data-binary @discharge-summary.pdf`;
   const inUse = (k?.keys ?? []).filter((x) => x.active).length;
 
   return (
     <div className="card grid" style={{ gap: 12 }}>
       <div>
-        <h2 style={{ margin: 0 }}>Systems that send documents</h2>
+        <h2 style={{ margin: 0 }}>Systems that send documents and files</h2>
         <p className="muted small" style={{ margin: "4px 0 0", maxWidth: 780 }}>
-          Give each sending system a key of its own. A key can post documents to the address below and do nothing else:
-          it cannot read, approve or change anything. Send test messages only until this deployment is cleared for patient data.
+          Give each sending system a key of its own. A key can post to the two addresses below and do nothing else: it
+          cannot read, approve or change anything. A document is coded like a note a person runs. A file is checked,
+          read and filed with its patient, like an upload on the Cases page. Send test data only until this deployment
+          is cleared for patient data.
         </p>
       </div>
       <div className="row" style={{ flexWrap: "wrap", gap: 8, alignItems: "center" }}>
-        <span className="small muted">Address</span>
+        <span className="small muted" style={{ flex: "0 0 250px" }}>Documents (HL7 v2, FHIR, C-CDA)</span>
         <span className="mono conn-address">POST {address}</span>
         <Copy text={address} label="Copy address" />
+      </div>
+      <div className="row" style={{ flexWrap: "wrap", gap: 8, alignItems: "center" }}>
+        <span className="small muted" style={{ flex: "0 0 250px" }}>Scans and files (PDF, image, Word, text)</span>
+        <span className="mono conn-address">POST {fileAddress}</span>
+        <Copy text={fileAddress} label="Copy address" />
       </div>
       {made?.key && (
         <div className="conn-once" role="status">
@@ -141,6 +156,8 @@ function Keys({ onChange, arrivals }: { onChange: () => void; arrivals: number }
           </div>
           <div className="small">The system sends each document like this. The body is the HL7 v2, FHIR or C-CDA document itself.</div>
           <pre className="conn-note">{example(made.key)}</pre>
+          <div className="small">And each scan or file like this. The body is the file itself; its name goes in a header.</div>
+          <pre className="conn-note">{fileExample(made.key)}</pre>
           <div><button type="button" onClick={() => setMade(null)}>I have copied it</button></div>
         </div>
       )}
@@ -187,16 +204,16 @@ function Received({ log, now }: { log: InboundLog | null; now: number }) {
     <div className="card grid" style={{ gap: 10 }}>
       <div className="row" style={{ justifyContent: "space-between", alignItems: "baseline", flexWrap: "wrap", gap: 8 }}>
         <h2 style={{ margin: 0 }}>Received from your systems</h2>
-        <span className="small muted">{log.messages_total} in all · {log.messages_last_day} in the last day · the note text is not kept here</span>
+        <span className="small muted">{log.messages_total} in all · {log.messages_last_day} in the last day · no text from them is kept here</span>
       </div>
       {log.messages.length === 0 ? (
         <p className="muted small" style={{ margin: 0 }}>
-          Nothing has arrived yet. When a system posts a document with its key, it shows here within a few seconds: what
-          it was, and what the coding flow did with it.
+          Nothing has arrived yet. When a system posts a document or a file with its key, it shows here within a few
+          seconds: what it was, and what was done with it.
         </p>
       ) : (
         <table className="t">
-          <thead><tr><th>Received</th><th>From</th><th>Message</th><th>What happened</th><th>Encounter</th></tr></thead>
+          <thead><tr><th>Received</th><th>From</th><th>What it was</th><th>What happened</th><th>Where it went</th></tr></thead>
           <tbody>
             {log.messages.map((m) => {
               const [label, tone] = outcome(m);
@@ -205,14 +222,18 @@ function Received({ log, now }: { log: InboundLog | null; now: number }) {
                   <td className="small" title={new Date(m.received * 1000).toLocaleString()}>{ago(m.received, now)}</td>
                   <td><strong>{m.source}</strong></td>
                   <td className="small">
-                    {m.format ? FORMAT[m.format] ?? m.format : "unread"}{m.document_type ? `, ${m.document_type}` : ""}
-                    <div className="muted">{m.source_ref ? `${m.source_ref} · ` : ""}{(m.bytes / 1024).toFixed(1)} KB</div>
+                    {m.format ? FORMAT[m.format] ?? FILE[m.format] ?? m.format : "unread"}{m.document_type ? `, ${KIND[m.document_type] ?? m.document_type}` : ""}
+                    <div className="muted">{m.source_ref ? `${m.source_ref} · ` : ""}{size(m.bytes)}</div>
                   </td>
                   <td>
                     <span className={`badge ${tone}`}>{label}</span>
                     {m.reason && <div className="small muted" style={{ marginTop: 3 }}>{m.reason}</div>}
                   </td>
-                  <td>{m.encounter_id ? <a className="small" href={`/queue?id=${m.encounter_id}`}>Open {m.encounter_id}</a> : <span className="muted small">none</span>}</td>
+                  <td>
+                    {m.encounter_id && <a className="small" href={`/queue?id=${m.encounter_id}`}>Open {m.encounter_id}</a>}
+                    {(m.cases ?? []).map((id) => <div key={id}><a className="small" href={`/cases?id=${id}`}>Open {id}</a></div>)}
+                    {!m.encounter_id && !(m.cases ?? []).length && <span className="muted small">nowhere</span>}
+                  </td>
                 </tr>
               );
             })}

@@ -5,7 +5,7 @@ GET  /connections/samples             synthetic messages to try the document rea
 GET  /connections/keys                the keys of sending systems: names, dates and use, never the key itself
 POST /connections/keys {name}         make a key; the reply carries it once, and it cannot be shown again
 POST /connections/keys/{id}/revoke    stop a key at once
-GET  /connections/received            what came through the door (POST /inbound/documents): no note text
+GET  /connections/received            what came through the door (POST /inbound/documents, /inbound/files): no text
 
 All of it is for admins: it says which settings are set on this server (never their values) and hands out keys.
 """
@@ -52,8 +52,8 @@ def samples(x_user_email: str | None = Header(default=None)) -> list[dict]:
 def keys(x_user_email: str | None = Header(default=None)) -> dict:
     _admin(x_user_email)
     from .inbound_api import per_minute
-    return {"keys": _keys().keys(), "door": integrations.DOOR, "max_in_use": integrations.MAX_ACTIVE,
-            "per_minute": per_minute()}
+    return {"keys": _keys().keys(), "door": integrations.DOOR, "file_door": integrations.FILE_DOOR,
+            "max_in_use": integrations.MAX_ACTIVE, "per_minute": per_minute()}
 
 
 @router.post("/keys")

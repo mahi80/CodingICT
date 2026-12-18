@@ -343,11 +343,13 @@ export type ConnectionLine = { id: string; system: string; carries: string; stan
 /** A sending system's key. `key` is present once only, in the reply that made it. */
 export type IntegrationKey = { id: string; name: string; created: number; created_by: string | null; revoked: number | null;
   revoked_by: string | null; last_used: number | null; uses: number; active: boolean; key?: string };
-export type IntegrationKeys = { keys: IntegrationKey[]; door: string; max_in_use: number; per_minute: number };
+export type IntegrationKeys = { keys: IntegrationKey[]; door: string; file_door?: string; max_in_use: number; per_minute: number };
+// One thing a system sent. A document (HL7 v2, FHIR, C-CDA) is coded and names its encounter; a file (PDF, image,
+// Word, text) is filed and names its cases. `source_ref` is the sender's own reference: a control id, or a file name.
 export type InboundMessage = { id: string; key_id: string; source: string; received: number; sha256: string; bytes: number;
   format: string | null; document_type: string | null; source_ref: string | null;
-  status: "received" | "coded" | "route_to_person" | "rejected" | "failed"; reason: string | null;
-  encounter_id: string | null; encounter_status: string | null };
+  status: "received" | "coded" | "filed" | "route_to_person" | "rejected" | "failed"; reason: string | null;
+  encounter_id: string | null; encounter_status: string | null; cases?: string[] };
 export type InboundLog = { messages: InboundMessage[]; keys_in_use: number; messages_total: number; messages_last_day: number;
   last_received: number | null };
 export type OutboxMessage = { id: string; state: "pending" | "sending" | "acknowledged" | "dead"; attempts: number;

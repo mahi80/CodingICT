@@ -10,6 +10,8 @@ answers with what it read and what the coding flow did. Sending the same file ag
 
 An interface engine does the same thing with an HTTP sender: method POST, this address, the header
 `Authorization: Bearer <key>`, and the message as the body.
+
+Scans and files (PDF, images, Word, text) go to the other address: see send_file.py.
 """
 from __future__ import annotations
 
