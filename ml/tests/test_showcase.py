@@ -71,3 +71,16 @@ def test_reset_reuses_untouched_claims(tmp_path, monkeypatch):
     import codingict.rcm.claims as rc, codingict.tpa as tp
     monkeypatch.setattr(rc, "UsClaims", Fake); monkeypatch.setattr(tp, "Claims", Fake)
     assert demo.seed_claims(ws, [], {}, first) == first
+
+
+def test_a_case_stopped_by_an_unsettled_objection_is_explained(tmp_path):
+    from codingict import demo
+
+    class WS:
+        def view(self, eid):
+            return {"status": "pending_review", "result": {"reasons": ["LLM (x): ..."], "llm": {"verification": {
+                "objections": [{"code": "Z79.4", "outcome": "rejected", "rule": "V3"},
+                               {"code": "I50.42", "outcome": "unresolved", "rule": None}],
+                "standing": ["unsupported I50.42"]}}}}
+    w = demo.why_a_coder(WS(), "e1")
+    assert w["kind"] == "llm_objection" and "unsupported I50.42" in w["text"] and "Z79.4 (V3)" in w["text"]
