@@ -19,7 +19,8 @@ def _view(status="pending_review", codes=None, llm=None):
 
 def test_plan_is_typed_data_and_skips_us_only_tools_outside_the_us():
     plan = plan_for_encounter(_view(llm={"agree": False, "missing_codes": ["E78.5"]}), "2026-12-01")
-    assert [p.tool for p in plan] == ["code_validity", "evidence_check", "llm_objection_verifier"]
+    assert [p.tool for p in plan] == ["code_validity", "evidence_check", "documentation_gap_detector",
+                                      "llm_objection_verifier"]
     assert all(isinstance(p, PlanStep) for p in plan)
     assert [p.tool for p in plan_for_encounter(_view(), "2026-12-01", market="IN")] == ["evidence_check"]
 
@@ -29,7 +30,8 @@ def test_a_supported_finalized_claim_is_ready_and_traced():
     assert out["decision"] == Decision.READY_FOR_AUTHORIZED_WORKFLOW.value
     assert "No date of service given" in out["reasons"][-1]
     t = out["trace"].to_dict()
-    assert [s["tool"] for s in t["steps"]] == ["evidence_check"] and t["decision"]["decision"] == out["decision"]
+    assert [s["tool"] for s in t["steps"]] == ["evidence_check", "documentation_gap_detector"]
+    assert t["decision"]["decision"] == out["decision"]
 
 
 def test_unsupported_and_negated_codes_and_standing_objections():
