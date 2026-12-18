@@ -241,8 +241,9 @@ Things to know:
   nothing written since the move. Pauses made in PostgreSQL would stop applying.
 - If the store cannot be read (not set up, wrong reader, database down), all auto-coding pauses until it can: it fails
   closed, and the alert says why.
-- Backups: set `ASSURANCE_ADMIN_URL` for `state_backup.sh` and it writes `assurance.dump` (rows only). On a new host
-  run step 2 first, then `state_restore.sh` with `ASSURANCE_ADMIN_URL`. The log is restored only into an empty log,
+- Backups: set `ASSURANCE_ADMIN_URL` for `state_backup.sh` and it writes `assurance.tgz` (rows only, as CSV through
+  `psql`, so a client newer or older than the server is fine). On a new host run step 2 first, then
+  `state_restore.sh` with `ASSURANCE_ADMIN_URL`. The log is restored only into an empty log,
   never over one.
 - If the application signs in today as the database's main user, moving it to a limited role is a migration of its
   own: the application must still own its tables, because it switches row-level security on for them at start. Plan

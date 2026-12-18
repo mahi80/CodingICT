@@ -284,13 +284,12 @@ def test_the_check_names_what_is_wrong(roles, tmp_path, monkeypatch):
     assert any("same role" in p for p in pg.separation(fresh=True)["problems"])
 
 
-def test_backup_and_restore_bring_the_log_back_with_the_same_chain(roles, tmp_path):
-    if not all(shutil.which(x) for x in ("pg_dump", "pg_restore", "psql")):
-        pytest.skip("needs the PostgreSQL client tools")
-    version = subprocess.run(["pg_dump", "--version"], capture_output=True, text=True, check=True).stdout
-    client = int(version.split()[-1].split(".")[0])
-    if client < int(_admin("SHOW server_version_num")[0][0]) // 10000:
-        pytest.skip("pg_dump is older than the server")
+@pytest.mark.parametrize("encrypted", [False, True])
+def test_backup_and_restore_bring_the_log_back_with_the_same_chain(roles, tmp_path, encrypted):
+    if not shutil.which("psql"):
+        pytest.skip("needs psql")           # only psql: the client tools may be newer or older than the server
+    if encrypted and not (shutil.which("age") and shutil.which("age-keygen")):
+        pytest.skip("needs age")
     scripts = Path(__file__).resolve().parents[2] / "scripts"
     art, out = tmp_path / "art", tmp_path / "backup"
     art.mkdir()
@@ -300,8 +299,18 @@ def test_backup_and_restore_bring_the_log_back_with_the_same_chain(roles, tmp_pa
     Controls(art).demote("R07", "seeded", {})
     head = s.verify()["head"]
     env = {**os.environ, "ARTIFACTS": str(art), "DATABASE_URL": "", "ASSURANCE_ADMIN_URL": ADMIN, "BACKUP_AGE_RECIPIENT": ""}
+    name = "assurance.tgz"
+    if encrypted:
+        key = tmp_path / "key.txt"
+        subprocess.run(["age-keygen", "-o", str(key)], check=True, capture_output=True)
+        public = next(ln.split(": ")[1] for ln in key.read_text().splitlines() if ln.startswith("# public key"))
+        env |= {"BACKUP_AGE_RECIPIENT": public, "BACKUP_AGE_IDENTITY": str(key), "BACKUP_ENCRYPT": "required"}
+        name = "assurance.tgz.age"
     subprocess.run([str(scripts / "state_backup.sh"), str(out)], env=env, check=True, capture_output=True)
-    assert (out / "assurance.dump").stat().st_size > 0 and "assurance.dump" in (out / "SHA256SUMS").read_text()
+    assert (out / name).stat().st_size > 0 and name in (out / "SHA256SUMS").read_text()
+    assert not list(out.glob("*.partial"))
+    if encrypted:
+        assert not (out / "assurance.tgz").exists() and b"I10" not in (out / name).read_bytes()
 
     # A new host: the owner sets the schema up from nothing, then restores the rows into it.
     db.close_pools()
