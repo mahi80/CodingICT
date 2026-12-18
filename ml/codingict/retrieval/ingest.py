@@ -2,12 +2,15 @@
 from __future__ import annotations
 
 import hashlib
+import os
 import re
 from dataclasses import asdict, dataclass, field
 
 import numpy as np
 
+from .bm25 import BM25
 from .cubes import CUBES
+from .semantic import DEFAULT_MODEL, SentenceTransformerEmbedder
 
 _WORD = re.compile(r"[a-z0-9]+")
 
@@ -30,6 +33,8 @@ class Chunk:
     effective_to: str | None = None
     tenant: str = "global"
     payer: str | None = None
+    market: str | None = None
+    product: str | None = None
     edition: str | None = None
     page: int | None = None
     clause: str | None = None
@@ -42,8 +47,10 @@ def _hash(text: str) -> str:
 
 def chunk_text(doc_id: str, text: str, *, cube: str, source: str, license: str, licensed: bool = True,
                tenant: str = "global", version: str = "", effective_from: str | None = None,
-               effective_to: str | None = None, payer: str | None = None, edition: str | None = None,
-               page: int | None = None, clause: str | None = None, max_chars: int = 800) -> list[Chunk]:
+               effective_to: str | None = None, payer: str | None = None, market: str | None = None,
+               product: str | None = None, edition: str | None = None,
+               page: int | None = None, clause: str | None = None, max_chars: int = 800,
+               metadata: dict | None = None) -> list[Chunk]:
     """Split a document into chunks; every chunk keeps full provenance and licence flag."""
     if cube not in CUBES:
         raise KeyError(f"unknown cube {cube!r}")
@@ -74,8 +81,9 @@ def chunk_text(doc_id: str, text: str, *, cube: str, source: str, license: str, 
         out.append(Chunk(
             doc_id=doc_id, chunk_id=f"{doc_id}#{i:03d}", text=part, cube=cube, source=source,
             license=license, licensed=licensed, version=version, effective_from=effective_from,
-            effective_to=effective_to, tenant=tenant or "global", payer=payer, edition=edition,
-            page=page, clause=clause,
+            effective_to=effective_to, tenant=tenant or "global", payer=payer, market=market,
+            product=product, edition=edition, page=page, clause=clause,
+            metadata=dict(metadata or {}),
         ))
     return out
 
@@ -89,7 +97,7 @@ class HashingEmbedder:
     def embed(self, text: str) -> np.ndarray:
         v = np.zeros(self.dim, dtype=np.float32)
         for tok in _WORD.findall(str(text).lower()):
-            h = int(hashlib.md5(tok.encode()).hexdigest()[:8], 16)
+            h = int(hashlib.md5(tok.encode(), usedforsecurity=False).hexdigest()[:8], 16)
             v[h % self.dim] += 1.0 if (h >> 8) & 1 else -1.0
         n = float(np.linalg.norm(v))
         return v / n if n else v
@@ -98,14 +106,28 @@ class HashingEmbedder:
         return np.vstack([self.embed(t) for t in texts]) if texts else np.zeros((0, self.dim), dtype=np.float32)
 
 
+def make_embedder(name: str | None = None, *, model_name: str | None = None, device: str | None = None):
+    """Choose the embedding backend from an explicit name or CODINGICT_EMBEDDER (default hashing)."""
+    choice = str(name or os.environ.get("CODINGICT_EMBEDDER") or "hashing").strip().lower()
+    if choice in ("hashing", "hash", "md5", "baseline"):
+        return HashingEmbedder()
+    if choice in ("sentence", "sentence-transformer", "sentence-transformers", "semantic", "real"):
+        return SentenceTransformerEmbedder(
+            model_name or os.environ.get("CODINGICT_EMBEDDER_MODEL") or DEFAULT_MODEL,
+            device=device,
+        )
+    raise ValueError(f"unknown embedder {choice!r}; use 'hashing' or 'sentence'")
+
+
 class RetrievalIndex:
-    def __init__(self, embedder: HashingEmbedder | None = None, tenant: str | None = None):
+    def __init__(self, embedder=None, tenant: str | None = None):
         if tenant is not None and (not isinstance(tenant, str) or not tenant.strip() or tenant == "global"):
             raise ValueError("tenant-bound index needs a tenant id")
-        self.embedder = embedder or HashingEmbedder()
+        self.embedder = embedder or make_embedder()
         self.tenant = tenant
         self.chunks: dict[str, dict] = {}
         self.vectors: dict[str, np.ndarray] = {}
+        self.bm25 = BM25()
 
     def __len__(self) -> int:
         return len(self.chunks)
@@ -125,6 +147,17 @@ class RetrievalIndex:
             raise ValueError("chunk needs chunk_id and doc_id")
         ch.setdefault("tenant", "global")
         ch.setdefault("metadata", {})
+        if ch.get("metadata") is None:
+            ch["metadata"] = {}
+        meta = ch["metadata"]
+        if not isinstance(meta, dict):
+            raise ValueError("chunk metadata must be a dict")
+        if ch.get("market") is None:
+            ch["market"] = meta.get("market")
+        if ch.get("product") is None:
+            ch["product"] = meta.get("product")
+        if ch.get("payer") is None:
+            ch["payer"] = meta.get("payer")
         if self.tenant:
             c_tenant = ch.get("tenant") or "global"
             if c_tenant not in ("global", self.tenant):
@@ -138,6 +171,7 @@ class RetrievalIndex:
         cid = ch["chunk_id"]
         self.chunks[cid] = ch
         self.vectors[cid] = self.embedder.embed(ch["text"])
+        self.bm25.add(cid, ch["text"])
         return ch
 
     def add_document(self, doc_id: str, text: str, **kwargs) -> list[dict]:
