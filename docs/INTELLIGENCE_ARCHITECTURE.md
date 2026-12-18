@@ -35,6 +35,7 @@ refuses to run one directly.
 | `claim_edit_validator` | read | US | 837P structural and content edits |
 | `appeal_draft_generator` | draft | US | Reconsideration letter for a denied claim |
 | `llm_objection_verifier` | read | US | The verifier below |
+| `documentation_gap_detector` | read | US | Specificity, laterality, conflicting and uncertain diagnoses, with neutral query drafts (`intelligence/documentation.py`) |
 
 Endpoints: `GET /intelligence/tools` (the allow-list with schemas), `POST /intelligence/tools/{name}` (run a read or
 draft tool with your own role's permissions), `GET /intelligence/traces` (recent traces, per tenant).
@@ -83,6 +84,6 @@ It changes nothing on the encounter.
 ## What comes next
 
 1. An LLM planner for open requests, constrained to emit the same typed plan; the rule-based plan stays the fallback.
-2. Show the decision state on the review screen, and feed it from the flow itself rather than a separate check.
+2. Feed the decision state from the flow itself rather than a separate check. (The review screen's Second look panel already shows it.)
 3. Retrieval tools (coding guidance, payer policy) once Milestone 3 gives them evaluated, cited sources.
 4. Measure the verifier: how often each rule fires, and how often QA auditors agree with its rejections.
