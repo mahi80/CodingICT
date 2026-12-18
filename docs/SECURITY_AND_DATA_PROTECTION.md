@@ -36,7 +36,15 @@ Limits and open gaps that operators must not overlook:
   PostgreSQL RLS is only effective when enabled on the created tables. On PostgreSQL it is forced on the encounter
   tables and, since 18 Dec 2026, on QA audits, intake cases, TPA alert records, the billing outbox and US claims,
   and, later the same day, on India TPA claims, their events and their outbox. No claims store is left on a SQLite file
-  when PostgreSQL is configured.
+  when PostgreSQL is configured. Since 19 Dec 2026 it is also forced on the case registry (`canonical_cases`,
+  `case_links`, `case_events`) and the document readings (`extractions`, `extraction_events`), on the `tenant` column
+  those tables already had; each of these stores names its own tenant on every connection it uses, so it reads and
+  writes its own rows whatever the request around it says (`ml/tests/test_tenant_column_rls.py`). Tables that were
+  already there were secured in place, rows untouched.
+- **Not under row-level security on PostgreSQL** (as of 19 Dec 2026): the flow checkpoint tables (the saved state
+  of a paused note, its text included; the saver's connections now name the workspace's tenant, which is the step
+  before securing them), and, by design, `users` and the organisation and membership registers, which are read at
+  sign-in before a tenant is known. For these, tenants are kept apart by the application's queries only.
 - **Securing a table is one transaction** (since 18 Dec 2026). Before, every process start dropped and re-created
   each tenant policy as separate statements; for the instant between them PostgreSQL showed other sessions an empty
   table and refused their writes. That failed closed, never open: no tenant could see another's rows. A table that

@@ -9,7 +9,8 @@ history.
 Retention and deletion: content (text, record, cross-check text) can be erased for one document on request, or swept
 once it is older than the retention period (CODINGICT_EXTRACTION_RETENTION_DAYS, unset = keep). Erasing keeps a
 tombstone: hashes, versions, who corrected what field and who erased it and why, but no clinical content. The stored
-original file is removed with it. Rows carry their tenant and every query filters on it.
+original file is removed with it. Rows carry their tenant and every query filters on it; on PostgreSQL the database
+enforces the same (row-level security on the tenant column, with the store's tenant named on every connection).
 """
 from __future__ import annotations
 
@@ -56,7 +57,10 @@ def _set(obj, path: str, value) -> None:
 class ExtractionStore:
     def __init__(self, path: Path, tenant: str, db_url: str | None = None, db_schema: str | None = None):
         self.tenant = tenant
-        self.db = DB(path, db_url, db_schema)
+        self.db = DB(path, db_url, db_schema, tenant=tenant)      # every connection names this store's tenant
+        self.db.setup_once("extractions", self._tables)
+
+    def _tables(self) -> None:
         pg = self.db.kind == "postgres"
         self.db.execute("create table if not exists extractions (tenant text not null, sha256 text not null,"
                         " version integer not null, id text not null, created double precision not null,"
@@ -65,6 +69,7 @@ class ExtractionStore:
                          "create table if not exists extraction_events (id integer primary key autoincrement,") +
                         " tenant text not null, sha256 text not null, at double precision not null, actor text not null,"
                         " kind text not null, body text)")
+        self.db.enable_rls(["extractions", "extraction_events"], column="tenant")
 
     def _event(self, sha: str, actor: str, kind: str, **body) -> None:
         self.db.execute("insert into extraction_events (tenant, sha256, at, actor, kind, body) values (?, ?, ?, ?, ?, ?)",

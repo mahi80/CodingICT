@@ -224,12 +224,27 @@ class DB:
             _READY.add(done)
         return copied
 
-    def enable_rls(self, tables: list[str]) -> None:
-        """Tenant row-level security on Postgres: rows are visible only when tenant_id matches
-        current_setting('app.tenant'). A connection that never sets it sees no rows."""
+    def enable_rls(self, tables: list[str], column: str = "tenant_id") -> None:
+        """Tenant row-level security on Postgres: rows are visible only when the tenant column matches
+        current_setting('app.tenant'). A connection that never sets it sees no rows. `column` is "tenant_id" for the
+        tables store_table makes; older stores that keep their tenant in a column called "tenant" say so."""
         if self.kind != "postgres":
             return
-        apply_rls(self.pool, self.schema, tables)
+        apply_rls(self.pool, self.schema, tables, column)
+
+    def setup_once(self, name: str, make) -> None:
+        """Run make() (create a store's tables and secure them) once per process and database. On SQLite every time:
+        each workspace has its own file, and CREATE TABLE IF NOT EXISTS costs nothing there."""
+        if self.kind != "postgres":
+            make()
+            return
+        ready = (self.url, self.schema, f"setup:{name}")
+        with _READY_LOCK:
+            if ready in _READY:
+                return
+        make()
+        with _READY_LOCK:
+            _READY.add(ready)
 
     def commit(self) -> None:
         if self.kind == "sqlite":
@@ -245,7 +260,7 @@ class DB:
             # "cannot start a transaction within a transaction".
             return SqliteSaver(self._sqlite())
         from langgraph.checkpoint.postgres import PostgresSaver
-        saver = PostgresSaver(postgres_pool(self.url, self.schema, dict_rows=True))
+        saver = PostgresSaver(tenant_view(postgres_pool(self.url, self.schema, dict_rows=True), self.current_tenant))
         saver.setup()
         return saver
 
@@ -254,19 +269,25 @@ RLS_POLICY = "tenant_isolation"
 RLS_MARK = "codingict tenant policy v1"     # change this when the policy below changes: every table is then secured again
 
 
-def _secured(conn, schema: str, table: str) -> bool:
+def rls_mark(column: str = "tenant_id") -> str:
+    """The comment a secured table's policy carries. It names the column when that is not tenant_id, so a table whose
+    policy compares another column is never taken for secured."""
+    return RLS_MARK if column == "tenant_id" else f"{RLS_MARK} on {column}"
+
+
+def _secured(conn, schema: str, table: str, column: str = "tenant_id") -> bool:
     """True when the table has row-level security on and forced, and this version of the tenant policy."""
     rows = conn.execute(
         "SELECT c.relrowsecurity AND c.relforcerowsecurity, obj_description(p.oid, 'pg_policy') "
         "FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
         "LEFT JOIN pg_policy p ON p.polrelid = c.oid AND p.polname = %s "
         "WHERE n.nspname = %s AND c.relname = %s", (RLS_POLICY, schema, table)).fetchall()
-    return bool(rows) and rows[0][0] is True and rows[0][1] == RLS_MARK
+    return bool(rows) and rows[0][0] is True and rows[0][1] == rls_mark(column)
 
 
-def apply_rls(pool, schema: str, tables: list[str]) -> list[str]:
+def apply_rls(pool, schema: str, tables: list[str], column: str = "tenant_id") -> list[str]:
     """Enable and force RLS, and install the tenant policy, on each table that does not have them yet. Returns the SQL
-    emitted: none for a table that is already secured.
+    emitted: none for a table that is already secured. `column` is the table's tenant column.
 
     Each table is changed in one transaction. Done statement by statement, there is a moment after the old policy is
     dropped and before the new one exists, and in that moment PostgreSQL shows every other session an empty table and
@@ -276,10 +297,12 @@ def apply_rls(pool, schema: str, tables: list[str]) -> list[str]:
     for table in tables:
         if not _SCHEMA_OK.match(table):
             raise ValueError(f"invalid table identifier: {table!r}")
+    if not _SCHEMA_OK.match(column):
+        raise ValueError(f"invalid column identifier: {column!r}")
     emitted = []
     with pool.connection() as conn:
         for table in tables:
-            if _secured(conn, schema, table):
+            if _secured(conn, schema, table, column):
                 continue
             qualified = f'"{schema}"."{table}"'
             statements = [
@@ -287,15 +310,35 @@ def apply_rls(pool, schema: str, tables: list[str]) -> list[str]:
                 f"ALTER TABLE {qualified} FORCE ROW LEVEL SECURITY",
                 f"DROP POLICY IF EXISTS {RLS_POLICY} ON {qualified}",
                 f"CREATE POLICY {RLS_POLICY} ON {qualified} FOR ALL "
-                f"USING (tenant_id = current_setting('app.tenant', true)) "
-                f"WITH CHECK (tenant_id = current_setting('app.tenant', true))",
-                f"COMMENT ON POLICY {RLS_POLICY} ON {qualified} IS '{RLS_MARK}'",
+                f"USING ({column} = current_setting('app.tenant', true)) "
+                f"WITH CHECK ({column} = current_setting('app.tenant', true))",
+                f"COMMENT ON POLICY {RLS_POLICY} ON {qualified} IS '{rls_mark(column)}'",
             ]
             with conn.transaction():
                 for sql in statements:
                     conn.execute(sql)
             emitted += statements
     return emitted
+
+
+def tenant_view(pool, tenant):
+    """What the flow checkpoint saver is given in place of the shared pool. LangGraph takes its connections itself, so
+    DB.execute never gets to name the tenant on them. Every connection this lends comes from the shared pool with the
+    tenant named on it first (`tenant` is called at each loan), as DB.execute does for every other statement."""
+    from psycopg_pool import ConnectionPool
+
+    class TenantView(ConnectionPool):
+        def __init__(self):
+            # Never opened: it lends the shared pool's connections and holds none of its own.
+            super().__init__("", open=False, min_size=0, max_size=1, name="codingict-tenant-view")
+
+        @contextmanager
+        def connection(self, timeout: float | None = None):
+            with pool.connection(timeout) as conn:
+                conn.execute("SELECT set_config('app.tenant', %s, false)", (tenant(),))
+                yield conn
+
+    return TenantView()
 
 
 _POOLS: dict[tuple, Any] = {}
