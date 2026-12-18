@@ -17,9 +17,10 @@ def test_case_file_is_synthetic_and_complete():
 
 def test_seed_with_the_shipped_model_matches_every_story(tmp_path, monkeypatch):
     """Runs the real shipped model, so this fails loudly if a retrain changes what the showcase shows."""
+    import shutil
+
     from codingict import llm as llm_mod
     from codingict.graph import Workspace
-    import shutil
     monkeypatch.setattr(llm_mod, "review_codes", lambda *a, **k: {
         "agree": True, "missing_codes": [], "unsupported_codes": [], "em_agree": True, "suggested_em": None,
         "confidence": 1.0, "rationale": "test second opinion agrees", "provider": "test", "model": "test"})
@@ -41,9 +42,10 @@ def test_seed_with_the_shipped_model_matches_every_story(tmp_path, monkeypatch):
 
 
 def test_showcase_uses_a_current_flow_when_the_stored_one_predates_the_llm_gate(tmp_path, monkeypatch):
+    import shutil
+
     from codingict import llm as llm_mod
     from codingict.graph import Workspace
-    import shutil
     monkeypatch.setattr(llm_mod, "review_codes", lambda *a, **k: {
         "agree": True, "missing_codes": [], "unsupported_codes": [], "em_agree": True, "suggested_em": None,
         "confidence": 1.0, "rationale": "agrees", "provider": "test", "model": "test"})
@@ -68,7 +70,8 @@ def test_reset_reuses_untouched_claims(tmp_path, monkeypatch):
     class Fake:
         def __init__(self, *a): pass
         def get(self, cid): return {"state": "s"}
-    import codingict.rcm.claims as rc, codingict.tpa as tp
+    import codingict.rcm.claims as rc
+    import codingict.tpa as tp
     monkeypatch.setattr(rc, "UsClaims", Fake); monkeypatch.setattr(tp, "Claims", Fake)
     assert demo.seed_claims(ws, [], {}, first) == first
 
@@ -84,3 +87,28 @@ def test_a_case_stopped_by_an_unsettled_objection_is_explained(tmp_path):
                 "standing": ["unsupported I50.42"]}}}}
     w = demo.why_a_coder(WS(), "e1")
     assert w["kind"] == "llm_objection" and "unsupported I50.42" in w["text"] and "Z79.4 (V3)" in w["text"]
+
+
+def test_showcase_claims_belong_to_cases(tmp_path, monkeypatch):
+    """US claims join the case of the encounter they were billed from; the India claim gets an India case."""
+    from codingict import api, market
+    from codingict.case_registry import CaseRegistry
+    monkeypatch.setattr(api, "ARTIFACTS", tmp_path)
+    api.ws.cache_clear()
+    import shutil
+    from pathlib import Path
+    shutil.copytree(Path(__file__).resolve().parents[2] / "artifacts" / "models", tmp_path / "models")
+    market.set_market(tmp_path, "US", "admin@x")
+    from codingict import demo
+    out = demo.seed(api.ws())
+    reg = CaseRegistry(tmp_path / "case_registry.sqlite", api.ws().tenant)
+    claims = {c["key"]: c for c in out["claims"] if c.get("claim_id")}
+    assert set(claims) == {"us-paid", "us-denied", "india-cashless"}, out["claims"]
+    assert claims, out["claims"]
+    for key in ("us-paid", "us-denied"):
+        if key in claims:
+            enc_case = reg.case_of("encounter", reg.get(claims[key]["case_id"])["links"][0]["source_id"])
+            assert claims[key]["case_id"] == enc_case and reg.get(enc_case)["market"] == "US"
+    if "india-cashless" in claims:
+        assert reg.get(claims["india-cashless"]["case_id"])["market"] == "IN"
+    api.ws.cache_clear()
