@@ -47,6 +47,7 @@ from .rcm_api import router as rcm_router
 from .qa_api import router as qa_router
 from .tenants_api import router as tenants_router
 from .cases_api import router as case_router
+from .intelligence_api import router as intelligence_router
 from . import flow_versions, refdata
 from . import identity_guard
 from . import memberships
@@ -92,6 +93,7 @@ app.include_router(rcm_router)
 app.include_router(qa_router)
 app.include_router(tenants_router)
 app.include_router(case_router)
+app.include_router(intelligence_router)
 
 
 def _permission_for(method: str, path: str) -> str | None:
@@ -114,6 +116,8 @@ def _permission_for(method: str, path: str) -> str | None:
         return "admin:tenant"
     if path.startswith("/encounters/") and path.endswith("/review"):
         return "review:write"
+    if path.startswith("/intelligence/tools/"):
+        return "read"                 # each tool then checks its own permission in the executor
     if path.startswith("/qa/items/") and path.endswith("/audit"):
         return "read"                 # auditors hold read only; the endpoint itself checks for an audit role
     if path.endswith("/query/answer"):
