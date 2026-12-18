@@ -45,3 +45,13 @@ def test_blocking_gaps_mean_needs_documentation():
     assert d == Decision.NEEDS_DOCUMENTATION and "laterality" in reasons[0]
     adv = {"gaps": [{"kind": "specificity", "code": "E78.5", "severity": "advisory", "detail": "x"}], "blocking": 0}
     assert decide({"status": "finalized"}, [(step, adv, None)], "2026-12-01")[0] == Decision.READY_FOR_AUTHORIZED_WORKFLOW
+
+
+def test_specificity_query_quotes_the_whole_sentence_not_a_span_across_sentences():
+    from codingict.intelligence.documentation import find_gaps
+    note = "ASSESSMENT: Osteoarthritis of knee, worsening pain. Heart failure, stable on furosemide. PLAN: PT."
+    s = note.index("worsening")
+    e = note.index("failure") + len("failure")
+    g = next(x for x in find_gaps(note, [{"code": "I50.9", "evidence": [{"start": s, "end": e, "text": note[s:e]}]}])
+             if x["kind"] == "specificity")
+    assert "  - Heart failure, stable on furosemide" in g["query"] and "worsening pain" not in g["query"]
