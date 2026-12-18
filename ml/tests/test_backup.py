@@ -203,6 +203,10 @@ def test_a_tenant_nobody_named_stops_the_backup(three, tmp_path):
     with pytest.raises(BackupError) as e:
         backup.dump(tmp_path / "other", artifacts=three, tenants=("ghost", "Not A Tenant"))
     assert "not a tenant id" in str(e.value) and not (tmp_path / "other").exists()
+    # Where memberships are used, the register of tenants names it, and nobody has to.
+    _sql("CREATE TABLE tenants (id text PRIMARY KEY, name text NOT NULL, status text NOT NULL)")
+    _sql("INSERT INTO tenants VALUES ('ghost', 'Ghost Clinic (fictional)', 'active')")
+    assert backup.dump(tmp_path / "other", artifacts=three)["tables"]["tpa_claims"]["per_tenant"]["ghost"] == 1
 
 
 @postgres
@@ -592,6 +596,8 @@ def test_the_whole_showcase_comes_back(tmp_path, monkeypatch):
     m = backup.dump(tmp_path / "backup", artifacts=tmp_path)
     assert m["not_checked"] == [] and m["not_carried"] == []
     assert set(m["tables"]) == HOSTED, sorted(set(m["tables"]) ^ HOSTED)
+    whole = {name for name, t in m["tables"].items() if not t["bound"]}  # read whole: row-level security does not cover them
+    assert whole == {"checkpoint_blobs", "checkpoint_migrations", "checkpoint_writes", "checkpoints", "users"}, sorted(whole)
     assert all(t["rows"] > 0 for t in m["tables"].values()), [n for n, t in m["tables"].items() if not t["rows"]]
     before = _everything(ADMIN) if ADMIN else None
     db.close_pools()

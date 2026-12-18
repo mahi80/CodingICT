@@ -330,6 +330,8 @@ def find_tenants(conn, cat: dict, artifacts: Path | None, named: tuple[str, ...]
                 found |= {r[0] for r in conn.execute(f"SELECT DISTINCT {q(col)} FROM {q(name)} WHERE {q(col)} IS NOT NULL").fetchall()}
         if name == "users" and "email" in cols:
             found |= {s for (e,) in conn.execute(f"SELECT email FROM {q(name)}").fetchall() if (s := _slug(e))}
+        if name == "tenants" and "id" in cols:                   # the register of tenants, where memberships are used
+            found |= {r[0] for r in conn.execute(f"SELECT id FROM {q(name)}").fetchall()}
     return sorted(t for t in found if isinstance(t, str) and t)
 
 
@@ -351,10 +353,12 @@ def _counts(conn, schema: str, tables: list[str]) -> dict[str, dict]:
 
 
 def _tenant_policy(table: str, t: dict) -> None:
-    """Refuse a table whose row-level security is not the tenant policy: this module would not know how to read it all."""
-    cols = {c["name"] for c in t["columns"]}
-    ok = "tenant_id" in cols and t["policies"] and all(
-        p["permissive"] and "app.tenant" in (p["using"] or "") and "tenant_id" in (p["using"] or "") for p in t["policies"])
+    """Refuse a table whose row-level security is not the tenant policy: this module would not know how to read it all.
+    The tenant column is tenant_id, or tenant in the stores that came before the shared layer."""
+    cols = {c["name"] for c in t["columns"]} & {"tenant_id", "tenant"}
+    ok = cols and t["policies"] and all(
+        p["permissive"] and "app.tenant" in (p["using"] or "") and any(re.search(rf"\b{c} = ", p["using"] or "") for c in cols)
+        for p in t["policies"])
     if not ok:
         raise BackupError(f"table {table} has row-level security that is not the tenant policy (tenant_id = app.tenant), so this "
                           "backup cannot tell how to read all of it. Use pg_dump with a role that row-level security does not bind.")

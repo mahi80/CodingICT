@@ -8,8 +8,10 @@ claim and its US claim each kept their own id. This registry keeps, per tenant (
   (two documents, a claim and its corrected claim);
 - an append-only event log.
 
-Every row carries the tenant and every query filters on it. Locally each tenant has its own file, but with
-DATABASE_URL all tenants share one schema, so the filter is what keeps one client's cases from another's.
+Every row carries the tenant and every query filters on it. Locally each tenant has its own file. With
+DATABASE_URL all tenants share one schema: there the database keeps one client's cases from another's as well
+(row-level security on the tenant column, with the registry's tenant named on every connection it uses), so a query
+that forgot its filter would still see only its own tenant.
 
 The organisation on a case is a reference, not an identity: a hospital typed on a pre-authorisation is recorded with
 `metadata.organisation_verified = false` until it is linked to a verified organisation. Linking never grants access to anything.
@@ -39,7 +41,10 @@ def _slug(text: str) -> str:
 class CaseRegistry:
     def __init__(self, path: Path, tenant: str, db_url: str | None = None, db_schema: str | None = None):
         self.tenant = tenant
-        self.db = DB(path, db_url, db_schema)
+        self.db = DB(path, db_url, db_schema, tenant=tenant)      # every connection names this registry's tenant
+        self.db.setup_once("case_registry", self._tables)
+
+    def _tables(self) -> None:
         pg = self.db.kind == "postgres"
         self.db.execute("create table if not exists canonical_cases (case_id text primary key, tenant text not null,"
                         " body text not null, created_by text not null, created_at double precision not null)")
@@ -50,6 +55,7 @@ class CaseRegistry:
                          "create table if not exists case_events (id integer primary key autoincrement,") +
                         " tenant text not null, case_id text not null, at double precision not null, actor text not null,"
                         " kind text not null, body text)")
+        self.db.enable_rls(["canonical_cases", "case_links", "case_events"], column="tenant")
 
     def _event(self, case_id: str, actor: str, kind: str, **body) -> None:
         self.db.execute("insert into case_events (tenant, case_id, at, actor, kind, body) values (?, ?, ?, ?, ?, ?)",
@@ -62,10 +68,18 @@ class CaseRegistry:
                              payer=payer or "unknown", product=product or "unknown", service_date=service_date,
                              setting=setting, organisation=OrganisationRef(**organisation), patient_ref=patient_ref,
                              metadata=metadata or {})
-        if self.db.execute("select 1 from canonical_cases where case_id = ?", (case.case_id,)).fetchone():  # ids are global
-            raise CaseRegistryError(f"case {case.case_id} already exists")
-        self.db.execute("insert into canonical_cases (case_id, tenant, body, created_by, created_at) values (?, ?, ?, ?, ?)",
-                        (case.case_id, self.tenant, case.model_dump_json(), actor, time.time()))
+        taken = CaseRegistryError(f"case {case.case_id} already exists")
+        if self.db.execute("select 1 from canonical_cases where case_id = ?", (case.case_id,)).fetchone():
+            raise taken
+        try:
+            self.db.execute("insert into canonical_cases (case_id, tenant, body, created_by, created_at) values (?, ?, ?, ?, ?)",
+                            (case.case_id, self.tenant, case.model_dump_json(), actor, time.time()))
+        except Exception as e:
+            # Ids are global. On PostgreSQL another tenant's case is out of this registry's sight, so the check above
+            # cannot find it; the table's key still refuses the id, and the caller is told the same thing.
+            if type(e).__name__ in ("UniqueViolation", "IntegrityError"):
+                raise taken from None
+            raise
         self._event(case.case_id, actor, "created", market=case.market, payer=case.payer)
         return self.get(case.case_id)
 
