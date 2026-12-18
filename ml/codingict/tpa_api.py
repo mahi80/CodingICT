@@ -73,8 +73,61 @@ def _who(x: str | None) -> str:
 
 def _hospital(hospital: str) -> str:
     """Pre-auth, enhancement and the final bill come FROM the hospital, so they are recorded as the hospital's acts.
-    The TPA user who keys them in is never the hospital, which keeps approval and settlement with a different party."""
+    The TPA user who keys them in is never the hospital, which keeps approval and settlement with a different party.
+    This typed-name form is the desk's keyed-in route; it is never an identity (see _hospital_actor)."""
     return f"hospital:{hospital.strip().lower()}"
+
+
+def _orgs():
+    from . import tenant as tenancy
+    from .api import ws
+    from .orgs import OrganisationStore
+    return OrganisationStore(ws().root / "orgs.sqlite", tenant=tenancy.current.get() or "default")
+
+
+def _hospital_actor(hospital_name: str, email: str | None, token: str | None, org_id: str | None = None) -> tuple[str, dict | None]:
+    """Who is acting for the hospital. A hospital service account (x-hospital-token) or a signed-in member of a
+    verified hospital organisation acts as itself (orgs.authenticate_hospital). Otherwise the TPA desk is keying in a
+    hospital's request, recorded as hospital:<name> and marked unverified, unless CODINGICT_HOSPITAL_IDENTITY=verified,
+    which refuses unverified hospital acts. A claim already tied to a verified hospital accepts only its members."""
+    import os
+    from .orgs import OrganisationError
+    try:
+        if token:
+            ctx = _orgs().authenticate_hospital(service_token=token, org_id=org_id)
+            return ctx["actor"], ctx
+        if email:
+            try:
+                ctx = _orgs().authenticate_hospital(email=email, org_id=org_id)
+                return ctx["actor"], ctx
+            except PermissionError:
+                if org_id:
+                    raise
+    except (PermissionError, OrganisationError) as e:
+        raise HTTPException(403, f"hospital identity: {e}")
+    if org_id or os.environ.get("CODINGICT_HOSPITAL_IDENTITY", "").lower() == "verified":
+        raise HTTPException(403, "this needs a verified hospital account (a member of the hospital, or its service account)")
+    return _hospital(hospital_name), None
+
+
+def _not_hospital_staff(c: dict, email: str | None) -> None:
+    """The hospital's own people never approve, deny or settle that hospital's claims."""
+    org = (c.get("hospital_org") or {}).get("id")
+    if not org or not email:
+        return
+    try:
+        _orgs().actor_for_organisation(org, "user", email)
+    except Exception:
+        return
+    raise HTTPException(403, "a member of the claiming hospital cannot decide this claim")
+
+
+def _claim_hospital_actor(c: dict, email: str | None, token: str | None) -> str:
+    org = (c.get("hospital_org") or {}).get("id")
+    if org:
+        return _hospital_actor(c["hospital"], email, token, org)[0]
+    actor, ctx = _hospital_actor(c["hospital"], email, token)
+    return actor
 
 
 class Preauth(BaseModel):
@@ -125,9 +178,10 @@ class Doc(BaseModel):
 
 
 @router.post("/claims/{cid}/documents")
-def add_document(cid: str, body: Doc, x_user_email: str | None = Header(default=None)) -> dict:
+def add_document(cid: str, body: Doc, x_user_email: str | None = Header(default=None),
+                 x_hospital_token: str | None = Header(default=None)) -> dict:
     c = _call(claims().get, cid)
-    return _call(claims().add_document, cid, _hospital(c["hospital"]), body.doc, body.name)
+    return _call(claims().add_document, cid, _claim_hospital_actor(c, x_user_email, x_hospital_token), body.doc, body.name)
 
 
 @router.post("/claims/{cid}/request-documents")
@@ -172,13 +226,18 @@ def reimbursement(body: Reimbursement, x_user_email: str | None = Header(default
                  [d[:80] for d in body.declared], body.accident, body.member_id)
     if body.hospital_email or body.patient_email:
         c = _call(claims().set_contacts, c["id"], _who(x_user_email), body.hospital_email, body.patient_email)
+    if org:
+        c = _call(claims().set_hospital_org, c["id"], actor,
+                  {"id": org["organisation_id"], "name": org.get("organisation_name")})
     import datetime as dt
     from .case_registry import attach_quietly, hospital_ref
     c["case_id"] = attach_quietly(
         "tpa_claim", c["id"], _who(x_user_email), via=("encounter", body.encounter_id), market="IN",
         payer=str(policy.get("source") or "unknown")[:120], product=body.policy_id, setting="inpatient",
-        service_date=body.admission_date or dt.date.today().isoformat(), organisation=hospital_ref(body.hospital),
-        patient_ref=body.member_id or None, metadata={"organisation_verified": False})
+        service_date=body.admission_date or dt.date.today().isoformat(),
+        organisation=({"id": org["organisation_id"], "kind": "hospital", "name": org.get("organisation_name")}
+                      if org else hospital_ref(body.hospital)),
+        patient_ref=body.member_id or None, metadata={"organisation_verified": bool(org)})
     return c
 
 
@@ -258,21 +317,28 @@ def one(cid: str) -> dict:
 
 
 @router.post("/claims")
-def preauth(body: Preauth, x_user_email: str | None = Header(default=None)) -> dict:
+def preauth(body: Preauth, x_user_email: str | None = Header(default=None),
+            x_hospital_token: str | None = Header(default=None)) -> dict:
     from .e2e import load_policy
     policy = _call(load_policy, body.policy_id)
-    c = _call(claims().request, _hospital(body.hospital), body.patient, body.hospital, policy, body.policy_id, body.diagnosis,
+    actor, org = _hospital_actor(body.hospital, x_user_email, x_hospital_token)
+    c = _call(claims().request, actor, body.patient, body.hospital, policy, body.policy_id, body.diagnosis,
                  body.estimate, body.planned_days, body.encounter_id, body.policy_start, body.admission_date,
                  [d[:80] for d in body.declared], member_id=body.member_id)
     if body.hospital_email or body.patient_email:
         c = _call(claims().set_contacts, c["id"], _who(x_user_email), body.hospital_email, body.patient_email)
+    if org:
+        c = _call(claims().set_hospital_org, c["id"], actor,
+                  {"id": org["organisation_id"], "name": org.get("organisation_name")})
     import datetime as dt
     from .case_registry import attach_quietly, hospital_ref
     c["case_id"] = attach_quietly(
         "tpa_claim", c["id"], _who(x_user_email), via=("encounter", body.encounter_id), market="IN",
         payer=str(policy.get("source") or "unknown")[:120], product=body.policy_id, setting="inpatient",
-        service_date=body.admission_date or dt.date.today().isoformat(), organisation=hospital_ref(body.hospital),
-        patient_ref=body.member_id or None, metadata={"organisation_verified": False})
+        service_date=body.admission_date or dt.date.today().isoformat(),
+        organisation=({"id": org["organisation_id"], "kind": "hospital", "name": org.get("organisation_name")}
+                      if org else hospital_ref(body.hospital)),
+        patient_ref=body.member_id or None, metadata={"organisation_verified": bool(org)})
     return c
 
 
@@ -327,13 +393,15 @@ def desk_settings(x_user_email: str | None = Header(default=None)) -> dict:
 
 @router.post("/claims/{cid}/approve")
 def approve(cid: str, body: Amount, x_user_email: str | None = Header(default=None)) -> dict:
+    _not_hospital_staff(_call(claims().get, cid), x_user_email)
     return _call(claims().approve, cid, _who(x_user_email), body.amount, body.note, _limit(x_user_email))
 
 
 @router.post("/claims/{cid}/enhance")
-def enhance(cid: str, body: Enhance, x_user_email: str | None = Header(default=None)) -> dict:
+def enhance(cid: str, body: Enhance, x_user_email: str | None = Header(default=None),
+            x_hospital_token: str | None = Header(default=None)) -> dict:
     c = _call(claims().get, cid)
-    return _call(claims().enhance, cid, _hospital(c["hospital"]), body.estimate, body.reason, body.documents)
+    return _call(claims().enhance, cid, _claim_hospital_actor(c, x_user_email, x_hospital_token), body.estimate, body.reason, body.documents)
 
 
 @router.post("/claims/{cid}/query")
@@ -343,17 +411,20 @@ def query(cid: str, body: Text, x_user_email: str | None = Header(default=None))
 
 @router.post("/claims/{cid}/deny")
 def deny(cid: str, body: Text, x_user_email: str | None = Header(default=None)) -> dict:
+    _not_hospital_staff(_call(claims().get, cid), x_user_email)
     return _call(claims().deny, cid, _who(x_user_email), body.text, body.clause)
 
 
 @router.post("/claims/{cid}/discharge")
-def discharge(cid: str, body: Discharge, x_user_email: str | None = Header(default=None)) -> dict:
+def discharge(cid: str, body: Discharge, x_user_email: str | None = Header(default=None),
+              x_hospital_token: str | None = Header(default=None)) -> dict:
     c = _call(claims().get, cid)
-    return _call(claims().discharge, cid, _hospital(c["hospital"]), body.bill_text, body.room_days)
+    return _call(claims().discharge, cid, _claim_hospital_actor(c, x_user_email, x_hospital_token), body.bill_text, body.room_days)
 
 
 @router.post("/claims/{cid}/settle")
 def settle(cid: str, body: Amount, x_user_email: str | None = Header(default=None)) -> dict:
+    _not_hospital_staff(_call(claims().get, cid), x_user_email)
     return _call(claims().settle, cid, _who(x_user_email), body.amount, body.note, _limit(x_user_email))
 
 
@@ -387,6 +458,7 @@ class Instruct(BaseModel):
 
 @router.post("/claims/{cid}/instruct-payment")
 def instruct_payment(cid: str, body: Instruct, x_user_email: str | None = Header(default=None)) -> dict:
+    _not_hospital_staff(_call(claims().get, cid), x_user_email)
     tds = settings()["tds_pct"] if body.tds_pct is None else body.tds_pct
     return _call(claims().instruct_payment, cid, _who(x_user_email), tds, body.note)
 
@@ -413,10 +485,12 @@ def denial_letter(cid: str) -> dict:
 
 
 @router.post("/claims/{cid}/appeal")
-def appeal(cid: str, body: Text, x_user_email: str | None = Header(default=None)) -> dict:
+def appeal(cid: str, body: Text, x_user_email: str | None = Header(default=None),
+           x_hospital_token: str | None = Header(default=None)) -> dict:
     """Raised by the hospital or patient; recorded as the hospital's act."""
     c = _call(claims().get, cid)
-    actor = f"patient:{c['patient'].strip().lower()}" if c.get("route") == "reimbursement" else _hospital(c["hospital"])
+    actor = (f"patient:{c['patient'].strip().lower()}" if c.get("route") == "reimbursement"
+             else _claim_hospital_actor(c, x_user_email, x_hospital_token))
     return _call(claims().appeal, cid, actor, body.text)
 
 

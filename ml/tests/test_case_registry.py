@@ -112,3 +112,28 @@ def test_two_tenants_in_one_store_never_see_each_other(tmp_path):
     cb = _new(b)
     b.link(cb["case_id"], "us_claim", "us-1", "b@x")       # the same record id in another tenant is its own
     assert a.case_of("us_claim", "us-1") == ca["case_id"]
+
+
+def test_cases_page_files_and_outbox_messages_join_cases(client):
+    note = ("Patient: Synthetic Person\nHospital ID: DEMO88888\nAdmission date: 2026-11-12\n"
+            "Assessment: type 2 diabetes.").encode()
+    r = client.post("/ingest/document?filename=a.txt&assemble=true", headers=A, content=note).json()
+    assert r["assembly"]["segments"][0]["canonical_case_id"] is None        # no market chosen: left unlinked
+    client.post("/market", headers=A, json={"market": "IN"})
+    r = client.post("/ingest/document?filename=b.txt&assemble=true", headers=A,
+                    content=note.replace(b"DEMO88888", b"DEMO99999")).json()
+    cid = r["assembly"]["segments"][0]["canonical_case_id"]
+    case = client.get(f"/case/{cid}", headers=A).json()
+    assert case["market"] == "IN" and case["patient_ref"] == "DEMO99999" and case["metadata"]["pending"]
+    assert [l["source"] for l in case["links"]] == ["intake"]
+
+    from codingict import tenant as tenancy
+    from codingict.case_registry import link_to_encounter_case, registry
+    tok = tenancy.current.set("alpha-example")
+    try:
+        registry().link(cid, "encounter", "enc-77", "a@x")
+        assert link_to_encounter_case("outbox", "msg-1", "enc-77", "a@x") == cid
+        assert link_to_encounter_case("outbox", "msg-2", "enc-none", "a@x") is None   # no case is created for it
+    finally:
+        tenancy.current.reset(tok)
+    assert {l["source"] for l in client.get(f"/case/{cid}", headers=A).json()["links"]} == {"intake", "encounter", "outbox"}

@@ -85,6 +85,8 @@ def _queue_for_billing(ws, eid: str, claim: dict) -> dict:
         return _step("billing", "blocked", str(e))
     if not msg["duplicate"]:
         ws._event(eid, "ClaimQueuedForBilling", {"message_id": msg["id"], "idempotency_key": msg["key"], "approval": msg["approval"]})
+        from .case_registry import link_to_encounter_case
+        link_to_encounter_case("outbox", msg["id"], eid, "e2e")
     return _step("billing", "queued", f"message {msg['id']} is {msg['state']}", message_id=msg["id"])
 
 

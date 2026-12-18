@@ -155,7 +155,9 @@ class Claims:
     def _approver(self, c: dict, actor: str | None, raised_by: str | None) -> None:
         if not actor:
             raise ClaimError("an approval needs a named person")
-        if raised_by and actor.lower() == raised_by.lower():
+        def person(a: str) -> str:  # "user:a@h.example" (a verified hospital user) is the same person as "a@h.example"
+            return a.lower().split(":", 1)[1] if a.lower().startswith("user:") else a.lower()
+        if raised_by and person(actor) == person(raised_by):
             raise ClaimError("the person who raised a request cannot approve it")
 
     @staticmethod
@@ -483,6 +485,16 @@ class Claims:
                 c[k] = v or None
         with self.lock:
             self._save(c); self._event(cid, "ContactsUpdated", actor, {}); self.db.commit()
+        return self.get(cid)
+
+    def set_hospital_org(self, cid: str, actor: str, org: dict) -> dict:
+        """Record the verified hospital organisation behind a claim; later hospital acts must come from its members."""
+        c = self.get(cid)
+        if c.get("hospital_org") and c["hospital_org"]["id"] != org["id"]:
+            raise ClaimError("this claim already belongs to another hospital organisation")
+        c["hospital_org"] = {"id": org["id"], "name": org.get("name"), "verified": True}
+        with self.lock:
+            self._save(c); self._event(cid, "HospitalVerified", actor, {"organisation": org["id"]}); self.db.commit()
         return self.get(cid)
 
     # ------------------------------------------------------------------ work assignment
