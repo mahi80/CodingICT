@@ -292,6 +292,8 @@ def _llm_review(s, cfg, ctx):
         v = {"agree": False, "error": str(e)[:300], "provider": settings.provider,
              "model": settings.model, "confidence": 0.0, "rationale": f"LLM unavailable: {str(e)[:200]}"}
         ok = False
+    if not ok and not v.get("error"):
+        ok, v = _verify_llm(s, v, ok)
     result = dict(s.get("result") or _present(s, ctx))
     note = f"LLM ({v.get('provider')}/{v.get('model')}): {v.get('rationale', '')}"
     if ok:
@@ -304,11 +306,36 @@ def _llm_review(s, cfg, ctx):
             extra.append("LLM says unsupported: " + ", ".join(v["unsupported_codes"]))
         if v.get("em_agree") is False:
             extra.append(f"LLM suggests E/M {v.get('suggested_em')}")
+        for o in (v.get("verification") or {}).get("objections", []):
+            if o["outcome"] != "unresolved":
+                extra.append(f"Independent check ({o['rule']}): LLM objection to {o['code']} {o['outcome']}: {o['reason']}")
         result.update(decision="review", reasons=list(result.get("reasons") or []) + [note] + extra)
+    if ok and (v.get("verification") or {}).get("all_rejected"):
+        result["watch"] = list(result.get("watch") or []) + [
+            f"LLM objection to {o['code']} set aside by rule {o['rule']}: {o['reason']}" for o in v["verification"]["objections"]]
     result["llm"] = v
     if result.get("provenance"):
         result["provenance"] = {**result["provenance"], "llm": {"provider": v.get("provider"), "model": v.get("model")}}
     return {"llm": v, "result": result, "_port": "agree" if ok else "disagree"}
+
+
+def _verify_llm(s, v, ok):
+    """Check the LLM's objections with explicit rules (intelligence/verifier.py). The result is always recorded.
+    Only when CODINGICT_LLM_OBJECTIONS=verified, and every objection was rejected by a rule, does the LLM count as
+    agreeing; by default any objection still sends the claim to a person, as before."""
+    import os
+    from .intelligence.verifier import verify
+    from .llm import injection_signals
+    if injection_signals(s["text"]):
+        return ok, v
+    try:
+        check = verify(s["text"], list(s["rules"]["codes"]), v, s.get("date_of_service"))
+    except Exception as e:  # a verifier fault never lets a claim through
+        return ok, {**v, "verification": {"error": f"{type(e).__name__}"}}
+    v = {**v, "verification": check}
+    if os.environ.get("CODINGICT_LLM_OBJECTIONS", "all").lower() == "verified" and check["all_rejected"]:
+        return True, {**v, "agree_after_verification": True}
+    return ok, v
 
 
 @node("gate.validation", "Validation gate", "logic",

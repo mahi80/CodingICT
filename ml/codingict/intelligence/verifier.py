@@ -1,0 +1,135 @@
+"""Independent verification of the LLM second opinion's objections.
+
+The LLM must not be the only check on its own answer. Each objection it raises ("X is unsupported", "add Y") is put
+to explicit, cited rules over the note and the official code set. A rule may confirm the objection, reject it with the
+reason, or leave it unresolved. Unresolved means a person decides; the verifier never guesses.
+
+Rules (each one narrow, with its source):
+  V1 code set     A suggested code that is not a valid, billable code on the date of service is rejected.
+                  Source: the ICD-10-CM edition for that date (codeset.check).
+  V2 uncertain    A suggested diagnosis the note mentions only with an uncertainty word (probable, possible,
+                  suspected, rule out, likely, questionable, ...) is rejected for outpatient coding.
+                  Source: ICD-10-CM Official Guidelines, Section IV.H.
+  V3 insulin      An objection to Z79.4 is rejected when the note lists insulin among current medications and a
+                  type 2 diabetes code (E11) is on the claim; it is confirmed when only type 1 (E10) is coded.
+                  Source: Official Guidelines I.C.4.a.3 (Z79.4 with type 2 on insulin; not with type 1).
+  V4 as written   A suggestion to replace a proposed code with a sibling in the same category is rejected when the
+                  note states the proposed code's own description word for word ("other diabetic kidney
+                  complication" for E11.29). Source: code to the documented condition; the coder may not infer more.
+Anything else is unresolved. E/M disagreements are always unresolved. V2 is an outpatient rule; the coding flow
+is outpatient professional coding, and inpatient coding would need its own rule (Guidelines II.H).
+"""
+from __future__ import annotations
+
+import re
+
+from ..codes import ICD10
+
+UNCERTAIN = r"(probable|probably|possible|possibly|suspected|suspect|rule out|r/o|likely|questionable|query|consistent with|compatible with|concern for|cannot exclude)"
+_SYNONYMS = {  # plain-language forms a note uses for a few catalogue terms
+    "hypertension": ["hypertension", "high blood pressure", "elevated blood pressure", "htn"],
+    "hyperlipidemia": ["hyperlipidemia", "high cholesterol", "dyslipidemia"],
+    "hypercholesterolemia": ["hypercholesterolemia", "high cholesterol"],
+    "obesity": ["obesity", "obese"],
+    "anemia": ["anemia", "anaemia"],
+    "depression": ["depression", "depressive"],
+}
+_STOP = {"type", "with", "without", "other", "unspecified", "and", "of", "the", "due", "to", "in", "or", "mellitus",
+         "primary", "essential", "current", "long", "term", "use", "chronic", "acute", "disease", "disorder", "stage"}
+
+
+def _terms(code: str) -> list[str]:
+    """Words a note would use for this code's condition, from its catalogue title."""
+    t = ICD10.get(code)
+    if not t:
+        return []
+    words = [w for w in re.findall(r"[a-z]+", t.title.lower()) if w not in _STOP and len(w) > 3]
+    out = []
+    for w in words:
+        out += _SYNONYMS.get(w, [w])
+    return out
+
+
+def _mentions(note: str, term: str) -> list[tuple[int, int]]:
+    return [m.span() for m in re.finditer(r"\b" + re.escape(term) + r"\b", note, re.I)]
+
+
+def _uncertain_only(note: str, terms: list[str]) -> tuple[bool, str]:
+    """True when every mention of the condition carries an uncertainty word in the same clause."""
+    hits = [(t, s) for t in terms for s in _mentions(note, t)]
+    if not hits:
+        return False, ""
+    for t, (a, b) in hits:
+        start = max(note.rfind(".", 0, a), note.rfind("\n", 0, a), note.rfind(";", 0, a)) + 1
+        clause = note[start:b + 40]
+        if not re.search(r"\b" + UNCERTAIN + r"\b", clause[: (a - start) + len(t) + 20], re.I):
+            return False, ""
+    t, (a, b) = hits[0]
+    return True, note[max(0, a - 40):b + 10].strip()
+
+
+def _medication_section(note: str) -> str:
+    m = re.search(r"(medications?|current meds?|rx)\s*:\s*(.+?)(\n[A-Z][A-Z /]{3,}:|\Z)", note, re.I | re.S)
+    return m.group(2) if m else ""
+
+
+def _verdict(objection: str, code: str, outcome: str, rule: str | None, reason: str, quote: str = "") -> dict:
+    return {"objection": objection, "code": code, "outcome": outcome, "rule": rule, "reason": reason, "quote": quote}
+
+
+def verify(note: str, proposed: list[str], llm: dict, date_of_service: str | None = None) -> dict:
+    """Check each objection in an LLM verdict. Returns per-objection outcomes and whether any objection still stands."""
+    proposed = [c.upper() for c in proposed]
+    out: list[dict] = []
+    for code in llm.get("unsupported_codes") or []:
+        if code == "Z79.4":
+            meds = _medication_section(note)
+            if re.search(r"\binsulin\b", meds, re.I) and any(c.startswith("E11") for c in proposed):
+                q = re.search(r"[^;\n]*\binsulin\b[^;\n]*", meds, re.I).group(0).strip()
+                out.append(_verdict("unsupported", code, "rejected", "V3",
+                                    "Insulin is a current medication and type 2 diabetes is coded (Guidelines I.C.4.a.3)", q))
+                continue
+            if any(c.startswith("E10") for c in proposed) and not any(c.startswith("E11") for c in proposed):
+                out.append(_verdict("unsupported", code, "confirmed", "V3", "Z79.4 is not coded with type 1 diabetes"))
+                continue
+        out.append(_verdict("unsupported", code, "unresolved", None, "no rule decides this objection; a coder will"))
+    for code in llm.get("missing_codes") or []:
+        if date_of_service:
+            from ..codeset import check
+            v = check(code, date_of_service)
+            if v.get("valid") is False:
+                out.append(_verdict("missing", code, "rejected", "V1",
+                                    f"{code} is not a valid billable code on {date_of_service} ({v.get('edition')})"))
+                continue
+        terms = _terms(code)
+        unc, quote = _uncertain_only(note, terms) if terms else (False, "")
+        if unc:
+            out.append(_verdict("missing", code, "rejected", "V2",
+                                "The note states this condition only as uncertain; outpatient coding does not code "
+                                "uncertain diagnoses (Guidelines IV.H)", quote))
+            continue
+        siblings = [p for p in proposed if p[:3] == code[:3] and p != code]
+        written = [p for p in siblings if ICD10.get(p) and _as_written(note, p)]
+        if written:
+            p = written[0]
+            out.append(_verdict("missing", code, "rejected", "V4",
+                                f"The note documents {p} as written ({ICD10[p].title.lower()}); another code in the "
+                                f"same category would need documentation the note does not have", _as_written(note, p)))
+            continue
+        out.append(_verdict("missing", code, "unresolved", None, "no rule decides this suggestion; a coder will"))
+    if llm.get("em_agree") is False:
+        out.append(_verdict("em", str(llm.get("suggested_em") or ""), "unresolved", None,
+                            "E/M level disagreements always go to a person"))
+    standing = [o for o in out if o["outcome"] != "rejected"]
+    return {"objections": out, "all_rejected": bool(out) and not standing,
+            "standing": [f"{o['objection']} {o['code']}".strip() for o in standing]}
+
+
+def _as_written(note: str, code: str) -> str:
+    """The phrase of the code's description that the note states, when it is distinctive enough (>= 3 words)."""
+    title = ICD10[code].title.lower()
+    tail = re.sub(r"^(type [12] diabetes mellitus with|.*? with) ", "", title)
+    if len(tail.split()) < 3:
+        return ""
+    m = re.search(re.escape(tail), note, re.I)
+    return note[m.start():m.end()] if m else ""
