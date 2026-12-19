@@ -25,7 +25,7 @@ for name, text in LINES.items():
     out[name] = round(len(a) / sr, 2)
 json.dump(out, open(f"{D}/voice/durations.json", "w"))
 json.dump(LINES, open(f"{D}/lines.done.json", "w"))
-IN = ["cases_in", "bill", "india", "connect_in", "deliver_in", "checks", "smart1", "smart2", "smart3"]
-US = ["build_us", "run", "us", "connect_us", "deliver_us", "checks", "smart1", "smart2", "smart3"]
+IN = ["cases_in", "bill", "india", "connect_in", "deliver_in", "checks", "smart1", "smart2", "smart3", "close"]
+US = ["build_us", "run", "us", "connect_us", "deliver_us", "checks", "smart1", "smart2", "smart3", "close"]
 print(out)
 print("India voice", round(sum(out[n] for n in IN), 1), "s | United States voice", round(sum(out[n] for n in US), 1), "s")

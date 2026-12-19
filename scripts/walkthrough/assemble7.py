@@ -5,13 +5,20 @@ A scene may have several parts in marks.json (the recorder leaves waits out, see
 one caption and one narration line. A take that ran slower than it was paced is sped up, never by more than FASTEST,
 and never so much that the scene ends before its narration.
 
+The film ends on a still, closing_card.png (drawn by card7.py), held under the "close" line: where the product stands.
+
+A part is encoded again only when its cut, speed or caption changed since the last run in the same folder, so a
+changed line or caption costs its own scene and not the whole film.
+
     python3 scripts/walkthrough/assemble7.py /tmp/film7/in /tmp/film7/voice IN /tmp/film7/walkthrough.mp4
 """
 import glob
+import hashlib
 import json
 import os
 import subprocess
 import sys
+from pathlib import Path
 
 D, VOICE, MARKET, OUT = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
 marks = json.load(open(f"{D}/marks.json"))
@@ -29,14 +36,40 @@ CAPTIONS = {
     "connect_us": "Your systems: the practice's EHR sends a note with its own key.",
     "deliver_us": "A coder approves, and the claim goes to your billing system, signed.",
     "checks": "Checks: a blind QA sample, and auto-coded claims checked again.",
-    "smart1": "Three questions for any coding tool.  1  Can you see why?",
-    "smart2": "2  Who decides when the machine is unsure? Here, a person.",
-    "smart3": "3  Can you change the rules yourself? Here, yes.",
+    "smart1": "Three design choices.  1  Every code shows why it was chosen.",
+    "smart2": "2  When the machine is unsure, a person decides.",
+    "smart3": "3  The rules are yours to change.",
+    "close": "CodingICT, as it stands on 19 December 2026.",
 }
 FASTEST = 1.75            # the take runs slower than it is paced, with the camera on; never faster than this
 FONT = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
+CARD = os.path.join(os.path.dirname(os.path.abspath(__file__)), "closing_card.png")
+ENCODE = ["-c:v", "libx264", "-crf", "28", "-preset", "slow", "-tune", "animation", "-pix_fmt", "yuv420p",
+          "-video_track_timescale", "15360"]      # the same for every part, or they cannot be joined without re-encoding
 os.makedirs(f"{D}/scenes", exist_ok=True)
 
+
+def bar(i: int) -> str:
+    """The caption bar under the picture, with scene i's caption."""
+    return (f"pad=1280:800:0:0:color=0x13262a,drawtext=fontfile={FONT}:textfile={D}/scenes/c{i}.txt:fontsize=25:"
+            f"fontcolor=white:x=(w-text_w)/2:y=720+(80-text_h)/2")
+
+
+def encode(out: str, before: list[str], vf: str, after: list[str], made_from: list) -> float:
+    """Make one part, unless the same part was made before in this folder: same command, and the same caption and
+    picture it was `made_from`. Returns its length in seconds."""
+    args = ["ffmpeg", "-v", "error", "-y", *before, "-vf", vf, "-an", *after, *ENCODE]
+    key = json.dumps([args, made_from])
+    made = Path(out + ".key")
+    if not (os.path.exists(out) and made.exists() and made.read_text() == key):
+        subprocess.run([*args, out + ".tmp.mp4"], check=True)
+        os.replace(out + ".tmp.mp4", out)
+        made.write_text(key)
+    return float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", out],
+                                capture_output=True, text=True).stdout)
+
+
+TAKE = [os.path.getsize(raw), int(os.path.getmtime(raw))]      # a new take is a new picture, whatever its name
 scenes = []                                    # [name, [(start, end), ...]] in the order filmed
 for name, a, b in marks:
     if scenes and scenes[-1][0] == name:
@@ -52,20 +85,26 @@ for i, (name, parts) in enumerate(scenes):
     open(f"{D}/scenes/c{i}.txt", "w").write(CAPTIONS[name])
     real = 0.0
     for j, (a, b) in enumerate(parts):
-        vf = (f"setpts=PTS/{speed:.4f},fps=30,pad=1280:800:0:0:color=0x13262a,"
-              f"drawtext=fontfile={FONT}:textfile={D}/scenes/c{i}.txt:fontsize=25:fontcolor=white:x=(w-text_w)/2:y=720+(80-text_h)/2"
-              + (",fade=t=in:st=0:d=0.2" if i and j == 0 else ""))
+        vf = f"setpts=PTS/{speed:.4f},fps=30," + bar(i) + (",fade=t=in:st=0:d=0.2" if i and j == 0 else "")
         out = f"{D}/scenes/s{i:02d}-{name}-{j}.mp4"
-        subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", f"{a:.2f}", "-to", f"{b:.2f}", "-i", raw, "-vf", vf, "-an",
-                        "-t", f"{(b - a) / speed:.3f}", "-c:v", "libx264", "-crf", "28", "-preset", "slow", "-tune", "animation",
-                        "-pix_fmt", "yuv420p", "-video_track_timescale", "15360", out + ".tmp.mp4"], check=True)
-        os.replace(out + ".tmp.mp4", out)
-        real += float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", out],
-                                     capture_output=True, text=True).stdout)
+        real += encode(out, ["-ss", f"{a:.2f}", "-to", f"{b:.2f}", "-i", raw], vf, ["-t", f"{(b - a) / speed:.3f}"],
+                       [CAPTIONS[name], TAKE])
         files.append(out)
     plan.append({"scene": name, "parts": len(parts), "starts": round(at, 3), "length": round(real, 3), "speed": round(speed, 2),
                  "voice": voice[name]})
     at += real
+
+# The closing card: a still held for its line and a breath, under the same bar, encoded like every other part.
+i = len(scenes)
+hold = voice["close"] + 1.9
+Path(f"{D}/scenes/c{i}.txt").write_text(CAPTIONS["close"])
+out = f"{D}/scenes/s{i:02d}-close-0.mp4"
+vf = (f"format=yuv420p,loop=-1:1,trim=duration={hold:.3f}," + bar(i) +
+      f",fade=t=in:st=0:d=0.2,fade=t=out:st={hold - 0.6:.3f}:d=0.6")
+real = encode(out, ["-framerate", "30", "-i", CARD], vf, [], [CAPTIONS["close"], hashlib.sha256(Path(CARD).read_bytes()).hexdigest()])
+files.append(out)
+plan.append({"scene": "close", "parts": 1, "starts": round(at, 3), "length": round(real, 3), "speed": 1.0, "voice": voice["close"]})
+at += real
 json.dump(plan, open(f"{D}/plan.json", "w"), indent=1)
 open(f"{D}/scenes/list.txt", "w").write("".join(f"file '{f}'\n" for f in files))
 subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", f"{D}/scenes/list.txt", "-c", "copy",

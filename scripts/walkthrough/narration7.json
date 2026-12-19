@@ -2,15 +2,16 @@
  "cases_in": "This is CodingICT, set up for India. Start with Cases. Drop in the documents from a hospital visit, Hindi included, and each one is filed with the right patient.",
  "bill": "Bill and policy. The hospital bill is read line by line and checked against the policy: room rent cap, sub-limits, co-pay. Every deduction shows how it was worked out.",
  "india": "The cashless desk times every decision against the I R D A I limits. Open a claim to see the eligibility check, the claim file, and the payment waiting for the bank's confirmation.",
- "connect_in": "Now, your own systems. Each sending system gets a key of its own, and that key can do one thing: send documents. Here the hospital's system posts a note as an H L 7 message. It is read, coded, and waiting for a coder.",
+ "connect_in": "Now, your own systems. Each sending system gets a key of its own, and you can switch that key off at any time. Here the hospital's system posts a note as an H L 7 message. It is read, coded, and waiting for a coder.",
  "deliver_in": "The coder approves it, and the finished claim goes to your billing system: signed, so the receiver can check where it came from, and tried again if the receiver is down. What is not built yet, such as the national claims exchange, says so.",
  "build_us": "This is CodingICT, set up for the United States. A flow is your coding policy: which models read the note, which rules apply, and when a person must look. Test it on the canvas with a sample note.",
  "run": "Run a note through the flow. Each code is linked to the words in the note that support it, and you can see the path the note took, step by step.",
  "us": "U S claims. A coded visit becomes a complete eight thirty-seven P claim. The answers that come back are read and matched, and a denial goes to a work list with its next step: here, an appeal.",
- "connect_us": "Now, your own systems. Each sending system gets a key of its own, and that key can do one thing: send documents. Here the practice's E H R posts a note as an H L 7 message. It is read, coded, and waiting for a coder.",
+ "connect_us": "Now, your own systems. Each sending system gets a key of its own, and you can switch that key off at any time. Here the practice's E H R posts a note as an H L 7 message. It is read, coded, and waiting for a coder.",
  "deliver_us": "The coder approves it, and the finished claim goes to your billing system: signed, so the receiver can check where it came from, and tried again if the receiver is down. The clearinghouse here is a labelled sandbox, and the page says so.",
  "checks": "Quality is checked from outside. Q A draws a blind weekly sample, and every claim coded without a person is checked again, outside the coding path.",
- "smart1": "Many tools promise to code charts with no one involved. Before you trust one, ask three things. One: can you see why each code was chosen? Here, every code shows the words, or the rule, behind it.",
- "smart2": "Two: who decides when the machine is unsure? Here, a person does. The A I second opinion can hold a claim back. It cannot approve one on its own.",
- "smart3": "Three: can you change the rules yourself? Here, the flow is yours to edit. And a new model, payer list or coding convention takes effect only after a second person approves it."
+ "smart1": "Three choices shaped how this is built. One: you can see why each code was chosen. Every code shows the words, or the rule, behind it.",
+ "smart2": "Two: when the machine is unsure, a person decides. The A I second opinion can hold a claim back. It cannot approve one on its own.",
+ "smart3": "Three: the rules are yours to change. The flow is yours to edit, and a new model, payer list or coding convention takes effect only after a second person approves it.",
+ "close": "Everything you have seen runs on synthetic data. It has not been clinically validated, and no hospital system is connected to it yet."
 }
