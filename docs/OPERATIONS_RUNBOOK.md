@@ -231,6 +231,12 @@ that is fixed, and it will be read then.
 `INBOUND_PER_MINUTE` messages a minute. `422` on a file names what is wrong with it. The record of arrivals is on the
 Connections page and in `GET /connections/received`.
 
+A hospital whose system only speaks HL7 v2 over MLLP runs `scripts/integration/mllp_relay.py` in its own network
+(`docs/INTEGRATION_GUIDE.md`, "Sending HL7 v2 over MLLP"). Nothing is set on this server for it: the relay posts to
+`/inbound/documents` with the hospital's key, so its messages show under **Received from your systems** like any
+other. When the hospital reports `AE` acknowledgements, the relay's own log line says why (key refused, server not
+reached, or the status the server answered); `AR` means the message type is not one this server reads.
+
 **A billing system that receives claims**
 
 1. Set `BILLING_WEBHOOK_URL` (https) and `OUTBOX_SIGNING_SECRET` on the API service and restart it. Share the secret

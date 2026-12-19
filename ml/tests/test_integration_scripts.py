@@ -59,6 +59,52 @@ def test_the_file_sender_keeps_the_key_to_https_and_sends_only_the_name_of_the_f
     assert send.MAX_BYTES == intake.MAX_BYTES and send.DOOR == "/inbound/files"
 
 
+@pytest.mark.parametrize("name, code", [("send_document", 301), ("send_document", 302), ("send_document", 303),
+                                        ("send_file", 302), ("send_file", 307)])
+def test_a_sender_does_not_follow_a_redirect_with_the_key(name, code, tmp_path, monkeypatch, capsys):
+    """urllib repeats a redirected POST as a GET at the new address, with the Authorization header and without the
+    body, and hands back that address's answer: the key would go to another host and the sender would report a
+    document as received that went nowhere."""
+    import http.server
+    seen: list[tuple[str, str | None]] = []
+
+    class Elsewhere(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def _answer(self):
+            seen.append((self.command, self.headers.get("Authorization")))
+            self.send_response(200); self.send_header("content-length", "2"); self.end_headers(); self.wfile.write(b"{}")
+        do_GET = do_POST = _answer
+
+    class Redirects(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_POST(self):
+            self.rfile.read(int(self.headers.get("content-length") or 0))
+            self.send_response(code); self.send_header("Location", f"http://127.0.0.1:{other.server_address[1]}/taken")
+            self.send_header("content-length", "0"); self.end_headers()
+
+    other = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Elsewhere)
+    site = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Redirects)
+    for s in (other, site):
+        threading.Thread(target=s.serve_forever, daemon=True).start()
+    try:
+        send = _load(name)
+        base = f"http://127.0.0.1:{site.server_address[1]}"
+        status, reply = send.send(base, b"MSH|^~\\&|synthetic", "cik_secret")
+        assert status == code and seen == []                                       # reported, not followed
+        assert f"redirects to 127.0.0.1:{other.server_address[1]}" in reply["detail"] and "nothing was sent there" in reply["detail"]
+        doc = tmp_path / "note.hl7"
+        doc.write_bytes(b"MSH|^~\\&|synthetic")
+        monkeypatch.setenv("CODINGICT_KEY", "cik_secret")
+        assert send.main([f"{name}.py", base, str(doc)]) == 1 and seen == []       # and it does not say "received"
+        assert str(code) in capsys.readouterr().out
+    finally:
+        other.shutdown(); site.shutdown(); other.server_close(); site.server_close()
+
+
 def test_the_receiver_checks_what_the_server_signs():
     rx = _load("receive_claims").Receiver("shared-secret")
     body = json.dumps(CLAIM, sort_keys=True).encode()

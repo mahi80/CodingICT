@@ -20,7 +20,7 @@ waits for a setting, and what is not built.
 | Out (US) | Coded claim written back to the EHR | FHIR R4 transaction Bundle to `EHR_FHIR_URL` | Built; needs the address |
 | Out (India) | Payment instructions to a bank | none | Not built: finance pays and confirms with the bank reference |
 | Both (India) | NHCX claim exchange, ABHA | NHCX FHIR profiles | Not built |
-| In | HL7 v2 over MLLP (TCP) | none | Not built: an interface engine forwards the message over HTTPS |
+| In | HL7 v2 over MLLP (TCP) | A relay the hospital runs in its own network (`scripts/integration/mllp_relay.py`): MLLP in, HTTPS out, an HL7 acknowledgement back | Built as a script; the server itself does not listen for MLLP. Tested on synthetic messages, with no hospital system |
 | In | A program reading results or queues | none | Not built: results come back in the reply and as signed claims |
 
 ## Sending documents in
@@ -48,7 +48,9 @@ python3 scripts/integration/send_document.py https://<your site> data/demo/inter
 
 In an interface engine (Mirth Connect, Rhapsody, Cloverleaf, Iguana) this is an HTTP sender: method POST, the address
 above, the `Authorization` header, and the message as the body. The engine keeps listening on MLLP inside the hospital
-network; only the outgoing leg is HTTPS.
+network; only the outgoing leg is HTTPS. Turn off following redirects in the sender, or give it the site's own
+address: a client that follows a redirect can carry the key to the address it is sent to. The sample scripts do not
+follow one.
 
 What the reply means (the full table is in `docs/API_CONTRACTS.md`, section 10a):
 
@@ -73,6 +75,47 @@ identifier (for example MSH-10), and what happened. The note text is kept with i
 this log.
 
 Send test messages only until the deployment is cleared for patient data. The demo deployment is not.
+
+## Sending HL7 v2 over MLLP
+
+A hospital system that cannot post over HTTPS, and has no interface engine to do it, sends through
+`scripts/integration/mllp_relay.py`. The hospital runs it inside its own network, next to the sending system. It
+listens for MLLP, posts each message to `/inbound/documents` with the hospital's key, and answers the sender with an
+HL7 acknowledgement. It needs Python 3.8 or later and nothing else.
+
+```
+export CODINGICT_KEY='cik_...'
+python3 scripts/integration/mllp_relay.py https://<your site>                                        # this machine only, port 2575
+python3 scripts/integration/mllp_relay.py https://<your site> --listen 10.1.2.3:2575 --allow 10.1.2.40
+python3 scripts/integration/mllp_relay.py --send note.hl7 --to 127.0.0.1:2575                        # try it, as a sender would
+```
+
+At the start it tests the key against the server without sending a message, and stops if the key is refused.
+
+| MSA-1 | What it means | What the sender does |
+|---|---|---|
+| `AA` | The server has the message. MSA-3 says `coded`, or `not coded:` and the reason (an inpatient or emergency note, or no note text) | Nothing. Do not send it again. A message that was not coded needs a person: it is listed on the Connections page with the reason, and it is not in any coder's queue |
+| `AR` | The message was refused for what it is: not MDM T02/T04/T06/T08/T10 or ORU R01, not HL7 v2, or over 2 MB | Do not send it again; the answer will be the same |
+| `AE` | Not delivered this time: the server is busy or unreachable, or the key was refused | Send it again later, the same bytes. It is only ever coded once |
+
+Before pointing a feed at it:
+
+- **Send only the message types above.** Every other type (ADT, for example) is answered `AR`, and some sending
+  systems stop their queue at a refused message.
+- **A message sent again must be the same bytes.** The server recognises a repeat by its bytes. A sender that builds
+  the message anew for each attempt, with a new time or control id, gets it coded again.
+- **Set the sender's wait for an acknowledgement to a minute or more.** The server codes the note before it answers.
+- **MLLP has no password and no encryption.** Between the sender and the relay the message travels as on any MLLP
+  link. Run the relay on the sender's own machine (the default listens on that machine only), or on the same
+  protected network, and name the machines that may send with `--allow`; the relay does not start on a network
+  address without it. TLS on the MLLP side is not built. From the relay to the server it is HTTPS.
+- **The relay keeps nothing.** A message is in memory until the server answers. The log has one line a message: time,
+  sender's address, control id (MSH-10), size, answer. It never has the message or a reason that could quote it.
+- **Keep it running** with the machine's service manager, with the key in a file only that service's user can read.
+  Stopping it while a message is on its way is safe: the sender gets no acknowledgement and sends again.
+- Acknowledgements are in HL7's original mode only. Batches (FHS/BHS) are not read. `--idle` (300 seconds) is how
+  long a silent connection stays open, `--connections` (8) how many senders at once, and an outgoing proxy is taken
+  from `HTTPS_PROXY`.
 
 ## Sending scans and files in
 

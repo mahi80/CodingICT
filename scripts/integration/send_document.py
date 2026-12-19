@@ -36,14 +36,33 @@ def address(base: str) -> str:
     return f"{u.scheme}://{u.netloc}{DOOR}"
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """A redirect is not followed. urllib would repeat the request at the new address with the key in it and
+    without the document, and report that address's answer as if it were the server's. The server's own address answers
+    directly, so a redirect means the address given is not the site's own."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+_open = urllib.request.build_opener(_NoRedirect).open
+
+
+def _redirected(e: urllib.error.HTTPError) -> dict:
+    to = urllib.parse.urlsplit(e.headers.get("Location") or "").netloc[:80] or "another address"
+    return {"detail": f"the address redirects to {to}; nothing was sent there. Use the site's own address"}
+
+
 def send(base: str, document: bytes, key: str, fmt: str | None = None, timeout: float = 120.0) -> tuple[int, dict]:
     url = address(base) + (f"?format={urllib.parse.quote(fmt)}" if fmt else "")
     req = urllib.request.Request(url, data=document, method="POST",
                                  headers={"Authorization": f"Bearer {key}", "Content-Type": "application/octet-stream"})
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as r:
+        with _open(req, timeout=timeout) as r:
             return r.status, json.loads(r.read() or b"{}")
     except urllib.error.HTTPError as e:
+        if 300 <= e.code < 400:
+            return e.code, _redirected(e)
         raw = e.read()
         try:
             return e.code, json.loads(raw or b"{}")

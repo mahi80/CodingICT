@@ -45,11 +45,30 @@ def request(base: str, data: bytes, key: str, name: str = "") -> urllib.request.
     return urllib.request.Request(address(base), data=data, method="POST", headers=headers)
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """A redirect is not followed. urllib would repeat the request at the new address with the key in it and
+    without the file, and report that address's answer as if it were the server's. The server's own address answers
+    directly, so a redirect means the address given is not the site's own."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+_open = urllib.request.build_opener(_NoRedirect).open
+
+
+def _redirected(e: urllib.error.HTTPError) -> dict:
+    to = urllib.parse.urlsplit(e.headers.get("Location") or "").netloc[:80] or "another address"
+    return {"detail": f"the address redirects to {to}; nothing was sent there. Use the site's own address"}
+
+
 def send(base: str, data: bytes, key: str, name: str = "", timeout: float = 300.0) -> tuple[int, dict]:
     try:
-        with urllib.request.urlopen(request(base, data, key, name), timeout=timeout) as r:
+        with _open(request(base, data, key, name), timeout=timeout) as r:
             return r.status, json.loads(r.read() or b"{}")
     except urllib.error.HTTPError as e:
+        if 300 <= e.code < 400:
+            return e.code, _redirected(e)
         raw = e.read()
         try:
             return e.code, json.loads(raw or b"{}")
