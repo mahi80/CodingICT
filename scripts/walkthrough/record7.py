@@ -1,8 +1,10 @@
 """Two how-to walkthroughs (v7), one per market, each filmed in one take from a PRODUCTION build of the app.
 
 India:          Cases, Bill and policy, Cashless claims, your systems (a note arrives, the claim goes out), Checks,
-                and three questions to ask of any tool that codes charts without people.
-United States:  Build a flow, Run notes, US claims, your systems, Checks, and the same three questions.
+                and three design choices, each shown on a screen: every code shows why, a person decides when the
+                machine is unsure, the rules are yours to change.
+United States:  Build a flow, Run notes, US claims, your systems, Checks, and the same three choices.
+Both end on a still that assemble7.py adds: where the product stands.
 
 What it is filmed against (see seed7.py, replay_llm.py and prepare.sh beside this file):
 - the backend on :8000 with a throw-away CODINGICT_ARTIFACTS and the market set, seeded by seed7.py; synthetic data only;
@@ -304,11 +306,11 @@ def checks(pg):
 
 
 def smart(pg, finalized):
-    """Three questions to ask of any tool that codes charts with no one involved, each answered on a screen."""
+    """Three design choices, each shown on a screen: why a code was chosen, who decides, who may change the rules."""
     pg.goto(BASE + f"/queue?id={finalized}"); pg.wait_for_timeout(2200)
     bring(pg, pg.get_by_text("ICD-10-CM codes").last, top=110)
     scene("smart1")
-    pg.wait_for_timeout(2600)                             # the question is asked before anything moves
+    pg.wait_for_timeout(2600)                             # the line begins before anything moves
     for title in ("Type 2 diabetes mellitus with other diabetic kidney complication", "Chronic kidney disease, stage 3a",
                   "Long term (current) use of insulin"):
         row = pg.get_by_text(title).first

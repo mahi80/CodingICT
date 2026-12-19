@@ -1,0 +1,34 @@
+<!doctype html>
+<!-- The closing card of the two walkthrough films: where the product stands, said in the app's own note view.
+     Drawn at 1280 x 720 (the film adds its caption bar underneath). card7.py turns it into closing_card.png.
+     The fonts are the app's own, read from web/node_modules (run `npm ci` in web/ first); none is kept in this folder. -->
+<html lang="en"><head><meta charset="utf-8">
+<style>
+@font-face { font-family: "SG"; src: url("../../web/node_modules/@fontsource-variable/schibsted-grotesk/files/schibsted-grotesk-latin-wght-normal.woff2") format("woff2"); font-weight: 100 900; }
+@font-face { font-family: "JB"; src: url("../../web/node_modules/@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2") format("woff2"); font-weight: 100 800; }
+* { box-sizing: border-box; margin: 0; }
+html, body { width: 1280px; height: 720px; background: #f3f5f2; color: #13262a; font-family: "SG", sans-serif; -webkit-font-smoothing: antialiased; }
+main { padding: 78px 0 0 128px; width: 1150px; }
+.brand { display: flex; align-items: center; gap: 14px; font-weight: 700; font-size: 27px; letter-spacing: -0.02em; }
+.mark { width: 40px; height: 40px; border-radius: 10px; background: #0e5a54; color: #fff; display: grid; place-items: center; }
+.sub { color: #51666a; font-size: 18px; margin: 8px 0 0 54px; }
+h1 { font-size: 58px; line-height: 1.04; letter-spacing: -0.035em; font-weight: 700; margin-top: 64px; }
+.note { margin-top: 34px; background: #fff; border: 1px solid #d9dfdb; border-radius: 12px; padding: 26px 32px; width: 900px;
+        font-family: "JB", monospace; font-size: 25px; line-height: 1.9; box-shadow: 0 1px 2px rgba(19,38,42,.06), 0 4px 14px rgba(19,38,42,.05); }
+.note div { display: grid; grid-template-columns: 236px 1fr; }
+.note b { font-weight: 500; color: #51666a; }
+.note mark { background: #f6d34a; color: #13262a; padding: 2px 7px; border-radius: 4px; }
+.when { margin-top: 40px; font-size: 22px; color: #51666a; }
+</style></head>
+<body><main>
+  <div class="brand"><span class="mark"><svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7"/></svg></span>CodingICT</div>
+  <div class="sub">Autonomous medical coding</div>
+  <h1>Where this stands</h1>
+  <div class="note">
+    <div><b>STAGE:</b><span>working prototype</span></div>
+    <div><b>DATA:</b><span><mark>synthetic only</mark></span></div>
+    <div><b>VALIDATION:</b><span><mark>not clinically validated</mark> yet</span></div>
+    <div><b>CONNECTIONS:</b><span><mark>no hospital system</mark> connected yet</span></div>
+  </div>
+  <div class="when">As of 19 December 2026</div>
+</main></body></html>

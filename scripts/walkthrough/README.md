@@ -2,13 +2,21 @@
 
 Two films play side by side on the welcome page, one per market:
 
-- `web/public/walkthrough.mp4`: India (v7, 18 Dec 2026, 1 min 54 s)
-- `web/public/walkthrough-us.mp4`: United States (v7, 18 Dec 2026, 1 min 58 s)
+- `web/public/walkthrough.mp4`: India (v7, filmed 18 Dec 2026, 1 min 58 s)
+- `web/public/walkthrough-us.mp4`: United States (v7, filmed 18 Dec 2026, 2 min 2 s)
 
 Each is a screen recording of the app itself, filmed in one take, not an animation. Both end with the same three
-questions to ask of any tool that codes charts without people, each answered on a screen of this app. The films make
-no accuracy claim and compare with no named product: there is no evidence on the same independently adjudicated cases
-to compare with.
+design choices, each shown on a screen of this app, and then a still that says where the product stands: a working
+prototype, on synthetic data only, not clinically validated, with no hospital system connected. The films make no
+accuracy claim and compare with no product, named or unnamed: there is no evidence on the same independently
+adjudicated cases to compare with.
+
+On 19 Dec 2026 the ending was changed without filming again. It used to open with "Many tools promise to code charts
+with no one involved. Before you trust one, ask three things", which pointed at other products; it now describes this
+one. The line about a sending system's key no longer says the key "can do one thing", because since that day a key
+can also ask what became of the messages it sent. Five lines were spoken again, three captions changed, and the
+closing still was added. The screens are as they were on 18 Dec: the Connections page in the films still says that
+MLLP and reading results back are not built, which was true then.
 
 | India | United States |
 |---|---|
@@ -18,7 +26,8 @@ to compare with.
 | Your systems: the hospital's system sends a note with its own key | Your systems: the practice's EHR sends a note with its own key |
 | A coder approves; the claim goes to the billing system, signed | The same |
 | Checks: blind QA sample, auto-coded claims checked again | The same |
-| Three questions: can you see why, who decides, can you change the rules | The same |
+| Three design choices: every code shows why, a person decides when unsure, the rules are yours | The same |
+| Where this stands: prototype, synthetic data, not validated, no hospital system connected | The same |
 
 ## What they are filmed against
 
@@ -55,7 +64,10 @@ person decides". No answer was written by hand, and the showcase comes out local
 1. Voice (kokoro-onnx, model files under `/tmp/tts`):
    `mkdir -p /tmp/film7/voice && cp scripts/walkthrough/narration7.json /tmp/film7/lines.json`, then
    `python3 scripts/walkthrough/voice7.py /tmp/film7`. It writes one WAV per line and their lengths.
-2. For each market (India shown; use `US`, `work-us`, `us` and `walkthrough-us.mp4` for the other):
+2. The closing still, when its words changed: `python3 scripts/walkthrough/card7.py` draws `closing_card.html` into
+   `closing_card.png` with the app's own fonts (`npm ci` in `web/` first). Its words, the "close" line in
+   `narration7.json` and the "close" caption in `assemble7.py` say the same thing; change them together.
+3. For each market (India shown; use `US`, `work-us`, `us` and `walkthrough-us.mp4` for the other):
    - `PY=<python with the backend's packages> scripts/walkthrough/prepare7.sh /tmp/film7/work-in IN build`
    - `python3 scripts/walkthrough/record7.py /tmp/film7/in /tmp/film7/voice/durations.json IN /tmp/film7/work-in/key.txt`
    - `python3 scripts/walkthrough/assemble7.py /tmp/film7/in /tmp/film7/voice IN web/public/walkthrough.mp4`
@@ -67,5 +79,10 @@ A take, or a rehearsal, changes the workspace (a document is sent, a review is a
 Each scene lasts at least as long as its narration. Waits inside a scene (a page loading, the billing system
 answering) are left out of the film; `assemble7.py` joins the parts under one caption, speeds a slow take up by at most
 1.75 times, and adds the sound without touching the picture.
+
+To change a line or a caption without filming again, change it, run the voice step, and run `assemble7.py` for each
+market on the same folders: only the scenes that changed are encoded again. The take itself (`raw/` and `marks.json`
+under `/tmp/film7/in` and `/tmp/film7/us`) is not kept in this repository, so once those folders are gone a change
+needs a new take.
 
 `record.py` to `record5.py` are earlier films, kept for reference.
