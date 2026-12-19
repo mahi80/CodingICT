@@ -110,6 +110,26 @@ jobs:
         run: |
           npm ci
           npm audit --audit-level=high
+      # A list of every package each service is built from (CycloneDX), kept with the run for 90 days. The Python
+      # list is of this job's environment, which installs what the image installs plus the test and audit tools.
+      - name: Bill of materials
+        run: |
+          IGNORE=$(grep -oE '^[A-Z]+-[A-Za-z0-9-]+' security/audit-exceptions.txt | sed 's/^/--ignore-vuln /' | tr '\n' ' ')
+          (cd ml && pip-audit --skip-editable --progress-spinner off $IGNORE -f cyclonedx-json -o ../sbom-api.cdx.json)
+          (cd web && npm sbom --sbom-format cyclonedx --omit dev > ../sbom-web.cdx.json)
+          python - <<'PY'
+          import json
+          for name in ("sbom-api.cdx.json", "sbom-web.cdx.json"):
+              d = json.load(open(name))
+              assert d["bomFormat"] == "CycloneDX" and len(d["components"]) > 20, name
+              print(name, len(d["components"]), "components")
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sbom-${{ github.sha }}
+          path: sbom-*.cdx.json
+          retention-days: 90
+          if-no-files-found: error
   web:
     runs-on: ubuntu-latest
     defaults: { run: { working-directory: web } }

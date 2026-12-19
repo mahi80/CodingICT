@@ -23,7 +23,7 @@ Everything measured so far is synthetic. Nothing here claims real-world accuracy
 | 14 | Modifier logic checked against documentation support | §26.1 | Partial (NCCI modifier indicators only) |
 | 15 | Pre-bill claim completeness check (unbilled services, missing fields) | Optum Claims Manager | Partial (`missing` list on FHIR/X12) |
 | 16 | Model registry, signed artifacts, shadow/canary, rollback | §16 | Partial (flow versions, shadow flow) |
-| 17 | SBOM, dependency scanning, signed images | §15 | Open (versions are pinned) |
+| 17 | SBOM, dependency scanning, signed images | §15 | Partial: every CI run fails on a known vulnerability (pip-audit, npm audit) and, since 19 Dec, keeps a CycloneDX list of each service's packages for 90 days (`sbom-<commit>`). Open: the lists are of the CI environment, not read out of the deployed image; images are built by the host and not signed |
 | 18 | Backup/restore drill with RTO/RPO written down | §16 | Partial. The drill ran with its database leg on 19 Dec 2026 (development machine, synthetic data; the restored copy compared row for row with the source), and the targets are written in `policies/business-continuity.md`. Open: backups are not scheduled and no off-platform store is chosen (owner); no drill on the production host; no restore time measured |
 | 19 | Two-domain multi-tenant test in production, cross-tenant red-team set | §15.1 | Partial (T-007 passes locally) |
 | 20 | Date-of-service-aware code sets (e.g. L30.81 and L30.89 valid from 2027-04-01) | §12 | Partly done: edition lookup by service date + /codeset/check; only FY2027 is loaded, FY2026 must be fetched |
