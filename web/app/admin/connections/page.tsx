@@ -131,10 +131,10 @@ function Keys({ onChange, arrivals }: { onChange: () => void; arrivals: number }
       <div>
         <h2 style={{ margin: 0 }}>Systems that send documents and files</h2>
         <p className="muted small" style={{ margin: "4px 0 0", maxWidth: 780 }}>
-          Give each sending system a key of its own. A key can post to the two addresses below and do nothing else: it
-          cannot read, approve or change anything. A document is coded like a note a person runs. A file is checked,
-          read and filed with its patient, like an upload on the Cases page. Send test data only until this deployment
-          is cleared for patient data.
+          Give each sending system a key of its own. A key can post to the two addresses below and ask what became
+          of what it sent (GET /inbound/messages). It cannot read anything else, approve or change anything. A document
+          is coded like a note a person runs. A file is checked, read and filed with its patient, like an upload on the
+          Cases page. Send test data only until this deployment is cleared for patient data.
         </p>
       </div>
       <div className="row" style={{ flexWrap: "wrap", gap: 8, alignItems: "center" }}>

@@ -265,7 +265,8 @@ Connections page. Code: `ml/codingict/integrations.py`, `ml/codingict/inbound_ap
   is stored, so it cannot be read back from the server, the database or a backup. A lost key is revoked and replaced.
 - **It opens the door and nothing else.** The API lets `/inbound/*` past the role check only to run its own key
   check; with a key and no signed-in person, every other path answers 403, the people's upload path included. A key
-  cannot read, approve or change anything.
+  cannot approve or change anything, and the only thing it can read is what became of the messages it sent itself
+  (below).
 - **It belongs to one workspace.** The key names its workspace, and that name is believed only if the workspace holds
   the key. A name that only appears in a key never creates a workspace.
 - **One answer for every bad key.** Missing, malformed, unknown, revoked or another workspace's: `401`, the same body,
