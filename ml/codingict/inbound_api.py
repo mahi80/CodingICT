@@ -3,7 +3,10 @@
 POST /inbound/documents   body: one FHIR R4, HL7 v2 or C-CDA document, as it is
 POST /inbound/files       body: one scan or file (PDF, image, Word, text), as it is
                           header x-file-name: its name, percent-encoded (optional)
-both                      header x-integration-key: a key made on the Connections page (see integrations.py)
+GET  /inbound/messages        the messages this key sent, newest first (?limit=, ?before=<received>)
+GET  /inbound/messages/{id}   one of them, as it stands now: the encounter's present status and, once a claim is
+                              final, its codes. Never the note, never another key's message (404, as for no message)
+all                       header x-integration-key: a key made on the Connections page (see integrations.py)
 
 The web service puts these at https://<site>/inbound/... and passes on `Authorization: Bearer <key>`; the API itself
 is not on the internet. The key is the only credential: there is no signed-in person, so the key decides the
@@ -277,3 +280,60 @@ async def files(request: Request, x_integration_key: str | None = Header(default
                                  f"file is larger than {MAX_BYTES // (1024 * 1024)} MB",
                                  "the body is empty: send the file itself as the body")
     return await _once(s, key, data, _file_work, file_name(x_file_name))
+
+
+# --------------------------------------------------------------------------- reading results back
+PUBLIC = ("id", "received", "bytes", "sha256", "format", "document_type", "source_ref", "status", "reason")
+
+
+async def _reader(token: str | None) -> tuple[integrations.Integrations, dict]:
+    """The key and the pace, for a request that carries no body. Reading counts towards the same pace as sending."""
+    s, key = await run_in_threadpool(_door, token)
+    wait = _wait(key["id"], time.time())
+    if wait > 0:
+        raise HTTPException(429, f"more than {per_minute()} requests a minute from this key; slow down",
+                            headers={"Retry-After": str(math.ceil(wait))})
+    return s, key
+
+
+def _now(row: dict) -> dict:
+    """A message as it stands now. The stored row says what happened when it arrived; an encounter moves on after
+    that (a coder approves, edits or sends a query), so its status is read afresh. Codes are given only from a final
+    claim: what was proposed on arrival is in the reply the sender already has, and is not a result."""
+    out = {k: row[k] for k in PUBLIC}
+    reply = row.get("reply") or {}
+    if reply.get("cases"):
+        out["cases"] = [{k: c.get(k) for k in ("case_id", "pages", "matched_by", "new")} for c in reply["cases"]]
+    eid = row.get("encounter_id")
+    if eid:
+        from .api import ws
+        try:
+            view = ws().view(eid) or {}
+        except Exception as e:  # noqa: BLE001  the record of the message still answers; never the note in a log
+            logger.error("inbound message %s: encounter could not be read: %s", row["id"], type(e).__name__)
+            view = {}
+        claim = view.get("claim") or None
+        out["encounter"] = {"encounter_id": eid, "status": view.get("status"), "finalized": bool(claim)}
+        if claim:
+            out["claim"] = {"icd10": [c["code"] for c in claim.get("icd10") or [] if c.get("code")],
+                            "em": (claim.get("em") or {}).get("code"), "source": claim.get("source"),
+                            "finalized_at": claim.get("finalized_at")}
+    return out
+
+
+@router.get(integrations.RESULTS)
+async def sent(limit: int = 50, before: float | None = None,
+               x_integration_key: str | None = Header(default=None)) -> dict:
+    s, key = await _reader(x_integration_key)
+    rows = await run_in_threadpool(s.sent_by, key["id"], limit, before)
+    return {"messages": [{k: r[k] for k in (*PUBLIC, "encounter_id")} for r in rows],
+            "note": "status is what happened on arrival; GET " + integrations.RESULTS + "/{id} says how a message stands now"}
+
+
+@router.get(integrations.RESULTS + "/{mid}")
+async def sent_message(mid: str, x_integration_key: str | None = Header(default=None)) -> dict:
+    s, key = await _reader(x_integration_key)
+    row = await run_in_threadpool(s.sent_one, key["id"], mid) if integrations.MESSAGE_ID.fullmatch(mid) else None
+    if row is None:
+        raise HTTPException(404, "no such message from this key")
+    return await run_in_threadpool(_now, row)

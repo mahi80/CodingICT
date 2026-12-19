@@ -287,6 +287,11 @@ Connections page. Code: `ml/codingict/integrations.py`, `ml/codingict/inbound_ap
   a 1.5 MB archive (a 400 MB body) peaked at 1.1 GB. The check goes by the sizes the archive declares, which is all
   the reader will unpack, and it applies to a person's upload as well as a system's. The limit on the text is the
   one a plain text file has.
+- **A key reads back only what it sent.** `GET /inbound/messages` answers from the rows of that key; an id of
+  another key's message answers 404, the same as an id that never existed. The answer has the status, the
+  encounter's present status and, once final, the claim's codes: never the note, the reviewer's words or a patient
+  detail. So a key that leaks shows the codes of the documents that system sent, and no one else's; revoking it
+  stops reading at once (`test_inbound_door.py`).
 - **The MLLP relay runs in the hospital's network, not here** (`scripts/integration/mllp_relay.py`). It holds the
   hospital's key, so whatever reaches it is sent on as that hospital: it listens on its own machine only unless the
   machines that may send are named, takes at most 8 connections and 2 MB a message, keeps no message on disk and

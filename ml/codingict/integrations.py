@@ -3,7 +3,8 @@
 A hospital's interface engine, an EHR or a TPA's portal cannot sign in as a person. Each gets a key of its own, made
 by an admin, that opens the door for sending systems and nothing else: POST /inbound/documents for clinical documents
 sent as messages, POST /inbound/files for scans and files. A key is not a user. It cannot read the queue, change a
-flow or approve anything. A document it posts goes through the same coding flow, checks and review as a note a
+flow or approve anything. It can ask what became of the messages it sent itself (GET /inbound/messages), and of no
+others: not another key's, not a person's. A document it posts goes through the same coding flow, checks and review as a note a
 person runs; a file it posts goes through the same checks and is filed in its patient's case as an upload on the
 Cases page is.
 
@@ -42,6 +43,8 @@ MAX_ACTIVE = 20                  # keys in use per workspace: one per sending sy
 STALE_SECONDS = 600              # a message still marked "received" after this long was cut short; a resend redoes it
 DOOR = "/inbound/documents"      # clinical documents sent as messages: HL7 v2, FHIR R4, C-CDA
 FILE_DOOR = "/inbound/files"     # scans and files: PDF, images, Word, text
+RESULTS = "/inbound/messages"    # what became of the messages a key sent: that key reads its own, nothing else
+MESSAGE_ID = re.compile(r"in-[0-9a-f]{16}")
 _NO_KEY = "0" * 64
 
 KEY_COLUMNS = "id, name, created, created_by, revoked, revoked_by, last_used, uses"
@@ -173,6 +176,19 @@ class Integrations:
             filed = (json.loads(r[-1]) if r[-1] else {}).get("cases") or []
             out.append({**self._message(r[:-1]), "cases": [c["case_id"] for c in filed if c.get("case_id")]})
         return out
+
+    def sent_by(self, key_id: str, limit: int = 50, before: float | None = None) -> list[dict]:
+        """The messages one key sent, newest first; `before` (a `received` time) pages back. No other key's rows."""
+        rows = self.db.execute(
+            f"SELECT {MESSAGE_COLUMNS} FROM inbound_messages WHERE key_id=? AND received<? ORDER BY received DESC LIMIT ?",
+            (key_id, float(before) if before is not None else 1e18, min(max(int(limit), 1), 100))).fetchall()
+        return [self._message(r) for r in rows]
+
+    def sent_one(self, key_id: str, mid: str) -> dict | None:
+        """One message with the reply its sender was given, when this key sent it; None otherwise, whatever the reason."""
+        r = self.db.execute(f"SELECT {MESSAGE_COLUMNS}, reply FROM inbound_messages WHERE id=? AND key_id=?",
+                            (mid, key_id)).fetchone()
+        return {**self._message(r[:-1]), "reply": json.loads(r[-1]) if r[-1] else None} if r else None
 
     def summary(self, now: float | None = None) -> dict:
         """For the Connections page: keys in use, and what has come through the door."""
