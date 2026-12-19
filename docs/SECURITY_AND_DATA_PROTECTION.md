@@ -349,3 +349,14 @@ erasure was undone, and the sweep, which goes by readings not yet erased, never 
 that the retention sweep removed is refused too. Whether such a document may come back when it arrives again is an
 open decision (`docs/TODO.md`, the owner's list). The entry for the document in its case (file name, and the patient
 details read from it) is not removed by erasing the document.
+
+## Packages the services are built from
+
+Every CI run (`dependency-audit` in `.github/workflows/ci.yml`) fails when a package of the API or the web app has a
+known vulnerability (`pip-audit`; `npm audit` at high and critical). An accepted exception is a line in
+`security/audit-exceptions.txt` with a reason and a review date. The same job writes a CycloneDX list of each
+service's packages and keeps it with the run for 90 days, as the artifact `sbom-<commit>`: `sbom-api.cdx.json` and
+`sbom-web.cdx.json`.
+
+Limits, stated plainly: the Python list is of the CI environment (what the image installs, plus the test and audit
+tools), not read out of the deployed image. The host builds the images; they are not signed.
