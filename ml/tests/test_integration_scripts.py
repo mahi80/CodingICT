@@ -60,7 +60,7 @@ def test_the_file_sender_keeps_the_key_to_https_and_sends_only_the_name_of_the_f
 
 
 @pytest.mark.parametrize("name, code", [("send_document", 301), ("send_document", 302), ("send_document", 303),
-                                        ("send_file", 302), ("send_file", 307)])
+                                        ("send_file", 302), ("send_file", 307), ("read_results", 302)])
 def test_a_sender_does_not_follow_a_redirect_with_the_key(name, code, tmp_path, monkeypatch, capsys):
     """urllib repeats a redirected POST as a GET at the new address, with the Authorization header and without the
     body, and hands back that address's answer: the key would go to another host and the sender would report a
@@ -85,6 +85,7 @@ def test_a_sender_does_not_follow_a_redirect_with_the_key(name, code, tmp_path, 
             self.rfile.read(int(self.headers.get("content-length") or 0))
             self.send_response(code); self.send_header("Location", f"http://127.0.0.1:{other.server_address[1]}/taken")
             self.send_header("content-length", "0"); self.end_headers()
+        do_GET = do_POST
 
     other = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Elsewhere)
     site = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Redirects)
@@ -93,6 +94,10 @@ def test_a_sender_does_not_follow_a_redirect_with_the_key(name, code, tmp_path, 
     try:
         send = _load(name)
         base = f"http://127.0.0.1:{site.server_address[1]}"
+        if name == "read_results":
+            status, reply = send.read(base, "cik_secret")
+            assert status == code and seen == [] and "redirects to" in reply["detail"]
+            return
         status, reply = send.send(base, b"MSH|^~\\&|synthetic", "cik_secret")
         assert status == code and seen == []                                       # reported, not followed
         assert f"redirects to 127.0.0.1:{other.server_address[1]}" in reply["detail"] and "nothing was sent there" in reply["detail"]
@@ -147,3 +152,21 @@ def test_a_claim_sent_from_the_outbox_arrives_signed_over_http(tmp_path):
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_the_reader_keeps_the_key_to_https_and_asks_only_for_a_message_id(monkeypatch, capsys):
+    from codingict import integrations
+    read = _load("read_results")
+    assert read.address("https://codingict.example/") == "https://codingict.example/inbound/messages"
+    assert read.address("http://localhost:3100", "in-0123456789abcdef") == "http://localhost:3100/inbound/messages/in-0123456789abcdef"
+    for bad in ("http://codingict.example", "ftp://codingict.example", ""):
+        with pytest.raises(ValueError):
+            read.address(bad)
+    for not_an_id in ("../encounters", "in-123", "enc-1?x=1", "in-0123456789abcdef/../../x"):
+        with pytest.raises(ValueError):
+            read.address("https://codingict.example", not_an_id)
+    assert read.RESULTS == integrations.RESULTS and read.MESSAGE_ID.pattern == integrations.MESSAGE_ID.pattern
+    assert read.main(["read_results.py"]) == 1
+    monkeypatch.setenv("CODINGICT_KEY", "cik_x")
+    assert read.main(["read_results.py", "https://codingict.example", "../encounters"]) == 1   # nothing is sent
+    assert "message id" in capsys.readouterr().err

@@ -308,3 +308,75 @@ def test_a_real_message_goes_through_the_coding_flow_as_the_sending_system(tmp_p
         assert len([e for e in c.get("/encounters?limit=50").json()["items"]]) == 1          # coded once
     finally:
         api.ws.cache_clear(); integrations.store_for.cache_clear(); inbound_api._HITS.clear()
+
+
+# --------------------------------------------------------------------------- reading results back
+def _read(c: TestClient, key: str | None, path: str = "", **headers):
+    return c.get("/inbound/messages" + path, headers={**({"x-integration-key": key} if key else {}), **headers})
+
+
+def test_a_key_reads_back_what_became_of_its_own_messages_and_no_others(door):
+    mine, other = _key(door)["key"], _key(door, "Lab system")["key"]
+    first = _send(door, mine).json()
+    second = _send(door, mine, HL7.replace(b"MSG0001", b"MSG0002")).json()
+    theirs = _send(door, other, HL7.replace(b"MSG0001", b"MSG0003")).json()
+    listed = _read(door, mine).json()["messages"]
+    assert [m["id"] for m in listed] == [second["id"], first["id"]]                       # newest first, only its own
+    assert listed[1]["source_ref"] == "MSG0001" and listed[1]["status"] == "coded" and listed[1]["bytes"] == len(HL7)
+    assert set(listed[0]) == {*inbound_api.PUBLIC, "encounter_id"}                         # no key id, no reply, no name
+    assert [m["id"] for m in _read(door, mine, "?limit=1").json()["messages"]] == [second["id"]]
+    assert [m["id"] for m in _read(door, mine, f"?before={listed[0]['received']}").json()["messages"]] == [first["id"]]
+    assert [m["id"] for m in _read(door, other).json()["messages"]] == [theirs["id"]]
+    one = _read(door, mine, "/" + first["id"])
+    assert one.status_code == 200 and one.json()["id"] == first["id"] and one.json()["encounter"]["finalized"] is False
+    assert "claim" not in one.json() and "reply" not in one.json() and "hypertension" not in one.text.lower()
+    gone = _read(door, mine, "/" + theirs["id"])                                           # another key's message
+    never = _read(door, mine, "/in-0000000000000000")
+    assert gone.status_code == never.status_code == 404 and gone.json() == never.json()   # told apart by nothing
+    for bad in ("/enc-0001", "/in-XYZ", "/in-0000000000000000'--"):
+        assert _read(door, mine, bad).status_code == 404
+    assert _read(door, None).status_code == 401 and _read(door, mine[:-1] + ("0" if mine[-1] != "0" else "1")).status_code == 401
+    assert _read(door, None, "/" + first["id"]).status_code == 401
+    kid = integrations.parse(mine)[1]
+    door.post(f"/connections/keys/{kid}/revoke")
+    assert _read(door, mine).status_code == 401 and _read(door, mine, "/" + first["id"]).status_code == 401
+    assert door.post("/inbound/messages", headers={"x-integration-key": other}).status_code == 405   # reading only
+
+
+def test_the_result_follows_the_encounter_and_gives_codes_only_from_a_final_claim(door, tmp_path, monkeypatch):
+    shutil.copytree(Path(__file__).resolve().parents[2] / "artifacts" / "models", tmp_path / "models")
+    market.set_market(tmp_path, "US", "admin@x.test")
+    api.ws.cache_clear()
+    monkeypatch.setattr(interop_api, "code_document", CODE_DOCUMENT)                       # the real flow
+    key = _key(door)["key"]
+    sent = _send(door, key).json()
+    assert sent["status"] == "coded"
+    eid = sent["encounter"]["encounter_id"]
+    before = _read(door, key, "/" + sent["id"]).json()
+    view = door.get(f"/encounters/{eid}").json()
+    assert before["encounter"] == {"encounter_id": eid, "status": view["status"], "finalized": bool(view.get("claim"))}
+    if not view.get("claim"):                                                              # waits for a coder: no codes yet
+        assert "claim" not in before
+        done = door.post(f"/encounters/{eid}/review", json={"action": "edit", "codes": ["E11.9"], "em": "99212",
+                                                            "reason": "model_error", "note": "checked"})
+        assert done.status_code == 200, done.text
+        view = door.get(f"/encounters/{eid}").json()
+    after = _read(door, key, "/" + sent["id"]).json()
+    assert view["status"] == "finalized" and after["encounter"] == {"encounter_id": eid, "status": "finalized", "finalized": True}
+    assert after["claim"]["icd10"] == [c["code"] for c in view["claim"]["icd10"]] and after["claim"]["em"] == view["claim"]["em"]["code"]
+    assert set(after["claim"]) == {"icd10", "em", "source", "finalized_at"}                # no note, no reviewer's words
+    assert "checked" not in str(after) and "Assessment" not in str(after) and "text" not in after
+    assert _read(door, key).json()["messages"][0]["status"] == "coded"                     # the list: as it was on arrival
+
+
+def test_reading_counts_towards_the_same_pace_and_a_key_is_still_not_a_person(signed, monkeypatch):
+    web = {"x-backend-token": "tok"}
+    key = _key(signed, headers={**web, "x-user-email": "admin@x.test"})["key"]
+    sent = _send(signed, key, **web).json()
+    assert _read(signed, key).status_code == 401                                           # not through the web service
+    assert _read(signed, key, "/" + sent["id"], **web).status_code == 200
+    assert signed.get(f"/encounters/{sent['encounter']['encounter_id']}", headers={**web, "x-integration-key": key}).status_code == 403
+    monkeypatch.setenv("INBOUND_PER_MINUTE", "3")
+    inbound_api._HITS.clear()
+    assert [_read(signed, key, **web).status_code for _ in range(4)] == [200, 200, 200, 429]
+    assert _send(signed, key, HL7.replace(b"MSG0001", b"MSG0007"), **web).status_code == 429   # one pace for both

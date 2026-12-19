@@ -107,6 +107,10 @@ def smoke_landing(page: Page, base: str, out: Path) -> None:
             resp = page.request.post(f"{base}{door}", data="MSH|^~\\&|SMOKE", headers=headers, max_redirects=0)
             check(resp.status == 401, f"{door} without a valid key returned HTTP {resp.status}")
             check(resp.json() == {"detail": "missing or invalid integration key"}, f"unexpected body: {resp.text()[:200]}")
+    for path in ("/inbound/messages", "/inbound/messages/in-0000000000000000"):
+        for headers in ({}, {"Authorization": "Bearer cik_default_000000000000_" + "0" * 48}):
+            resp = page.request.get(f"{base}{path}", headers=headers, max_redirects=0)
+            check(resp.status == 401, f"{path} without a valid key returned HTTP {resp.status}")
 
     page.goto(f"{base}/flows", wait_until="domcontentloaded")
     page.wait_for_url("**/welcome**", timeout=30_000)

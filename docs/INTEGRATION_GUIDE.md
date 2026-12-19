@@ -21,7 +21,7 @@ waits for a setting, and what is not built.
 | Out (India) | Payment instructions to a bank | none | Not built: finance pays and confirms with the bank reference |
 | Both (India) | NHCX claim exchange, ABHA | NHCX FHIR profiles | Not built |
 | In | HL7 v2 over MLLP (TCP) | A relay the hospital runs in its own network (`scripts/integration/mllp_relay.py`): MLLP in, HTTPS out, an HL7 acknowledgement back | Built as a script; the server itself does not listen for MLLP. Tested on synthetic messages, with no hospital system |
-| In | A program reading results or queues | none | Not built: results come back in the reply and as signed claims |
+| Out | What became of a message a system sent | `GET /inbound/messages` with the key it was sent with | Built: that key's own messages only. Reading a queue or anything else as a program is not built |
 
 ## Sending documents in
 
@@ -62,8 +62,8 @@ What the reply means (the full table is in `docs/API_CONTRACTS.md`, section 10a)
 
 What a key can and cannot do:
 
-- It can post documents to that address and files to the one below. It cannot read, approve, change a flow, or
-  reach any other path.
+- It can post documents to that address and files to the one below, and ask what became of the messages it sent
+  itself ("Reading results back"). It cannot read anything else, approve, change a flow, or reach any other path.
 - It belongs to one workspace. Documents it sends land there and nowhere else.
 - Each document runs through the workspace's own coding flow, with the same checks and the same review queue as a note
   a person runs. The audit trail records the sending system as the actor.
@@ -75,6 +75,27 @@ identifier (for example MSH-10), and what happened. The note text is kept with i
 this log.
 
 Send test messages only until the deployment is cleared for patient data. The demo deployment is not.
+
+## Reading results back
+
+The reply to a message says what happened when it arrived. A coder may approve or change the codes later. The system
+that sent the message asks how it stands now, with the same key:
+
+```
+GET https://<your site>/inbound/messages                 the messages this key sent, newest first (?limit=1..100, ?before=<received>)
+GET https://<your site>/inbound/messages/<id>            one message; <id> is the "id" of the reply when it was sent
+Authorization: Bearer cik_...
+```
+
+`scripts/integration/read_results.py` does this with the Python standard library.
+
+- **One message** answers with `status` (as on arrival), `encounter: {encounter_id, status, finalized}` as it is now,
+  and, only once the claim is final, `claim: {icd10, em, source, finalized_at}`. Before that there is no `claim`:
+  what was proposed on arrival is not a result. For a file, `cases` lists where it was filed.
+- **A key reads its own messages.** Another key's message, or a person's note, answers `404`, exactly as an id that
+  never existed does. The note text, the reviewer's words and patient details are never in the answer.
+- Asking counts towards the same 60 a minute as sending. Ask every few minutes, not every second; there is no push.
+- Tested on synthetic messages only.
 
 ## Sending HL7 v2 over MLLP
 

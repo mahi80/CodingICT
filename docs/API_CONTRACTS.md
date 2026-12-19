@@ -32,7 +32,7 @@ from the running `app.routes` table; response bodies are JSON unless noted.
   `scripts/smoke_uploads.py` checks this on the built app in CI.
 - With `BACKEND_TOKEN` unset (local development only), auth and role checks are skipped and CORS allows
   all origins.
-- Two paths have no person behind them: `POST /inbound/documents` and `POST /inbound/files` on the web service
+- Paths under `/inbound` have no person behind them: `POST /inbound/documents`, `POST /inbound/files` and `GET /inbound/messages` on the web service
   (`web/app/inbound/*/route.ts`), for other systems. They need no session; they need
   `Authorization: Bearer <integration key>`, and forward the body to the same path on FastAPI with `x-backend-token`
   and `x-integration-key` (and, for a file, its name in `x-file-name`), and nothing else from the caller. FastAPI
@@ -381,6 +381,13 @@ on FastAPI the same path with `x-integration-key`. The body is one FHIR R4, HL7 
 | 413 / 422 | `{detail}` or `{id, status: "rejected", reason}` | Too large, empty, or not a document this server reads. Sending the same bytes again gets the same answer: a refusal is not stored as the reply, the document is read again. When the body is a file, `reason` points to `/inbound/files` |
 | 429 | `{detail}` with `Retry-After` | More than `INBOUND_PER_MINUTE` (default 60) messages a minute from this key |
 | 500 / 503 | `{id, status: "failed", reason}` | Recorded as failed; a resend is done again |
+
+The key that sent a message reads back what became of it. `GET /inbound/messages?limit=&before=` lists that key's
+messages, newest first: `{messages: [{id, received, bytes, sha256, format, document_type, source_ref, status, reason,
+encounter_id}], note}`, with `status` as on arrival. `GET /inbound/messages/{id}` gives one as it stands now: the
+same fields, `cases` for a file, `encounter: {encounter_id, status, finalized}` read afresh, and `claim: {icd10: [code],
+em, source, finalized_at}` only when the claim is final. `404` for an id this key did not send, whatever the reason;
+`401` and `429` as above (reading and sending share the pace). No text of the note is returned.
 
 The same key sends scans and files to `POST /inbound/files`: the body is one PDF, PNG, JPEG, TIFF, Word or text file
 as it is (12 MB limit), and `X-File-Name` (on FastAPI `x-file-name`) carries its name, percent-encoded, optional. A

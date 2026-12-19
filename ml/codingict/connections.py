@@ -79,9 +79,11 @@ def _files_in(door: dict) -> dict:
 
 def _api_in() -> dict:
     return _line("api", "Your own software", "Looking up results and queues from a program", "", "not_built",
-                 "A program can send documents (above) and is told the result in the reply, and finished claims are "
-                 "sent out (Going out). Signing in as a program to look anything else up is not built: the rest is "
-                 "reached on the screens, by a signed-in person.")
+                 "A program can send documents (above) and is told the result in the reply. With the same key it "
+                 "can ask later what became of the messages it sent (GET /inbound/messages): the present status "
+                 "and, once a claim is final, its codes. Finished claims are sent out (Going out). Signing in as a "
+                 "program to look anything else up, a queue for example, is not built: the rest is reached on the "
+                 "screens, by a signed-in person.")
 
 
 def _claims_out(root: Path) -> dict:
