@@ -49,7 +49,7 @@ Everything measured so far is synthetic. Nothing here claims real-world accuracy
 | Item | Why |
 |---|---|
 | Decide whether GRPO auto-retraining stays on in production (`CODINGICT_AUTOLEARN_EVERY=50` in render.yaml); the review says do not productionise until labels and reward are validated; the promotion gate still applies |
-| Fix Microsoft sign-in: `AUTH_MICROSOFT_ENTRA_ID_ID` holds a Google secret on Render | Smoke test found it |
+| Try Microsoft sign-in once: on 19 Dec 2026 neither of the two Entra settings on Render held a Google value any more (checked by counting, no value read), but nobody has signed in with Microsoft since | A smoke test had found a Google secret in `AUTH_MICROSOFT_ENTRA_ID_ID` |
 | Confirm the Render API deploy and run the live Excludes1 check (E11.9 + E10.9) | Last deploy not confirmed live |
 | Reject test encounter `enc-5e93bb40eb` | Leftover synthetic note |
 | New OpenRouter key before 24 Dec 2026 | Current key expires |
