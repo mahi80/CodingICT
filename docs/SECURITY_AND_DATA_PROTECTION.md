@@ -287,6 +287,13 @@ Connections page. Code: `ml/codingict/integrations.py`, `ml/codingict/inbound_ap
   a 1.5 MB archive (a 400 MB body) peaked at 1.1 GB. The check goes by the sizes the archive declares, which is all
   the reader will unpack, and it applies to a person's upload as well as a system's. The limit on the text is the
   one a plain text file has.
+- **The MLLP relay runs in the hospital's network, not here** (`scripts/integration/mllp_relay.py`). It holds the
+  hospital's key, so whatever reaches it is sent on as that hospital: it listens on its own machine only unless the
+  machines that may send are named, takes at most 8 connections and 2 MB a message, keeps no message on disk and
+  logs none (one line a message: time, sender's address, control id, size, answer; the server's reason for a refusal
+  goes to the sender, not to the log). It sends the key over HTTPS only and does not follow a redirect. The MLLP
+  side has no password and no encryption, as MLLP has none; TLS there is not built. An acknowledgement of `AA` for a
+  note the server did not code says `not coded` in words (`test_mllp_relay.py`).
 - **A file is filed, not coded.** It lands in its patient's case with the sending system's name on it, where a person
   sees it. Anything uncertain is flagged for a person, as for an upload.
 - **Limits.** 60 messages a minute per key (`INBOUND_PER_MINUTE`), documents and files together; 20 keys in use per

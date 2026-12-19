@@ -61,8 +61,9 @@ def _documents_in(markets: set[str], door: dict) -> dict:
         "documents_in", who, "Clinical notes, discharge summaries and reports, sent as messages",
         "HL7 v2 (MDM, ORU), FHIR R4, C-CDA, over HTTPS", "ready" if keys else "needs_setup",
         detail + " Each system posts its documents with its own key; a key can do nothing else. Messages arrive over "
-                 "HTTPS only: MLLP, the transport many hospital networks use, is not built, so an interface engine "
-                 "forwards the message.", address=f"POST {DOOR}", try_it=True, door=door)
+                 "HTTPS. A system that can only send HL7 v2 over MLLP sends through a small relay the hospital runs "
+                 "in its own network (scripts/integration/mllp_relay.py), or through its interface engine; this "
+                 "server does not listen for MLLP itself.", address=f"POST {DOOR}", try_it=True, door=door)
 
 
 def _files_in(door: dict) -> dict:
