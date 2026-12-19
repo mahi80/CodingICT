@@ -60,6 +60,10 @@ Work that costs nothing and needs no partner comes first within the priorities:
    Done 18 Dec 2026: dependency scanning and secret scanning in CI, the read-access audit log, encrypted backups,
    alerting, and branch protection requiring all six CI checks.
 
+   Done 19 Dec 2026: PostgreSQL row-level security on the 25 tenant tables (two tables are shared on purpose); a
+   backup and restore drill with its database leg, on a development machine; an erased document is not taken in again; no query string or file name in the request log; a bill
+   of materials for each service kept by CI; systems' reads of final codes in the read-access log.
+
    Also done 18 Dec 2026: the intelligence dashboard (plan Phases 8 and 15, page `/intelligence`). Each figure comes
    from this workspace's records and names its source. Measures with no source yet are shown as such, not as numbers.
 3. ~~**M11 preparation**~~ done 18 Dec 2026: [study/PROTOCOL.md](study/PROTOCOL.md), a pre-registration template
@@ -67,6 +71,10 @@ Work that costs nothing and needs no partner comes first within the priorities:
 4. **M13:** the FHIR R4, HL7 v2 and C-CDA readers were built on 18 Dec 2026 (`interop/`, `POST /interop/read` and
    `/interop/code`), tested on synthetic samples. Next: run them on the public HL7 example sets, then a FHIR client
    with SMART Backend Services against a public EHR sandbox (registration by the owner).
+   Added 19 Dec 2026, on synthetic messages and files, with no customer system connected: a key for each sending
+   system; documents (`POST /inbound/documents`) and scans and files (`POST /inbound/files`) over HTTPS; a relay the
+   hospital runs for HL7 v2 over MLLP, with an HL7 acknowledgement; and the sending system reading back what became
+   of its messages (`GET /inbound/messages`). See `INTEGRATION_GUIDE.md`. The exit condition is unchanged.
 5. ~~**M15**~~ built 18 Dec 2026: provider and payer masters and conventions on the policy-registry lifecycle,
    with a Customer setup screen. Remaining: instructions shown to coders, prior-authorisation rules, claims filled
    from the master, masters on the India desk.

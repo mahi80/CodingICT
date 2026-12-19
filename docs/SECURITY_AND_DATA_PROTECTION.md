@@ -265,7 +265,8 @@ Connections page. Code: `ml/codingict/integrations.py`, `ml/codingict/inbound_ap
   is stored, so it cannot be read back from the server, the database or a backup. A lost key is revoked and replaced.
 - **It opens the door and nothing else.** The API lets `/inbound/*` past the role check only to run its own key
   check; with a key and no signed-in person, every other path answers 403, the people's upload path included. A key
-  cannot read, approve or change anything.
+  cannot approve or change anything, and the only thing it can read is what became of the messages it sent itself
+  (below).
 - **It belongs to one workspace.** The key names its workspace, and that name is believed only if the workspace holds
   the key. A name that only appears in a key never creates a workspace.
 - **One answer for every bad key.** Missing, malformed, unknown, revoked or another workspace's: `401`, the same body,
@@ -291,7 +292,11 @@ Connections page. Code: `ml/codingict/integrations.py`, `ml/codingict/inbound_ap
   another key's message answers 404, the same as an id that never existed. The answer has the status, the
   encounter's present status and, once final, the claim's codes: never the note, the reviewer's words or a patient
   detail. So a key that leaks shows the codes of the documents that system sent, and no one else's; revoking it
-  stops reading at once (`test_inbound_door.py`).
+  stops reading at once (`test_inbound_door.py`). Giving a system an encounter's final codes is written to the
+  workspace's read-access log as `system:<its name>`, against the encounter, beside the people who read it: once
+  for each message and claim, and once more after a restart, so that a system which keeps asking does not fill the
+  log. A read that carries no codes is not written. Why a message failed is kept for the admin (it can name an
+  error of this server); the system is told only to send it again.
 - **The MLLP relay runs in the hospital's network, not here** (`scripts/integration/mllp_relay.py`). It holds the
   hospital's key, so whatever reaches it is sent on as that hospital: it listens on its own machine only unless the
   machines that may send are named, takes at most 8 connections and 2 MB a message, keeps no message on disk and

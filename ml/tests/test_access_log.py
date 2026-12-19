@@ -26,6 +26,17 @@ def test_other_paths_are_not_logged(method, path):
     assert access_log.subject(method, path) is None
 
 
+def test_a_read_by_a_sending_system_is_recorded_only_when_the_handler_names_the_record(tmp_path):
+    """The address of a system's read-back holds a message id, and anyone can call it with a made-up key: the
+    patterns must not match it, or callers without a key could fill a workspace's log. The handler records the read
+    itself, once it has checked the key and given the codes (inbound_api._disclosed)."""
+    path = "/inbound/messages/in-0123456789abcdef"
+    assert access_log.subject("GET", path) is None and access_log.record(tmp_path, "GET", path, None, 200) is None
+    e = access_log.record(tmp_path, "GET", path, "system:Ward EHR", 200, ("encounter", "enc-1"))
+    assert (e["actor"], e["subject"], e["record"], e["path"]) == ("system:ward ehr", "encounter", "enc-1", path)
+    assert access_log.query(tmp_path, record_id="enc-1")["matched"] == 1 and access_log.log(tmp_path).verify()["ok"]
+
+
 def test_reads_are_logged_without_content_and_the_log_is_tamper_evident(tmp_path, monkeypatch):
     monkeypatch.setattr(api, "ARTIFACTS", tmp_path)
     monkeypatch.setattr(api, "BACKEND_TOKEN", "")

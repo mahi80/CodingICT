@@ -162,6 +162,16 @@ DATA_FLOWS = (
                  "the content, name against content, page limit, malware-scan hook); 12 MB limit; the same bytes "
                  "are filed once; an erased document is refused; the reply carries no text and no patient name; the "
                  "web route passes on only the file and its name"},
+    {"id": "F13", "name": "What became of a message, read back by the system that sent it",
+     "source": "API /inbound/messages, through web /inbound/messages", "destination": "the sending system (F11, F12)",
+     "data": "for each message that system sent: its record (size, SHA-256, kind, the sender's own reference, "
+             "outcome), the encounter's present status and, once the claim is final, its ICD-10 and E/M codes; no "
+             "note text, no patient name, no reviewer's words", "phi": True, "transport": "HTTPS",
+     "storage": "nothing new is stored; read from inbound_messages and the encounter",
+     "controls": "the key the message was sent with, and that key's own messages only (another key's id answers as "
+                 "an unknown one); the same pace limit as sending, counted together; a revoked key reads nothing; "
+                 "why a message failed is not told; giving a system an encounter's final codes is written to the "
+                 "read-access log"},
 )
 
 _PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (

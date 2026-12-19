@@ -40,8 +40,11 @@ def log(root: Path) -> AssuranceStore:
     return AssuranceStore(root, "audit", "access.jsonl")
 
 
-def record(root: Path, method: str, path: str, actor: str | None, status: int) -> dict | None:
-    s = subject(method, path)
+def record(root: Path, method: str, path: str, actor: str | None, status: int,
+           subject_of: tuple[str, str] | None = None) -> dict | None:
+    """`subject_of` names the record for a path the patterns above do not cover: a sending system reading back the
+    codes of a message it sent (inbound_api.py), where the record is the encounter and not the id in the address."""
+    s = subject_of or subject(method, path)
     if s is None:
         return None  # refused and failed requests are recorded too: an attempt to read a record is worth knowing
     return log(root).append("access", {"actor": (actor or "unknown").lower(), "method": method, "path": path,

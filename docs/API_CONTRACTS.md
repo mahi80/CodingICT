@@ -387,7 +387,10 @@ messages, newest first: `{messages: [{id, received, bytes, sha256, format, docum
 encounter_id}], note}`, with `status` as on arrival. `GET /inbound/messages/{id}` gives one as it stands now: the
 same fields, `cases` for a file, `encounter: {encounter_id, status, finalized}` read afresh, and `claim: {icd10: [code],
 em, source, finalized_at}` only when the claim is final. `404` for an id this key did not send, whatever the reason;
-`401` and `429` as above (reading and sending share the pace). No text of the note is returned.
+`401` and `429` as above (reading and sending share the pace). No text of the note is returned. For a message with
+`status: "failed"` the `reason` is always "could not be processed when it arrived; send it again"; the error itself is
+on the Connections page, for an admin. The first time a key is given a claim's codes, `GET /audit/access` shows it as
+`system:<key name>` against that encounter.
 
 The same key sends scans and files to `POST /inbound/files`: the body is one PDF, PNG, JPEG, TIFF, Word or text file
 as it is (12 MB limit), and `X-File-Name` (on FastAPI `x-file-name`) carries its name, percent-encoded, optional. A
