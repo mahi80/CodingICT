@@ -5,7 +5,8 @@ POST /inbound/files       body: one scan or file (PDF, image, Word, text), as it
                           header x-file-name: its name, percent-encoded (optional)
 GET  /inbound/messages        the messages this key sent, newest first (?limit=, ?before=<received>)
 GET  /inbound/messages/{id}   one of them, as it stands now: the encounter's present status and, once a claim is
-                              final, its codes. Never the note, never another key's message (404, as for no message)
+                              final, its codes. Never the note, never another key's message (404, as for no message).
+                              Giving a system an encounter's final codes is written to the read-access log
 all                       header x-integration-key: a key made on the Connections page (see integrations.py)
 
 The web service puts these at https://<site>/inbound/... and passes on `Authorization: Bearer <key>`; the API itself
@@ -284,6 +285,42 @@ async def files(request: Request, x_integration_key: str | None = Header(default
 
 # --------------------------------------------------------------------------- reading results back
 PUBLIC = ("id", "received", "bytes", "sha256", "format", "document_type", "source_ref", "status", "reason")
+FAILED = "could not be processed when it arrived; send it again"
+_TOLD: dict[tuple[str, str], object] = {}      # (key id, message id) -> the claim's time, once its codes were given
+_TOLD_MAX = 20_000
+
+
+def _public(row: dict) -> dict:
+    """The part of a message's record its sender may see. Why a message failed is kept for the workspace's admin
+    (it can name an error of this server); the sender is told what to do about it, as when it was sent."""
+    out = {k: row[k] for k in PUBLIC}
+    if row["status"] == "failed":
+        out["reason"] = FAILED
+    return out
+
+
+def _disclosed(key: dict, mid: str, shown: dict) -> None:
+    """Write to the workspace's read-access log that this system was given an encounter's final codes: who saw which
+    patient's data covers systems too. Once for each message and claim, not for every time the system asks again
+    (and once more after a restart), so that polling does not fill the log. Called on the event loop, like every
+    other write to that log, so two writes never run at once."""
+    claim = shown.get("claim")
+    if not claim:
+        return
+    mark = (key["id"], mid)
+    if _TOLD.get(mark, 0) == claim.get("finalized_at"):
+        return
+    from . import access_log
+    from .api import ws
+    try:
+        access_log.record(ws().root, "GET", f"{integrations.RESULTS}/{mid}", f"system:{key['name']}", 200,
+                          ("encounter", shown["encounter"]["encounter_id"]))
+    except Exception as e:  # noqa: BLE001 - never fail the read; say so loudly instead (as api.py does)
+        logger.error("access log write failed for inbound message %s: %s", mid, type(e).__name__)
+        return
+    if len(_TOLD) >= _TOLD_MAX:
+        _TOLD.clear()
+    _TOLD[mark] = claim.get("finalized_at")
 
 
 async def _reader(token: str | None) -> tuple[integrations.Integrations, dict]:
@@ -300,7 +337,7 @@ def _now(row: dict) -> dict:
     """A message as it stands now. The stored row says what happened when it arrived; an encounter moves on after
     that (a coder approves, edits or sends a query), so its status is read afresh. Codes are given only from a final
     claim: what was proposed on arrival is in the reply the sender already has, and is not a result."""
-    out = {k: row[k] for k in PUBLIC}
+    out = _public(row)
     reply = row.get("reply") or {}
     if reply.get("cases"):
         out["cases"] = [{k: c.get(k) for k in ("case_id", "pages", "matched_by", "new")} for c in reply["cases"]]
@@ -326,7 +363,7 @@ async def sent(limit: int = 50, before: float | None = None,
                x_integration_key: str | None = Header(default=None)) -> dict:
     s, key = await _reader(x_integration_key)
     rows = await run_in_threadpool(s.sent_by, key["id"], limit, before)
-    return {"messages": [{k: r[k] for k in (*PUBLIC, "encounter_id")} for r in rows],
+    return {"messages": [{**_public(r), "encounter_id": r["encounter_id"]} for r in rows],
             "note": "status is what happened on arrival; GET " + integrations.RESULTS + "/{id} says how a message stands now"}
 
 
@@ -336,4 +373,6 @@ async def sent_message(mid: str, x_integration_key: str | None = Header(default=
     row = await run_in_threadpool(s.sent_one, key["id"], mid) if integrations.MESSAGE_ID.fullmatch(mid) else None
     if row is None:
         raise HTTPException(404, "no such message from this key")
-    return await run_in_threadpool(_now, row)
+    shown = await run_in_threadpool(_now, row)
+    _disclosed(key, mid, shown)
+    return shown

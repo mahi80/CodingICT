@@ -95,6 +95,9 @@ Authorization: Bearer cik_...
 - **A key reads its own messages.** Another key's message, or a person's note, answers `404`, exactly as an id that
   never existed does. The note text, the reviewer's words and patient details are never in the answer.
 - Asking counts towards the same 60 a minute as sending. Ask every few minutes, not every second; there is no push.
+- A message that failed when it arrived says so, with no detail: send it again. An admin sees what went wrong on the
+  Connections page.
+- When your system is first given a claim's codes, the workspace's read-access log records it under the key's name.
 - Tested on synthetic messages only.
 
 ## Sending HL7 v2 over MLLP

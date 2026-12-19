@@ -143,7 +143,7 @@ def test_security_report_has_threat_model_flows_and_retention():
     for threat in report["threat_model"]:
         assert {"id", "threat", "surface", "mitigation", "status", "evidence"} <= set(threat)
     flows = report["data_flows"]
-    assert {f["id"] for f in flows} >= {"F01", "F03", "F06", "F07", "F09", "F11", "F12"}
+    assert {f["id"] for f in flows} >= {"F01", "F03", "F06", "F07", "F09", "F11", "F12", "F13"}
     assert all({"id", "source", "destination", "data", "phi", "transport", "storage", "controls"} <= set(f)
                for f in flows)
     assert any(f["id"] == "F07" and "off by default" in f["controls"] for f in flows)

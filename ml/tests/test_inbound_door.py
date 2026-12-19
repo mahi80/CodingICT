@@ -169,6 +169,10 @@ def test_a_message_that_failed_is_done_again_when_it_is_resent(door, monkeypatch
     assert r.status_code == 500 and r.json()["status"] == "failed" and "secret detail" not in r.text
     row = door.get("/connections/received").json()["messages"][0]
     assert row["status"] == "failed" and "RuntimeError" in row["reason"] and "secret detail" not in row["reason"]
+    # The admin sees which error it was. The system that sent the message is told what to do, as it was when it sent it.
+    told = _read(door, key, "/" + r.json()["id"]).json()
+    assert told["status"] == "failed" and told["reason"] == inbound_api.FAILED
+    assert "RuntimeError" not in str(told) and "RuntimeError" not in _read(door, key).text and inbound_api.FAILED in _read(door, key).text
     monkeypatch.setattr(interop_api, "code_document", _fake)
     ok = _send(door, key)
     assert ok.status_code == 200 and ok.json()["status"] == "coded" and "duplicate" not in ok.json()
@@ -367,6 +371,38 @@ def test_the_result_follows_the_encounter_and_gives_codes_only_from_a_final_clai
     assert set(after["claim"]) == {"icd10", "em", "source", "finalized_at"}                # no note, no reviewer's words
     assert "checked" not in str(after) and "Assessment" not in str(after) and "text" not in after
     assert _read(door, key).json()["messages"][0]["status"] == "coded"                     # the list: as it was on arrival
+
+
+def test_giving_a_system_the_final_codes_is_written_to_the_read_access_log_once(door, tmp_path, monkeypatch):
+    """Who saw which patient's data covers systems too. A system that keeps asking does not fill the log."""
+    shutil.copytree(Path(__file__).resolve().parents[2] / "artifacts" / "models", tmp_path / "models")
+    market.set_market(tmp_path, "US", "admin@x.test")
+    api.ws.cache_clear()
+    inbound_api._TOLD.clear()
+    monkeypatch.setattr(interop_api, "code_document", CODE_DOCUMENT)                       # the real flow
+    key, other = _key(door, "Ward EHR")["key"], _key(door, "Lab system")["key"]
+    sent = _send(door, key).json()
+    eid = sent["encounter"]["encounter_id"]
+
+    def by_systems() -> list[dict]:
+        log = door.get("/audit/access").json()
+        assert log["chain"]["ok"]
+        return [e for e in log["entries"] if e["actor"].startswith("system:")]
+
+    if not door.get(f"/encounters/{eid}").json().get("claim"):
+        assert _read(door, key, "/" + sent["id"]).status_code == 200 and by_systems() == []      # no codes given yet
+        assert door.post(f"/encounters/{eid}/review", json={"action": "edit", "codes": ["E11.9"], "em": "99212",
+                                                            "reason": "model_error", "note": "checked"}).status_code == 200
+    assert _read(door, other, "/" + sent["id"]).status_code == 404 and by_systems() == []        # not its message: nothing shown
+    assert _read(door, key).status_code == 200 and by_systems() == []                            # the list carries no codes
+    for _ in range(3):
+        assert "claim" in _read(door, key, "/" + sent["id"]).json()
+    (entry,) = by_systems()
+    assert (entry["actor"], entry["subject"], entry["record"], entry["status"]) == ("system:ward ehr", "encounter", eid, 200)
+    assert entry["path"] == f"/inbound/messages/{sent['id']}" and entry["method"] == "GET"
+    assert door.get(f"/audit/access?record={eid}").json()["matched"] >= 2                        # beside the people who read it
+    inbound_api._TOLD.clear()                                                                    # the server restarted
+    assert "claim" in _read(door, key, "/" + sent["id"]).json() and len(by_systems()) == 2
 
 
 def test_reading_counts_towards_the_same_pace_and_a_key_is_still_not_a_person(signed, monkeypatch):
