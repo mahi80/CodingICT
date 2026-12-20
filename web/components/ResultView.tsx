@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import { shortReason } from "@/lib/reasons";
 import type { CodeItem, EditResult, EncounterView, Evidence } from "@/lib/api";
-import { pct } from "@/lib/api";
+import { LEVEL_NAME, levelOfQueue, pct } from "@/lib/api";
 
 function Highlighted({ text, spans, active }: { text: string; spans: Evidence[]; active: Evidence[] }) {
   const parts = useMemo(() => {
@@ -43,7 +43,7 @@ export function Decision({ view }: { view: EncounterView }) {
       <span className="badge info">✓ Finalized by coder</span>
     );
   if (view.status === "pending_review")
-    return <span className="badge warn">⏸ Waiting for coder{view.pending?.queue ? ` · ${view.pending.queue}` : ""}</span>;
+    return <span className="badge warn">⏸ Waiting for a {LEVEL_NAME[levelOfQueue(view.pending?.queue)] ?? "coder"}{view.pending?.queue ? ` · ${view.pending.queue}` : ""}</span>;
   return <span className="badge">{r?.decision ?? view.status}</span>;
 }
 

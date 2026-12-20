@@ -82,7 +82,9 @@ Set these through the hosting secret store/environment, never in git:
   `AUTH_MICROSOFT_ENTRA_ID_ID`/`AUTH_MICROSOFT_ENTRA_ID_SECRET`).
 - **Access bootstrap:** `ADMIN_EMAILS`, optional `APPROVED_EMAILS`, optional `APPROVED_DOMAINS`
   (leave domains empty unless Google-verified domain auto-approval is intended), optional
-  `ADMINS_CAN_CODE=0` for strict separation of duties, optional `USER_ROLES`.
+  `ADMINS_CAN_CODE=0` for strict separation of duties, optional `USER_ROLES`. Roles can also be set on the
+  Access page. The two approval ladders need people in the roles `supervisor` (team lead) and `physician`
+  (doctor); without them a case or claim passed up waits there, and nobody is told (no alert channel yet).
 - **Storage:** `CODINGICT_ARTIFACTS` (disk/volume mount), `DATABASE_URL` (prefer PostgreSQL in
   production; unset uses SQLite files on the artifacts disk), `CODINGICT_DB_SCHEMA` (default
   `codingict`), `CODINGICT_DB_POOL` (default 4). Ensure the DB role can create/use the schema or
@@ -104,7 +106,8 @@ Set these through the hosting secret store/environment, never in git:
   `POST /inbound/documents` and `POST /inbound/files`, counted together. The keys themselves are made on the
   Connections page, not set here (section 4a). A system's files are read by the same engines as uploads, so the
   OCR settings above apply to them, and `CODINGICT_MALWARE_SCANNER=clamd` scans them too.
-- **Optional market/TPA:** `CODINGICT_WHO_ICD10`, `CODINGICT_INDIA_RATES`, `CODINGICT_TPA_LIMITS`,
+- **Optional market/TPA:** `CODINGICT_WHO_ICD10`, `CODINGICT_INDIA_RATES`, `CODINGICT_TPA_LIMITS` (JSON by role, for
+  example `{"coder": 100000, "supervisor": 500000}`; a platform admin follows the team lead unless named),
   `CODINGICT_TDS_PCT`, `ELIGIBILITY_URL`, `MULTI_TENANT=1` when serving isolated tenants.
 
 Secrets to rotate on a schedule or after exposure: `BACKEND_TOKEN`, `AUTH_SECRET`,

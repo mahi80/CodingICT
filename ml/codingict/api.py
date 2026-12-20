@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -60,6 +61,7 @@ from .customer_config_api import router as customer_config_router
 from . import access_log, flow_versions, refdata
 from . import identity_guard
 from . import memberships
+from . import ladder as ladder_mod
 from . import market as market_mod
 from .once import built_once
 from . import tenant as tenancy
@@ -149,7 +151,7 @@ def _permission_for(method: str, path: str) -> str | None:
         return "read"                 # auditors hold read only; the endpoint itself checks for an audit role
     if path.endswith("/query/answer"):
         return "review:write"
-    if (path.startswith("/tpa/claims/") and path.endswith(("/approve", "/deny", "/settle", "/pay", "/assign", "/instruct-payment", "/confirm-payment", "/fail-payment", "/appeal-decision", "/close-investigation"))) or path == "/tpa/reconcile" or (path.startswith("/rcm/claims/") and path.endswith(("/close", "/appeal", "/write-off/approve", "/write-off/reject"))):
+    if (path.startswith("/tpa/claims/") and path.endswith(("/approve", "/deny", "/settle", "/pay", "/assign", "/pass-up", "/send-back", "/instruct-payment", "/confirm-payment", "/fail-payment", "/appeal-decision", "/close-investigation"))) or path == "/tpa/reconcile" or (path.startswith("/rcm/claims/") and path.endswith(("/close", "/appeal", "/write-off/approve", "/write-off/reject"))):
         return "review:write"
     return "encounters:write"
 
@@ -168,6 +170,7 @@ async def require_backend_token(request: Request, call_next):
         if permission is not None:
             try:
                 _permission_gate(request.headers.get("x-user-email"), permission)
+                _physician_gate(request.headers.get("x-user-email"), permission, request.url.path)
             except HTTPException as e:
                 return JSONResponse({"detail": e.detail}, status_code=e.status_code)
     if request.url.path.startswith("/inbound/"):
@@ -249,6 +252,8 @@ def _guard(fn, *a, **kw):
         raise HTTPException(422, {"message": str(e), "problems": e.errors}) from e
     except KeyError as e:
         raise HTTPException(404, f"unknown id {e}") from e
+    except ladder_mod.Refused as e:   # the person may not do this to this case as it waits now (review ladder)
+        raise HTTPException(403, str(e)) from e
     except ValueError as e:
         raise HTTPException(409, str(e)) from e
 
@@ -364,7 +369,7 @@ QUEUE_PATTERN = r"^[a-z0-9][a-z0-9_-]{0,39}$"
 
 
 class ReviewRequest(BaseModel):
-    action: str = Field(pattern="^(approve|edit|reject|escalate)$")
+    action: str = Field(pattern="^(approve|edit|reject|escalate|return)$")
     reason: str | None = Field(default=None, max_length=40)
     to_queue: str | None = Field(default=None, pattern=QUEUE_PATTERN)
     codes: list[CodeStr] | None = Field(default=None, max_length=40)
@@ -400,6 +405,8 @@ class ReviewRequest(BaseModel):
             raise ValueError("to_queue only applies to action=escalate")
         if self.action == "reject" and not (self.note or "").strip():
             raise ValueError("action=reject requires a note saying what needs clarifying")
+        if self.action == "return" and not (self.note or "").strip():
+            raise ValueError("action=return requires a note: the answer, or why the case is sent back")
         return self
 
 
@@ -504,11 +511,50 @@ def advise_encounter(eid: str, req: AdviseRequest) -> dict:
     return advise(v, req.codes, req.em)
 
 
+def _ladder_levels(x_user_email: str | None) -> tuple[str | None, frozenset[int] | None]:
+    """The caller's role and the levels of the review ladder it works. (None, None) with no sign-in (local
+    development), where no role is checked anywhere."""
+    from . import ladder
+    from .users import admins_can_code
+    if not BACKEND_TOKEN:
+        return None, None
+    u = users().get((x_user_email or "").lower()) or {}
+    return u.get("role"), ladder.levels_of_role(u.get("role"), admins_can_code())
+
+
+def _ladder_gate(action: str, x_user_email: str | None):
+    """May this person take this action on a case, at the level it is waiting at (ladder.py)? Returns the question
+    for the store to ask once it holds the case, so that the answer is about the case as it is at that moment and
+    not as it was when the request arrived. The permission check before this one only says the person may review
+    at all. None with no sign-in."""
+    from . import ladder
+    from .users import admins_can_code
+    role, levels = _ladder_levels(x_user_email)
+    if levels is None:
+        return None
+
+    def ask(waiting: dict) -> str | None:
+        return ladder.refusal(role, admins_can_code(), waiting.get("queue"), action, waiting.get("passed"), x_user_email)
+    return ask
+
+
+@app.get("/review-ladder")
+def review_ladder(x_user_email: str | None = Header(default=None)) -> dict:
+    """The levels a waiting case can be at, and which of them the caller works."""
+    from . import ladder
+    role, levels = _ladder_levels(x_user_email)
+    return {"levels": [{"level": n, "name": ladder.NAMES[n], "queue": ladder.queue_of_level(n) if n > 1 else None}
+                       for n in sorted(ladder.NAMES)],
+            "you": {"role": role, "levels": sorted(levels) if levels is not None else sorted(ladder.NAMES),
+                    "signed_in": levels is not None}}
+
+
 @app.post("/encounters/{eid}/review")
 def review(eid: str, req: ReviewRequest, x_user_email: str | None = Header(default=None)) -> dict:
     # omitted em keeps the proposed E/M level; an explicit null clears it (preventive visit)
     em = req.em if "em" in req.model_fields_set else UNSET
-    out = _guard(ws().review, eid, req.action, req.codes, em, req.note, req.reason, x_user_email, req.to_queue)
+    out = _guard(ws().review, eid, req.action, req.codes, em, req.note, req.reason, x_user_email, req.to_queue,
+                 may=_ladder_gate(req.action, x_user_email))
     out["autolearn"] = maybe_autolearn()
     return out
 
@@ -882,7 +928,7 @@ class DecisionBody(BaseModel):
 
 
 class RoleBody(BaseModel):
-    role: str = Field(pattern="^(coder|auditor|supervisor|tenant_admin|platform_admin)$")
+    role: str = Field(pattern="^(coder|auditor|supervisor|physician|tenant_admin|platform_admin)$")
 
 
 def _permission_gate(x_user_email: str | None, permission: str) -> str | None:
@@ -897,6 +943,20 @@ def _permission_gate(x_user_email: str | None, permission: str) -> str | None:
     if permission not in permissions_for(u["role"]):
         raise HTTPException(403, f"role {u['role']} cannot {permission}")
     return email
+
+
+# A physician holds review:write only to answer what is passed up to level 3 of a ladder: the coding review, and the
+# India desk's approve, deny, settle, pass-up and send-back. Payments, reconciliation, assignment, appeals and
+# write-offs stay with the desk and billing teams, so the same permission does not open them for a physician.
+_PHYSICIAN_WRITES = re.compile(r"^/encounters/[^/]+/review$|^/tpa/claims/[^/]+/(approve|deny|settle|pass-up|send-back)$")
+
+
+def _physician_gate(x_user_email: str | None, permission: str, path: str) -> None:
+    if permission != "review:write" or not BACKEND_TOKEN:
+        return
+    u = users().get((x_user_email or "").lower()) or {}
+    if u.get("role") == "physician" and not _PHYSICIAN_WRITES.match(path):
+        raise HTTPException(403, "a physician answers cases passed up to them; this step is for the desk or billing team")
 
 
 def _require_admin(x_user_email: str | None, permission: str = "users:approve") -> str:

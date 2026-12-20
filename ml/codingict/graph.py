@@ -24,13 +24,13 @@ from langgraph.types import Command
 from .codes import EM_LEVELS
 from .db import DB, DEFAULT_TENANT
 from .flow import Ctx, FlowError, compile_flow, default_flows, flow_node, validate_flow
-from . import logsafe
+from . import ladder, logsafe
 from .pipeline import CodingPipeline, specialty_of
 
 _SLUG = re.compile(r"[^a-z0-9-]+")
 _ICD_FORMAT = re.compile(r"^[A-Z][0-9][0-9A-Z](\.[0-9A-Z]{1,4})?$")
 _QUEUE_FORMAT = re.compile(r"^[a-z0-9][a-z0-9_-]{0,39}$")
-_REVIEW_ACTIONS = {"approve", "edit", "reject", "escalate"}
+_REVIEW_ACTIONS = {"approve", "edit", "reject", "escalate", "return"}
 UNSET = object()  # "field not sent" sentinel, distinct from an explicit null (which clears the E/M)
 logger = logging.getLogger("codingict.notes")
 
@@ -329,13 +329,18 @@ class Workspace:
 
     def _review(self, eid: str, action: str, codes: list[str] | None = None, em: str | None = UNSET,
                 note: str | None = None, reason: str | None = None, reviewer: str | None = None,
-                to_queue: str | None = None) -> dict:
+                to_queue: str | None = None, may=None) -> dict:
+        """`may(waiting) -> reason or None`: the caller's question whether this person may act on the case as it
+        waits now (its queue, level and trail). Asked here, under the lock, so that it is about this moment."""
         fid = self._flow_of(eid)
         if fid is None:
             raise KeyError(eid)
         view = self.view(eid)
         if view["status"] != "pending_review":
             raise ValueError(f"{eid} is not waiting for review (status: {view['status']})")
+        refused = may(view.get("pending") or {}) if may is not None else None
+        if refused:
+            raise ladder.Refused(refused)
         if action not in _REVIEW_ACTIONS:
             raise ValueError(f"Unknown review action: {action}")
         if codes is not None:
@@ -372,8 +377,15 @@ class Workspace:
             payload["codes"] = codes
             if em is not UNSET:  # omitted E/M keeps the proposed level; explicit null clears it
                 payload["em"] = em
-        if action == "escalate":
-            payload["to_queue"] = to_queue or "supervisor"
+        waiting = view.get("pending") or {}
+        here = waiting.get("queue")
+        if action in ladder.MOVE:
+            # Up one level, back down one, or sideways to another team's queue (ladder.py). The case stays paused.
+            to = ladder.destination(here, waiting.get("home_queue"), action, to_queue)
+            must = ladder.needs_note(here, action, to)
+            if must and len((note or "").strip()) < ladder.NOTE_MIN:
+                raise ValueError(f"Add a note: {must}")
+            payload.update(to_queue=to, at=time.time())
         before = (view.get("result") or {})
         proposed_em = (before.get("em") or {}).get("code")
         final_em = payload.get("em", proposed_em) if action == "edit" else None
@@ -381,13 +393,16 @@ class Workspace:
         created = self.conn.execute("SELECT created FROM encounters WHERE id=? AND tenant_id=?",
                                     (eid, self.tenant)).fetchone()[0]
         out = self._index(eid, fid, created)
-        self._event(eid, "HumanReviewCompleted" if action != "escalate" else "HumanReviewEscalated",
-                    {"action": action, "reason": reason, "note": note, "to_queue": payload.get("to_queue"),
+        kind = {"escalate": "HumanReviewEscalated", "return": "HumanReviewReturned"}.get(action, "HumanReviewCompleted")
+        moved = {"from_queue": here, "from_level": ladder.level_of_queue(here),
+                 "to_level": ladder.level_of_queue(payload["to_queue"])} if action in ladder.MOVE else {}
+        self._event(eid, kind,
+                    {"action": action, "reason": reason, "note": note, "to_queue": payload.get("to_queue"), **moved,
                      "proposed_codes": [c["code"] for c in before.get("codes", [])],
                      "final_codes": codes if action == "edit" else None,
                      "proposed_em": proposed_em, "final_em": final_em},
                     reviewer, before.get("provenance"))
-        if action != "escalate":
+        if action not in ladder.MOVE:
             self._log_outcome(eid, out, reviewer)
         return out
 

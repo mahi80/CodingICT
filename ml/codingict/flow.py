@@ -25,6 +25,7 @@ import numpy as np
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import interrupt
 
+from . import ladder
 from .codes import EM_LEVELS, title
 from .edits import PAYERS, evaluate as evaluate_edits
 from .pipeline import CodingPipeline, specialty_of
@@ -481,17 +482,34 @@ def _review(s, cfg, ctx):
     # and the coder is told the convention applies. It is worked out from the encounter's own snapshot, so it is the
     # same every time this step runs again.
     matched = [h for h in _holds(s, ctx) if h["source"] == "customer_convention"]
-    queue = next((h["queue"] for h in matched if h.get("queue")), None) or queue
+    # Several conventions can name a queue. The case goes to the one of the highest level (ladder.py): a convention
+    # that asks for a team lead is not undone by another that names a coder's queue.
+    start = ladder.highest([h.get("queue") for h in matched]) or queue
+    # The level-1 queue the case comes back to when it is sent down: where it starts, or this step's own queue when
+    # a convention starts it at a higher level.
+    home = start if ladder.level_of_queue(start) == 1 else ladder.home_of(queue)
+    queue = start
     unsaid = [h["reason"] for h in matched if h["reason"] not in (result.get("reasons") or [])]
     if unsaid:
         result = {**result, "reasons": list(result.get("reasons") or []) + unsaid}
+    passed: list[dict] = []                      # every move so far: who passed the case where, and why
     while True:
-        decision = interrupt({"encounter_id": s["encounter_id"], "queue": queue, "reasons": result["reasons"],
+        decision = interrupt({"encounter_id": s["encounter_id"], "queue": queue, "level": ladder.level_of_queue(queue),
+                              "home_queue": home, "passed": passed, "reasons": result["reasons"],
                               "proposed_codes": s["rules"]["codes"], "proposed_em": s.get("em")})
-        if decision.get("action") != "escalate":
+        action = decision.get("action")
+        if action == "escalate":                 # stays paused, one level up or in another team's queue
+            to = decision.get("to_queue") or ladder.queue_above(queue) or queue
+        elif action == "return":                 # stays paused, one level down
+            to = ladder.queue_below(queue, home) or queue
+        else:
             break
-        queue = decision.get("to_queue") or "supervisor"  # stays paused, now in the supervisor's queue
-    return {"review": {**decision, "queue": queue}, "result": result,
+        passed = passed + [{"action": action, "from": queue, "to": to, "by": decision.get("reviewer"),
+                            "note": decision.get("note"), "at": decision.get("at")}]
+        if ladder.level_of_queue(to) == 1:
+            home = to
+        queue = to
+    return {"review": {**decision, "queue": queue, "passed": passed}, "result": result,
             "status": "query_sent" if decision.get("action") == "reject" else "reviewed"}
 
 

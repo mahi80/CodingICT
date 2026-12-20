@@ -31,6 +31,7 @@ from .eligibility import check as _waiting, coverage as _coverage
 from . import documents as _docs
 
 OPEN = {"requested", "approved", "enhancement_requested", "discharged", "query"}
+LEVELS = {1: "processor", 2: "team lead", 3: "doctor"}      # the desk's approval ladder (see Claims._may_decide)
 CLOSED = {"paid", "denied_final"}
 STALE_SEND_SECONDS = 900      # a message still "sending" after this long belongs to a dispatcher that died mid-send
 
@@ -168,6 +169,7 @@ class Claims:
                                                "estimate", "proposed_settlement", "settled_amount")})
             out[-1]["clock"] = _clocks.current(_clocks.clocks(ev, self.now()))
             out[-1]["assigned_to"] = c.get("assigned_to")
+            out[-1]["level"] = int(c.get("level") or 1)
             out[-1]["waiting_hours"] = round((self.now() - (ev[-1]["at"] if ev else c["created"])) / 3600, 1)
             out[-1]["net_paid"] = (c.get("payment") or {}).get("net")
             out[-1]["waiting_period_blocking"] = bool((c.get("eligibility") or {}).get("blocking"))
@@ -219,18 +221,74 @@ class Claims:
             raise ClaimError("the person who raised a request cannot approve it")
 
     @staticmethod
-    def _limit(amount: float, limit: float | None, what: str) -> None:
+    def _limit(amount: float, limit: float | None, what: str, needs: str | None = None) -> None:
+        """`needs`: who can do the step when this person cannot (the level whose limit covers the amount)."""
         if limit is not None and amount > limit + 0.005:
-            raise ClaimError(f"{amount:,.2f} is above your {what} limit of {limit:,.2f}: a team lead must do this step")
+            raise ClaimError(f"{amount:,.2f} is above your {what} limit of {limit:,.2f}: pass the claim up, "
+                             f"a {needs or 'team lead'} must do this step")
+
+    # ------------------------------------------------------------------ the approval ladder
+    # A claim waits at level 1 (a processor) unless someone passed it up: to a team lead (2), then to a doctor (3).
+    # Passing up asks for a second person, so whoever passed it up does not decide it there. A decision ends the
+    # wait: the next step of the claim starts at level 1 again, and its amount decides who may take it.
+    @staticmethod
+    def _waiting_level(c: dict) -> int:
+        return int(c.get("level") or 1)
+
+    def _may_decide(self, c: dict, actor: str, level: int | None) -> None:
+        """`level`: the level of the person deciding (None when nobody is signed in, or for the system's own steps)."""
+        at = self._waiting_level(c)
+        if level is not None and level < at:
+            raise ClaimError(f"this claim is waiting for a {LEVELS[at]}: it was passed up, and a {LEVELS[level]} cannot decide it")
+        last = (c.get("passed") or [None])[-1]
+        if at > 1 and last and last.get("to") == at and last.get("action") == "up" and \
+                str(last.get("by") or "").lower() == str(actor or "").lower():
+            raise ClaimError("you passed this claim up yourself: another person at that level decides it")
+
+    def _move(self, cid: str, actor: str, note: str, step: int, level: int | None) -> dict:
+        c = self.get(cid)
+        if c["state"] not in OPEN:
+            raise ClaimError(f"the claim is already {c['state']}")
+        at = self._waiting_level(c)
+        to = at + step
+        if to > max(LEVELS):
+            raise ClaimError("there is no level above the doctor")
+        if to < 1:
+            raise ClaimError("this claim is at the first level: there is no level to send it back to")
+        if level is not None and level < at:
+            raise ClaimError(f"this claim is waiting for a {LEVELS[at]}: a {LEVELS[level]} cannot move it")
+        if len((note or "").strip()) < 3:
+            raise ClaimError("say why you are passing it up: the next person reads this first" if step > 0
+                             else "say why you are sending it back: the next person reads this first")
+        hop = {"action": "up" if step > 0 else "back", "from": at, "to": to, "by": actor, "note": note.strip()[:1000],
+               "at": self.now()}
+        c["passed"] = (c.get("passed") or []) + [hop]
+        c["level"] = to
+        with self._tx():
+            self._save(c)
+            self._event(cid, "PassedUp" if step > 0 else "SentBack", actor, {"from": at, "to": to, "note": hop["note"]})
+        return self.get(cid)
 
     @atomic
-    def approve(self, cid: str, actor: str, amount: float, note: str = "", limit: float | None = None) -> dict:
+    def pass_up(self, cid: str, actor: str, reason: str, level: int | None = None) -> dict:
+        """One level up, with the reason the next person reads first."""
+        return self._move(cid, actor, reason, +1, level)
+
+    @atomic
+    def send_back(self, cid: str, actor: str, note: str, level: int | None = None) -> dict:
+        """One level down, with a note."""
+        return self._move(cid, actor, note, -1, level)
+
+    @atomic
+    def approve(self, cid: str, actor: str, amount: float, note: str = "", limit: float | None = None,
+                level: int | None = None, needs: str | None = None) -> dict:
         c = self.get(cid)
         if c["state"] not in ("requested", "enhancement_requested", "query"):
             raise ClaimError(f"nothing to approve: the claim is {c['state']}")
         if c.get("route") == "reimbursement":
             raise ClaimError("a reimbursement claim is settled from its bills, not approved in advance")
         self._approver(c, actor, c.get("enhancement_by") if c["state"] == "enhancement_requested" else c["requested_by"])
+        self._may_decide(c, actor, level)
         if amount <= 0:
             raise ClaimError("the approved amount must be more than zero")
         if amount > c["sum_insured_left"] + 0.005:
@@ -238,7 +296,7 @@ class Claims:
         if (c.get("eligibility") or {}).get("blocking") and c["state"] in ("requested", "query") and not note.strip():
             raise ClaimError("the eligibility check failed (" + "; ".join(c["eligibility"].get("reasons") or ["waiting period"])
                              + "): deny citing the clause, or write why you are approving anyway")
-        self._limit(amount, limit, "approval")
+        self._limit(amount, limit, "approval", needs)
         kind = "EnhancementApproved" if c["state"] == "enhancement_requested" else "PreauthApproved"
         if kind == "EnhancementApproved" and amount < c["approved_total"] - 0.005:
             raise ClaimError(f"an enhancement cannot lower the approved amount ({c['approved_total']:,.2f}); deny the enhancement instead")
@@ -249,6 +307,7 @@ class Claims:
             "reason": (c.get("pending_enhancement") or {}).get("reason") if kind == "EnhancementApproved" else None,
             "documents": (c.get("pending_enhancement") or {}).get("documents") if kind == "EnhancementApproved" else None}]
         c.pop("pending_enhancement", None)
+        c.pop("level", None)                  # decided: the claim's next step starts at the first level again
         c.update(state="approved", approved_total=_r(amount))
         with self._tx():
             self._save(c); self._event(cid, kind, actor, {"approved_total": c["approved_total"], "note": note})
@@ -283,13 +342,15 @@ class Claims:
         return self.get(cid)
 
     @atomic
-    def deny(self, cid: str, actor: str, reason: str, clause: str) -> dict:
+    def deny(self, cid: str, actor: str, reason: str, clause: str, level: int | None = None) -> dict:
         c = self.get(cid)
         if c["state"] not in OPEN:
             raise ClaimError(f"the claim is already {c['state']}")
         self._approver(c, actor, c["requested_by"])
+        self._may_decide(c, actor, level)
         if not reason.strip() or not clause.strip():
             raise ClaimError("a denial needs a reason and the policy clause it rests on")
+        c.pop("level", None)
         c.update(state="denied")
         with self._tx():
             self._save(c); self._event(cid, "Denied", actor, {"reason": reason, "clause": clause})
@@ -335,14 +396,16 @@ class Claims:
         return self.get(cid)
 
     @atomic
-    def settle(self, cid: str, actor: str, amount: float, note: str = "", limit: float | None = None) -> dict:
+    def settle(self, cid: str, actor: str, amount: float, note: str = "", limit: float | None = None,
+               level: int | None = None, needs: str | None = None) -> dict:
         c = self.get(cid)
         if c["state"] != "discharged":
             raise ClaimError("settlement comes after the final bill")
         self._approver(c, actor, c["requested_by"])
+        self._may_decide(c, actor, level)
         if (c.get("investigation") or {}).get("status") in ("referred", "in_progress"):
             raise ClaimError("the claim is under investigation: close the investigation before settling")
-        self._limit(amount, limit, "settlement")
+        self._limit(amount, limit, "settlement", needs)
         cap = c["sum_insured_left"] if c.get("route") == "reimbursement" else min(c["approved_total"], c["sum_insured_left"])
         if (c.get("eligibility") or {}).get("blocking") and amount > 0 and not note.strip():
             raise ClaimError("the eligibility check failed (" + "; ".join(c["eligibility"].get("reasons") or ["waiting period"])
@@ -354,6 +417,7 @@ class Claims:
                              + ": request them, or add a note saying why you settle without them")
         if abs(amount - c["proposed_settlement"]) > 0.005 and not note.strip():
             raise ClaimError("the amount differs from the proposed settlement: add a note saying why")
+        c.pop("level", None)
         c.update(state="settled", settled_amount=_r(amount), settled_by=actor)
         with self._tx():
             self._save(c)

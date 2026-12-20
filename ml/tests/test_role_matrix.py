@@ -49,7 +49,9 @@ def secured(tmp_path, monkeypatch):
 
 
 def test_role_matrix_is_complete_and_separated():
-    assert set(ROLES) == {"coder", "auditor", "supervisor", "tenant_admin", "platform_admin"}
+    assert set(ROLES) == {"coder", "auditor", "supervisor", "physician", "tenant_admin", "platform_admin"}
+    # The physician (level 3 of the review ladder) reads and answers; it never codes, edits flows or administers.
+    assert ROLE_PERMISSIONS["physician"] == {"read", "review:write"}
     assert all(set(perms) <= set().union(*ROLE_PERMISSIONS.values()) for perms in ROLE_PERMISSIONS.values())
     assert "read" in ROLE_PERMISSIONS["auditor"] and "encounters:write" not in ROLE_PERMISSIONS["auditor"]
     assert "review:write" in ROLE_PERMISSIONS["supervisor"] and "flows:edit" not in ROLE_PERMISSIONS["supervisor"]

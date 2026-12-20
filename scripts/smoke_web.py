@@ -19,7 +19,7 @@ from pathlib import Path
 
 from playwright.sync_api import Page, sync_playwright
 
-DECISION_RE = re.compile(r"Auto-coded|Finalized by coder|Waiting for coder")
+DECISION_RE = re.compile(r"Auto-coded|Finalized by coder|Waiting for (?:a )?(?:coder|team lead|physician)")
 
 
 def wait_for_http(url: str, timeout: float = 120.0) -> None:

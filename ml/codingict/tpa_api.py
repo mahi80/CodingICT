@@ -343,7 +343,13 @@ def preauth(body: Preauth, x_user_email: str | None = Header(default=None),
     return c
 
 
-DEFAULT_LIMITS = {"coder": 100000.0, "auditor": 0.0, "supervisor": None, "tenant_admin": None, "platform_admin": None}
+# The desk's approval ladder: what each level may approve or settle on its own (None = no limit). A processor up to
+# one lakh, a team lead up to five, a doctor above that. An admin who also works the desk (small teams) stands at
+# the team lead's level: nobody decides as a doctor without holding the physician's role.
+DEFAULT_LIMITS = {"coder": 100000.0, "auditor": 0.0, "supervisor": 500000.0, "physician": None, "tenant_admin": None,
+                  "platform_admin": 500000.0}
+DESK_LEVEL = {"coder": 1, "supervisor": 2, "physician": 3, "platform_admin": 2}
+LEVEL_ROLE = {1: "coder", 2: "supervisor", 3: "physician"}
 
 
 def settings() -> dict:
@@ -352,11 +358,17 @@ def settings() -> dict:
     import os
     limits = dict(DEFAULT_LIMITS)
     try:
-        limits.update(json.loads(os.environ.get("CODINGICT_TPA_LIMITS") or "{}"))
+        own = json.loads(os.environ.get("CODINGICT_TPA_LIMITS") or "{}")
     except ValueError:
-        pass
+        own = {}
+    limits.update(own if isinstance(own, dict) else {})
+    if "platform_admin" not in (own if isinstance(own, dict) else {}):
+        limits["platform_admin"] = limits.get("supervisor")     # an admin on the desk stands where the team lead stands
     tds = float(os.environ.get("CODINGICT_TDS_PCT", "10"))
+    from .tpa.claims import LEVELS
     return {"limits": limits, "tds_pct": tds,
+            "ladder": [{"level": n, "name": LEVELS[n], "role": LEVEL_ROLE[n], "limit": limits.get(LEVEL_ROLE[n])}
+                       for n in sorted(LEVELS)],
             "note": "Limits and the TDS rate are your organisation's settings (CODINGICT_TPA_LIMITS, CODINGICT_TDS_PCT); "
                     "confirm the TDS rate with your finance team."}
 
@@ -374,6 +386,21 @@ def _limit(email: str | None) -> float | None:
     return None if role is None else settings()["limits"].get(role)
 
 
+def _level(email: str | None) -> int | None:
+    """The caller's level on the desk's approval ladder. None with no sign-in, where no role is checked anywhere;
+    0 for a role that decides nothing on the desk."""
+    role = _role(email)
+    return None if role is None else DESK_LEVEL.get(role, 0)
+
+
+def _needs(amount: float) -> str:
+    """Who can approve or settle this amount on their own: the lowest level whose limit covers it."""
+    for step in settings()["ladder"]:
+        if step["limit"] is None or amount <= step["limit"] + 0.005:
+            return step["name"]
+    return settings()["ladder"][-1]["name"]
+
+
 @router.get("/alerts")
 def alerts_preview() -> dict:
     from .tpa.alerts import collect, smtp_settings
@@ -389,13 +416,15 @@ def alerts_send(x_user_email: str | None = Header(default=None)) -> dict:
 
 @router.get("/settings")
 def desk_settings(x_user_email: str | None = Header(default=None)) -> dict:
-    return {**settings(), "your_role": _role(x_user_email), "your_limit": _limit(x_user_email)}
+    return {**settings(), "your_role": _role(x_user_email), "your_limit": _limit(x_user_email),
+            "your_level": _level(x_user_email)}
 
 
 @router.post("/claims/{cid}/approve")
 def approve(cid: str, body: Amount, x_user_email: str | None = Header(default=None)) -> dict:
     _not_hospital_staff(_call(claims().get, cid), x_user_email)
-    return _call(claims().approve, cid, _who(x_user_email), body.amount, body.note, _limit(x_user_email))
+    return _call(claims().approve, cid, _who(x_user_email), body.amount, body.note, _limit(x_user_email),
+                 _level(x_user_email), _needs(body.amount))
 
 
 @router.post("/claims/{cid}/enhance")
@@ -413,7 +442,7 @@ def query(cid: str, body: Text, x_user_email: str | None = Header(default=None))
 @router.post("/claims/{cid}/deny")
 def deny(cid: str, body: Text, x_user_email: str | None = Header(default=None)) -> dict:
     _not_hospital_staff(_call(claims().get, cid), x_user_email)
-    return _call(claims().deny, cid, _who(x_user_email), body.text, body.clause)
+    return _call(claims().deny, cid, _who(x_user_email), body.text, body.clause, _level(x_user_email))
 
 
 @router.post("/claims/{cid}/discharge")
@@ -426,7 +455,26 @@ def discharge(cid: str, body: Discharge, x_user_email: str | None = Header(defau
 @router.post("/claims/{cid}/settle")
 def settle(cid: str, body: Amount, x_user_email: str | None = Header(default=None)) -> dict:
     _not_hospital_staff(_call(claims().get, cid), x_user_email)
-    return _call(claims().settle, cid, _who(x_user_email), body.amount, body.note, _limit(x_user_email))
+    return _call(claims().settle, cid, _who(x_user_email), body.amount, body.note, _limit(x_user_email),
+                 _level(x_user_email), _needs(body.amount))
+
+
+class Why(BaseModel):
+    note: str = Field(min_length=3, max_length=1000)
+
+
+@router.post("/claims/{cid}/pass-up")
+def pass_up(cid: str, body: Why, x_user_email: str | None = Header(default=None)) -> dict:
+    """One level up the desk's approval ladder (processor, team lead, doctor), with the reason."""
+    _not_hospital_staff(_call(claims().get, cid), x_user_email)
+    return _call(claims().pass_up, cid, _who(x_user_email), body.note, _level(x_user_email))
+
+
+@router.post("/claims/{cid}/send-back")
+def send_back(cid: str, body: Why, x_user_email: str | None = Header(default=None)) -> dict:
+    """One level down, with a note for the person it goes back to."""
+    _not_hospital_staff(_call(claims().get, cid), x_user_email)
+    return _call(claims().send_back, cid, _who(x_user_email), body.note, _level(x_user_email))
 
 
 class Assign(BaseModel):
