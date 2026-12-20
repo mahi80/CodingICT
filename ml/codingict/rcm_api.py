@@ -1,6 +1,7 @@
 """US claims API under /rcm: build an 837P from a coded encounter, submit, read 999/277CA/835, work denials."""
 from __future__ import annotations
 
+import logging
 from functools import lru_cache
 
 from fastapi import APIRouter, Header, HTTPException
@@ -10,6 +11,7 @@ from .once import built_once
 from .rcm.claims import RcmError, UsClaims
 
 router = APIRouter(prefix="/rcm", tags=["rcm"])
+logger = logging.getLogger(__name__)
 
 
 @built_once
@@ -104,7 +106,7 @@ def create(body: NewClaim, x_user_email: str | None = Header(default=None)) -> d
         service_date=c["service_date"], setting="outpatient",
         organisation={"id": "npi-" + str(bp.get("npi") or "unknown"), "kind": "other", "name": (bp.get("name") or None)},
         metadata={"organisation_verified": False})
-    return c
+    return _shown(store(), c, x_user_email, "POST /rcm/claims")
 
 
 @router.get("/claims")
@@ -112,14 +114,85 @@ def listing() -> list[dict]:
     return store().list()
 
 
+def _prebill(s: UsClaims, c: dict) -> dict:
+    """The pre-bill report for a claim that has not been sent: the claim against its coded encounter, against the
+    workspace's other claims, and against the note's own words (rcm/prebill.py). The check is a help and never
+    stands in the way of a claim: if it cannot be run, the report says so and the claim is shown or sent as before."""
+    from .rcm import prebill
+    try:
+        return _prebill_of(s, c)
+    except Exception as e:  # noqa: BLE001 - see above; the failure is said in the report and in the log
+        logger.error("the pre-bill check failed for claim %s: %s", c.get("id"), type(e).__name__)
+        return prebill.unavailable(c)
+
+
+def _prebill_of(s: UsClaims, c: dict) -> dict:
+    from . import customer_config
+    from .api import ws
+    from .rcm import prebill
+    w = ws()
+    v = w.view(c["encounter_id"]) if c.get("encounter_id") else None
+    v = v if isinstance(v, dict) else {}
+    note = (v.get("input") or {}).get("text") or v.get("text")
+    final = v.get("claim") or None
+    # The day the encounter was coded for: its codes, the payer's edits and the customer's settings were applied as
+    # of that day. It is kept with the claim edits of the finished encounter.
+    coded_for = ((final or {}).get("edits") or {}).get("date_of_service") or v.get("date_of_service")
+    day = str(c.get("service_date"))[:10]
+    differ = bool(coded_for) and str(coded_for)[:10] != day and (
+        (customer_config.snapshot(w.root, day) or {}).get("fingerprint")
+        != (customer_config.snapshot(w.root, str(coded_for)[:10]) or {}).get("fingerprint"))
+    return prebill.check(c, final=final, note=note or None, encounter_date=coded_for, settings_differ=differ,
+                         others=s.others_on(c), others_complete=s.all_looked_through())
+
+
+def _note_shown(c: dict, report: dict, who: str | None, via: str) -> None:
+    """A report that quotes the note has shown this person words of the encounter's note. That is a read of the
+    encounter, and it goes into the read-access log as one, under the encounter. (The read of the claim itself is
+    recorded by the request gate, under the claim.) `via` is the request, as "METHOD /path"."""
+    if not any((f.get("refs") or {}).get("note") for f in report["look"]):
+        return
+    from . import access_log
+    from .api import ws
+    method, path = via.split(" ", 1)
+    try:
+        access_log.record(ws().root, method, path, who, 200, ("encounter", str(c["encounter_id"])))
+    except Exception as e:  # noqa: BLE001 - never fail the request; say so loudly instead (as api.py does)
+        logger.error("access log write failed for the note shown with claim %s: %s", c.get("id"), type(e).__name__)
+
+
+def _shown(s: UsClaims, c: dict, who: str | None, via: str) -> dict:
+    """A claim as the claims page gets it: with the pre-bill report while sending is still ahead."""
+    from .rcm.prebill import SENDABLE
+    if c.get("state") in SENDABLE:
+        c["prebill"] = _prebill(s, c)
+        _note_shown(c, c["prebill"], who, via)
+    return c
+
+
 @router.get("/claims/{cid}")
-def one(cid: str) -> dict:
-    return _call(store().get, cid)
+def one(cid: str, x_user_email: str | None = Header(default=None)) -> dict:
+    s = store()
+    return _shown(s, _call(s.get, cid), x_user_email, f"GET /rcm/claims/{cid}")
+
+
+@router.get("/claims/{cid}/prebill")
+def prebill_check(cid: str, x_user_email: str | None = Header(default=None)) -> dict:
+    """What to fix and what to look at before this claim is sent. For a claim that has not been sent."""
+    from .rcm.prebill import SENDABLE
+    s = store()
+    c = _call(s.get, cid)
+    if c["state"] not in SENDABLE:
+        raise HTTPException(409, f"this claim is {c['state']}: the check is for a claim that has not been sent")
+    report = _prebill(s, c)
+    _note_shown(c, report, x_user_email, f"GET /rcm/claims/{cid}/prebill")
+    return report
 
 
 @router.patch("/claims/{cid}")
 def edit(cid: str, body: dict, x_user_email: str | None = Header(default=None)) -> dict:
-    return _call(store().update, cid, _who(x_user_email), body)
+    s = store()
+    return _shown(s, _call(s.update, cid, _who(x_user_email), body), x_user_email, f"PATCH /rcm/claims/{cid}")
 
 
 class Submit(BaseModel):
@@ -134,9 +207,15 @@ def submit(cid: str, body: Submit, x_user_email: str | None = Header(default=Non
         if body.sandbox_scenario not in sandbox.SCENARIOS:
             raise HTTPException(422, f"scenario must be one of {', '.join(sandbox.SCENARIOS)}")
         _call(s.set_sandbox_scenario, cid, body.sandbox_scenario)
-    out = _call(s.submit, cid, _who(x_user_email))
+    from .rcm.prebill import SENDABLE
+    c = _call(s.get, cid)
+    report = _prebill(s, c) if c["state"] in SENDABLE else None
+    # The findings a person sent the claim with. None when there was no report to look at: not the same as none open.
+    seen = [f["id"] for f in report["look"]] if report and not report.get("failed") else None
+    out = _call(s.submit, cid, _who(x_user_email), prebill_open=seen)
     out["dispatch"] = s.dispatch(adapters.configured(s), ehr=adapters.ehr())
-    return {**s.get(cid), "dispatch": out["dispatch"]}
+    # A claim that came straight back rejected is to be sent again: it is shown with the check, like any other.
+    return {**_shown(s, s.get(cid), x_user_email, f"POST /rcm/claims/{cid}/submit"), "dispatch": out["dispatch"]}
 
 
 @router.get("/sandbox/scenarios")
@@ -176,7 +255,7 @@ def corrected(cid: str, body: Corrected, x_user_email: str | None = Header(defau
         c["case_id"] = case
     except Exception:
         c["case_id"] = None
-    return c
+    return _shown(store(), c, x_user_email, f"POST /rcm/claims/{cid}/corrected")
 
 
 def _evidence(c: dict) -> list[dict]:
@@ -279,7 +358,7 @@ def claim_eligibility(cid: str, body: Submit, x_user_email: str | None = Header(
     c = _call(s.get, cid)
     _call(s.check_eligibility, _who(x_user_email), c["billing_provider"], c["subscriber"], c["payer"], c["service_date"],
           body.sandbox_scenario or "active", cid)
-    return s.get(cid)
+    return _shown(s, s.get(cid), x_user_email, f"POST /rcm/claims/{cid}/eligibility")
 
 
 @router.get("/silent")
@@ -304,7 +383,8 @@ def writeback(cid: str, x_user_email: str | None = Header(default=None)) -> dict
     s = store()
     _call(s.writeback, cid, _who(x_user_email))
     d = s.dispatch(None, ehr=adapters.ehr())
-    return {**s.get(cid), "dispatch": d, "ehr_configured": adapters.ehr() is not None}
+    return {**_shown(s, s.get(cid), x_user_email, f"POST /rcm/claims/{cid}/ehr"), "dispatch": d,
+            "ehr_configured": adapters.ehr() is not None}
 
 
 @router.get("/metrics")

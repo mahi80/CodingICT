@@ -44,6 +44,9 @@ COLUMNS = {table: tuple(part.split()[0] for part in columns.split(",")) for tabl
 OUTBOX = ", ".join(COLUMNS["us_outbox"])
 
 
+LOOKED_THROUGH = 2000         # claims the duplicate look of the pre-bill check goes back
+
+
 class RcmError(ValueError):
     pass
 
@@ -240,8 +243,24 @@ class UsClaims:
         return c
 
     # -------------------------------------------------------------- submit
+    def others_on(self, c: dict) -> list[dict]:
+        """The workspace's other claims for the same date of service: what the pre-bill check needs to see whether
+        the same visit is being billed twice. The newest `LOOKED_THROUGH` claims are looked through;
+        `all_looked_through` says whether that was every claim."""
+        day, out = str(c.get("service_date"))[:10], []
+        for (b,) in self._x.execute(f"SELECT body FROM us_claims ORDER BY created DESC LIMIT {LOOKED_THROUGH}").fetchall():
+            o = json.loads(b)
+            if o.get("id") != c.get("id") and str(o.get("service_date"))[:10] == day:
+                out.append(o)
+        return out
+
+    def all_looked_through(self) -> bool:
+        return self._x.execute("SELECT COUNT(*) FROM us_claims").fetchone()[0] <= LOOKED_THROUGH
+
     @atomic
-    def submit(self, cid: str, actor: str, test: bool = True) -> dict:
+    def submit(self, cid: str, actor: str, test: bool = True, prebill_open: list[str] | None = None) -> dict:
+        """`prebill_open`: the pre-bill findings a person had in front of them and sent the claim with (their ids).
+        Kept with the event, so that it can be seen later what was known when the claim went out."""
         c = self.get(cid)
         if c["state"] not in ("ready", "rejected_999", "rejected_277"):
             raise RcmError(f"only a ready or rejected claim can be submitted (this one is {c['state']})")
@@ -262,7 +281,8 @@ class UsClaims:
                           "bundle_sha256": hashlib.sha256(json.dumps({**c["audit"], "file": digest}, sort_keys=True).encode()).hexdigest()}
         c["state"] = "submitted"
         self._save(c)
-        self._event(cid, "Submitted", actor, {"control": control, "sha256": digest})
+        self._event(cid, "Submitted", actor, {"control": control, "sha256": digest,
+                                              **({"prebill_open": list(prebill_open)} if prebill_open is not None else {})})
         self._x.execute(f"INSERT INTO us_outbox ({OUTBOX}) VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING",
                         (key, cid, "837P", json.dumps({"file": fid, "control": control}), "queued", 0, self.now(), None, self.now(), None))
         return self.get(cid)

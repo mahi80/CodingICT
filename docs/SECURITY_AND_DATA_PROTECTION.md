@@ -315,6 +315,13 @@ Connections page. Code: `ml/codingict/integrations.py`, `ml/codingict/inbound_ap
   for each message and claim, and once more after a restart, so that a system which keeps asking does not fill the
   log. A read that carries no codes is not written. Why a message failed is kept for the admin (it can name an
   error of this server); the system is told only to send it again.
+- **A claim's check before sending can show a few words of the note, and that is recorded.** When the note says a
+  service was done and the claim bills the visit only, the report shows the start of that sentence, 80 characters
+  at most (`rcm/prebill.py`). Any answer that carries such a quote, a change to the claim included, is written to
+  the read-access log as a read of the encounter by that person, so the question "who saw words of this note" is
+  answered by the encounter's entries alone. The claim's `Submitted` event keeps the ids of the findings that were
+  open, never the words (`test_prebill.py`). The check itself reads the note with fixed patterns: nothing in a
+  note can change what it reports, and no model is asked.
 - **The MLLP relay runs in the hospital's network, not here** (`scripts/integration/mllp_relay.py`). It holds the
   hospital's key, so whatever reaches it is sent on as that hospital: it listens on its own machine only unless the
   machines that may send are named, takes at most 8 connections and 2 MB a message, keeps no message on disk and

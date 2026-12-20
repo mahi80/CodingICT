@@ -22,7 +22,7 @@ PATTERNS: list[tuple[str, re.Pattern, str]] = [(m, re.compile(p), k) for m, p, k
     ("GET", r"^/ingest/extractions/([0-9a-f]{64})$", "document"),
     ("GET", r"^/ingest/cases/([^/]+)$", "intake_case"),
     ("GET", r"^/case/((?!lookup$)[^/]+)$", "case"),
-    ("GET", r"^/rcm/claims/([^/]+)(?:/appeal-packet)?$", "us_claim"),
+    ("GET", r"^/rcm/claims/([^/]+)(?:/appeal-packet|/prebill)?$", "us_claim"),
     ("GET", r"^/tpa/claims/([^/]+)(?:/denial-letter|/letter/[^/]+)?$", "tpa_claim"),
 ]]
 
