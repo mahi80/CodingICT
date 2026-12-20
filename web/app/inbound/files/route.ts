@@ -7,6 +7,7 @@
 // caller: no cookie, no user, no other header. It answers nothing useful to a caller without a key.
 import { NextRequest, NextResponse } from "next/server";
 import { BACKEND, backendHeaders } from "@/lib/backend";
+import { slowFetch } from "@/lib/slow";
 import { readBody } from "@/lib/body";
 import { keyKnown } from "@/lib/inbound";
 import { MAX_FILE } from "@/lib/limits";
@@ -45,7 +46,7 @@ export async function POST(req: NextRequest) {
   if (!read.ok) return NextResponse.json({ detail: read.detail }, { status: read.status });
   let r: Response;
   try {
-    r = await fetch(`${BACKEND}/inbound/files`, {
+    r = await slowFetch(`${BACKEND}/inbound/files`, {
       method: "POST", cache: "no-store", body: read.bytes as BodyInit,
       headers: backendHeaders({ "x-integration-key": key, "content-type": "application/octet-stream", ...(name ? { "x-file-name": name } : {}) }),
     });
