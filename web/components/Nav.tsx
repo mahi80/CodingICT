@@ -76,7 +76,8 @@ export default function Nav({ admin = false }: { admin?: boolean }) {
   const links = admin
     ? [...visible, { href: "/admin", label: "Access approvals", group: "Admin", icon: I(<><circle cx="9" cy="8" r="3.5" /><path d="M2.5 20c.6-3.5 3.2-5.5 6.5-5.5s5.9 2 6.5 5.5M17 11l2 2 3-4" /></>) },
        { href: "/admin/setup", label: "Customer setup", group: undefined, icon: I(<><path d="M4 6h16M4 12h16M4 18h10" /><circle cx="18" cy="18" r="2.5" /></>) },
-       { href: "/admin/connections", label: "Connections", group: undefined, icon: I(<><path d="M9 7H6a4 4 0 0 0 0 8h3M15 7h3a4 4 0 0 1 0 8h-3M8 11h8" /></>) }]
+       { href: "/admin/connections", label: "Connections", group: undefined, icon: I(<><path d="M9 7H6a4 4 0 0 0 0 8h3M15 7h3a4 4 0 0 1 0 8h-3M8 11h8" /></>) },
+       { href: "/policies", label: "Payer policy rules", group: undefined, icon: I(<><path d="M6 3h9l3 3v15H6z" /><path d="M9 10h6M9 14h6M9 18h3" /></>) }]
     : visible;
   // sections: a group label and the links under it, each section can be collapsed (remembered in this browser)
   const sections: { name: string; items: typeof links }[] = [];
