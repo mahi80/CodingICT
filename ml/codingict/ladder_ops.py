@@ -8,10 +8,11 @@
    Empty (the default): every case starts with a coder, as before. Each rule that applies is named in the case's
    reasons, so the team lead sees why it came to them.
 
-2. A time limit (CODINGICT_LADDER_HOURS, default 0 = off): a case that has waited longer than this at the coder level
+2. A time limit (CODINGICT_LADDER_HOURS, default 0 = off; 0.5 is half an hour): a case that has waited longer than this at the coder level
    is passed up to a team lead by the system, with a note saying so. A case waiting longer than this with a team lead
    or a physician is not moved (a physician is asked clinical questions, not given overflow); an alert reminds
-   whoever watches the alerts instead.
+   whoever watches the alerts instead. Cases that arrived before CODINGICT_LADDER_FROM, and the Showcase's own cases
+   (which wait on purpose), are left alone.
 
 3. Notices: when a case reaches a team lead or a physician, a notice goes to the alert channel when one is set
    (ALERT_WEBHOOK_URL or the alert mail settings, ops_alerts.deliver). Nothing is stored for it, so it never piles up
@@ -67,6 +68,20 @@ def hours() -> float:
         return 0.0
 
 
+def since() -> float:
+    """CODINGICT_LADDER_FROM (an ISO date and time, UTC unless it says otherwise): only cases that arrived after it are
+    moved by the time limit, so turning the limit on does not move everything already waiting at once."""
+    import datetime as dt
+    raw = os.environ.get("CODINGICT_LADDER_FROM", "").strip()
+    if not raw:
+        return 0.0
+    try:
+        t = dt.datetime.fromisoformat(raw.replace("Z", "+00:00"))
+    except ValueError:
+        return 0.0
+    return (t if t.tzinfo else t.replace(tzinfo=dt.timezone.utc)).timestamp()
+
+
 def _waiting_since(view: dict, created: float) -> float:
     passed = (view.get("pending") or {}).get("passed") or []
     return float(passed[-1].get("at") or created) if passed else created
@@ -100,10 +115,14 @@ def timer(ws, now: float | None = None, limit: int = 5000) -> dict:
         return {"enabled": False}
     now = time.time() if now is None else now
     moved, reminded = [], []
+    from .demo import SHOWCASE_FLOW
+    start = since()
     for row in ws.encounters(status="pending_review", limit=limit):
         created = float(row.get("created") or now)
         if now - created < h * 3600:
             continue                                   # cannot have waited long enough at any level
+        if created < start or row.get("flow_id") == SHOWCASE_FLOW:
+            continue                                   # waiting from before the limit was set, or a Showcase case
         eid = row["encounter_id"]
         view = ws.view(eid)
         waiting = view.get("pending") or {}

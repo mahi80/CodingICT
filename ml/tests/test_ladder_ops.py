@@ -191,3 +191,27 @@ def test_the_desk_counts_claims_by_level_and_a_pass_up_sends_a_notice(tmp_path, 
     assert c.get("/tpa/settings").json()["waiting_by_level"] == {"1": 0, "2": 1, "3": 0}
     assert sent == [(f"desk.{cid}", f"Claim {cid} is waiting for a team lead")]
     tpa_api._claims.cache_clear()
+
+
+def test_cases_from_before_the_start_time_and_showcase_cases_are_left_alone(ws, monkeypatch):
+    w, encs = ws
+    monkeypatch.setattr(ladder_ops, "send", lambda *a: None)
+    monkeypatch.setattr(ops_alerts, "raise_alert", lambda *a, **k: None)
+    w.submit(encs[2].text, "autonomous-coding", "enc-old")
+    w.conn.execute("UPDATE encounters SET created=? WHERE id=?", (time.time() - 10 * 3600, "enc-old"))
+    w.conn.execute("UPDATE encounters SET flow_id=? WHERE id=?", ("showcase-coding", "enc-old"))
+    w.conn.commit()
+    w.submit(encs[3].text, "autonomous-coding", "enc-new")
+    monkeypatch.setenv("CODINGICT_LADDER_HOURS", "0.5")
+    import datetime as dt
+    monkeypatch.setenv("CODINGICT_LADDER_FROM", dt.datetime.fromtimestamp(time.time() - 20 * 3600, dt.timezone.utc).isoformat())
+    out = ladder_ops.timer(w, now=time.time() + 3600)
+    assert out["moved"] == ["enc-new"]                       # enc-old arrived after the start, but is a Showcase case
+    w.conn.execute("UPDATE encounters SET flow_id=? WHERE id=?", ("autonomous-coding", "enc-old"))
+    w.conn.commit()
+    monkeypatch.setenv("CODINGICT_LADDER_FROM", dt.datetime.fromtimestamp(time.time() - 3600, dt.timezone.utc).isoformat())
+    assert ladder_ops.timer(w, now=time.time() + 3600)["moved"] == []                 # it arrived before the start time
+    monkeypatch.setenv("CODINGICT_LADDER_FROM", "not a time")
+    assert ladder_ops.since() == 0.0
+    monkeypatch.setenv("CODINGICT_LADDER_FROM", "2026-12-20T09:15:00Z")
+    assert ladder_ops.since() == dt.datetime(2026, 12, 20, 9, 15, tzinfo=dt.timezone.utc).timestamp()
