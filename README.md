@@ -17,6 +17,12 @@ regressions.
 
 *Preview above (silent, sampled, India). Two narrated films with captions play side by side on the app's landing page: India ([`web/public/walkthrough.mp4`](web/public/walkthrough.mp4)) and the United States ([`web/public/walkthrough-us.mp4`](web/public/walkthrough-us.mp4)). Each shows the market's own screens, another system sending a note in with its own key and the finished claim going out signed, three design choices (every code shows why it was chosen, a person decides when the machine is unsure, the rules are yours to change), and ends on where the product stands: a working prototype, on synthetic data only, not clinically validated, with no hospital system connected. Filmed on 18 Dec 2026 from a production build, with no accuracy claim and no comparison with any other product; the ending was reworded on 19 Dec 2026; how they were made is in [`scripts/walkthrough/README.md`](scripts/walkthrough/README.md). Connecting your own systems: [`docs/INTEGRATION_GUIDE.md`](docs/INTEGRATION_GUIDE.md).*
 
+### 📄 Run the demo yourself
+
+[**CodingICT Demo Guide (PDF, 2 pages)**](docs/CodingICT_Demo_Guide.pdf): what to set up before a meeting, a
+15-step run through the Showcase, the review ladder (coder, team lead, physician) and the India cashless desk, what
+to do when a message appears, and what is not built yet. All data on the hosted site is synthetic.
+
 * **Neuro-symbolic pipeline**: a label-wise-attention transformer (PyTorch, optional JEPA pretraining) and a TF-IDF model extract clinical concepts; ICD-10-CM guideline rules and MDM rules turn them into billable codes and the E/M level.
 * **AutoML everywhere**: the extractor blend, decision threshold, router model family (logistic regression, random forest, extra trees, HistGradientBoosting, LightGBM, MLP) and router threshold are all chosen on held-out data.
 * **Human in the loop**: drag-and-drop flows compile to **LangGraph** graphs that pause at a review node and resume when a coder approves or corrects the claim.
