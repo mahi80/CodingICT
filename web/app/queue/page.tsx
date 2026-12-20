@@ -8,11 +8,26 @@ import Guidance from "@/components/Guidance";
 import QueryThread from "@/components/QueryThread";
 import ResultView from "@/components/ResultView";
 import SecondLook from "@/components/SecondLook";
-import { api, LEVEL_NAME, levelOfQueue, pct, type AuditEvent, type EncounterRow, type EncounterView, type Ladder, type ReviewAction } from "@/lib/api";
+import { api, LEVEL_NAME, levelOfQueue, pct, type AuditEvent, type EncounterRow, type EncounterView, type Ladder, type ReviewAction, type ConfidenceSet } from "@/lib/api";
 
 type Catalog = Awaited<ReturnType<typeof api.catalog>>;
 
 // How the case got to where it waits: who passed it up or sent it back, and what they wrote for the next person.
+// The confidence set: codes the model cannot rule out at the calibrated coverage. A reason to look, never a decision.
+function ConfidenceSetLine({ id }: { id: string }) {
+  const [cs, setCs] = useState<ConfidenceSet | null>(null);
+  useEffect(() => { api.confidenceSet(id).then(setCs).catch(() => setCs(null)); }, [id]);
+  if (!cs || !cs.calibrated || !cs.codes) return null;
+  return (
+    <div className="small" style={{ margin: "6px 0" }}>
+      <span className="muted">Model cannot rule out ({Math.round((cs.coverage ?? 0.9) * 100)}% coverage, {cs.source === "synthetic" ? "calibrated on synthetic notes" : "calibrated on coders' decisions"}): </span>
+      {cs.codes.length ? cs.codes.map((c, i) => (
+        <span key={c.code} title={c.title}>{i > 0 && ", "}{c.code}{c.proposed ? "" : <em className="muted"> (not proposed: check; a rule may have removed it)</em>}</span>
+      )) : <span>nothing</span>}
+    </div>
+  );
+}
+
 function Trail({ view }: { view: EncounterView }) {
   const passed = view.pending?.passed ?? [];
   if (!passed.length) return null;
@@ -90,6 +105,7 @@ function ReviewPanel({ view, catalog, ladder, onDone, onSelect, draft }: { view:
     <div className="card" style={{ borderColor: "var(--warning)" }}>
       <h2>{level === 2 ? "Team lead review" : "Coder review"} · level {level} of 3 · queue “{view.pending?.queue}”</h2>
       <Trail view={view} />
+      <ConfidenceSetLine id={view.encounter_id} />
       {!here && <div className="err" role="status">This case is with a {LEVEL_NAME[level]}. Your role does not decide it at this level.</div>}
       <div className="small muted" style={{ marginBottom: 8 }}>Why it’s here:</div>
       <ul className="reasons small">{(view.pending?.reasons ?? []).map((r, i) => <li key={i}>{shortReason(r)}</li>)}</ul>

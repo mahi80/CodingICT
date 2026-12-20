@@ -140,7 +140,7 @@ def _permission_for(method: str, path: str) -> str | None:
         return "read"
     if path.startswith("/flows"):
         return "admin:tenant" if method == "DELETE" else "flows:edit"
-    if path.startswith(("/datasets", "/train", "/autolearn")) or path == "/case/backfill" or (
+    if path.startswith(("/datasets", "/train", "/autolearn", "/conformal")) or path == "/case/backfill" or (
             path.startswith("/ingest/extractions/") and path.endswith(("/erase", "/sweep"))) or path == "/ingest/extractions/sweep":
         return "admin:tenant"
     if path.startswith("/encounters/") and path.endswith("/review"):
@@ -536,6 +536,41 @@ def _ladder_gate(action: str, x_user_email: str | None):
     def ask(waiting: dict) -> str | None:
         return ladder.refusal(role, admins_can_code(), waiting.get("queue"), action, waiting.get("passed"), x_user_email)
     return ask
+
+
+@app.get("/encounters/{eid}/confidence-set")
+def confidence_set(eid: str) -> dict:
+    """The codes the live model cannot rule out for this encounter at the calibrated coverage (conformal.py)."""
+    from . import conformal
+    w = ws()
+    view = w.view(eid)
+    if not view:
+        raise HTTPException(404, "unknown encounter")
+    model = ((view.get("result") or {}).get("provenance") or {}).get("model_version") or w.resolve(None)
+    cal = conformal.load(w.root, model)
+    if cal is None:
+        return {"calibrated": False, "model": model,
+                "note": "no confidence set yet: an admin calibrates the model (POST /conformal/calibrate)"}
+    return {"calibrated": True, **conformal.set_for(view, cal)}
+
+
+@app.get("/conformal")
+def conformal_status() -> dict:
+    from . import conformal
+    w = ws()
+    return {"model": w.resolve(None), "calibration": conformal.load(w.root, w.resolve(None))}
+
+
+class Calibrate(BaseModel):
+    coverage: float = Field(default=0.9, ge=0.5, le=0.99)
+
+
+@app.post("/conformal/calibrate")
+def conformal_calibrate(body: Calibrate, x_user_email: str | None = Header(default=None)) -> dict:
+    """Calibrate the live model's confidence sets: on coders' decisions when there are enough, else synthetic notes."""
+    from . import conformal
+    _admin_gate(x_user_email)
+    return conformal.calibrate(ws(), alpha=round(1 - body.coverage, 4))
 
 
 @app.get("/review-ladder")

@@ -422,6 +422,9 @@ export const api = {
     req<PolicyRule>(`/policy-registry/drafts/${encodeURIComponent(ref)}`, { method: "PUT", body: JSON.stringify(changes) }),
   policyStep: (ref: string, action: string, body: Record<string, unknown> = {}) =>
     req<PolicyRule>(`/policy-registry/${encodeURIComponent(ref)}/${action}`, { method: "POST", body: JSON.stringify(body) }),
+  confidenceSet: (id: string) => req<ConfidenceSet>(`/encounters/${encodeURIComponent(id)}/confidence-set`),
+  conformal: () => req<{ model: string; calibration: Calibration | null }>("/conformal"),
+  calibrate: (coverage = 0.9) => req<Calibration>("/conformal/calibrate", { method: "POST", body: JSON.stringify({ coverage }) }),
   connections: () => req<Connections>("/connections"),
   connectionSamples: () => req<ConnectionSample[]>("/connections/samples"),
   connectionKeys: () => req<IntegrationKeys>("/connections/keys"),
@@ -475,3 +478,8 @@ export type PolicyRule = { record_id: string; id: string; version: string; marke
   source: string; licence: string; effective_from: string; effective_to: string | null; status: string; author: string;
   reviewer: string | null; approver: string | null; supersedes: string | null; content: Record<string, unknown>;
   metadata?: Record<string, unknown> };
+// Confidence sets (ml/codingict/conformal.py): the codes the model cannot rule out at the calibrated coverage.
+export type Calibration = { model: string; coverage: number; source: "reviews" | "synthetic"; n_codes: number; n_notes: number;
+  probability_floor: number; note: string; at: number };
+export type ConfidenceSet = { calibrated: boolean; model?: string; note?: string; coverage?: number; source?: string;
+  codes?: { code: string; title?: string; confidence: number; proposed: boolean }[]; not_proposed?: string[]; incomplete?: string };
