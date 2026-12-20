@@ -116,3 +116,37 @@ def test_preflight_says_whether_details_are_held_back(monkeypatch):
     monkeypatch.setenv("CODINGICT_LLM_DEIDENTIFY", "off")
     line = llm_line()
     assert line["level"] == "amber" and "NOT held back" in line["detail"]
+
+
+def _model_or_skip():
+    from codingict import deid
+    if deid._model() is None:
+        pytest.skip("the name finder (spaCy en_core_web_sm) is not installed here")
+
+
+def test_unlabelled_names_are_found_by_the_model_and_put_back(monkeypatch):
+    monkeypatch.delenv("CODINGICT_LLM_DEIDENTIFY_NAMES", raising=False)
+    _model_or_skip()
+    text = "Accompanied by son Rahul. Discussed with Anita Rao over the phone. Wife Sunita Devi called."
+    s = Shield()
+    out = s.scrub(text)
+    for name in ("Rahul", "Anita Rao", "Sunita Devi"):
+        assert name not in out, out
+    assert s.restore(out) == text
+
+
+def test_the_model_leaves_medicines_diseases_and_eponyms_alone(monkeypatch):
+    monkeypatch.delenv("CODINGICT_LLM_DEIDENTIFY_NAMES", raising=False)
+    _model_or_skip()
+    text = ("History of Parkinson disease, Crohn's disease and Barrett esophagus. Hashimoto thyroiditis stable. "
+            "Holter monitor placed. Started rosuvastatin and apixaban. Vitamin B12 low. Paroxysmal AFib. "
+            "Diagnosis: Hashimoto Thyroiditis. History of Guillain Barre syndrome.")
+    assert Shield().scrub(text) == text
+    for e in generate(300, seed=13):                       # no names in generated notes: nothing may change
+        assert Shield().scrub(e.text) == e.text
+
+
+def test_names_by_patterns_only_when_asked(monkeypatch):
+    from codingict import deid
+    monkeypatch.setenv("CODINGICT_LLM_DEIDENTIFY_NAMES", "patterns")
+    assert deid._model() is None and deid.names_found("Discussed with Anita Rao today.") == []

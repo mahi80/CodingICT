@@ -110,6 +110,7 @@ Set these through the hosting secret store/environment, never in git:
   for the API to read an uploaded scan or batch before it gives up.
 - **Hosted AI privacy:** `CODINGICT_LLM_DEIDENTIFY` (`on` by default for OpenRouter, `off` for a local
   Ollama): patient details are replaced before the call and restored after. Leave it on.
+  `CODINGICT_LLM_DEIDENTIFY_NAMES=patterns` turns off the name finder (spaCy model, about 12 ms a note).
 - **Drift monitor:** `CODINGICT_DRIFT_DAYS` (default `7,28`: recent days, baseline days), `CODINGICT_DRIFT_MIN`
   (30). Runs with the assurance worker (`CODINGICT_ASSURANCE_SECONDS`); an alert means look, not stop: a new
   clinic going live moves the specialty mix and is fine. Close the alert on the Alerts page once looked at.

@@ -9,6 +9,9 @@ RUN pip install --no-cache-dir torch==2.15.0 --index-url https://download.pytorc
 COPY ml/pyproject.toml ./ml/
 COPY ml/codingict ./ml/codingict
 RUN pip install --no-cache-dir ./ml
+# The name finder of the patient-detail shield (deid.py). A failed install leaves the shield on its patterns only.
+RUN (pip install --no-cache-dir "./ml[names]" && python -m spacy download en_core_web_sm) \
+ || echo "name finder not installed; the shield uses its patterns only"
 # OCRia-nano (LlamaIndex) through LiteParse for printed scans, tables and layout. The weights carry their own licence;
 # a failed download leaves the engine reporting itself unavailable instead of failing the build.
 RUN pip install --no-cache-dir liteparse==2.26.0 \
