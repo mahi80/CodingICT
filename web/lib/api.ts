@@ -416,6 +416,12 @@ export const api = {
   opsAlerts: () => req<OpsAlerts>("/ops/alerts"),
   dashboard: () => req<Dashboard>("/intelligence/dashboard"),
   drift: () => req<Drift>("/assurance/drift"),
+  policyRules: (market?: string) => req<PolicyRule[]>(`/policy-registry/rules${market ? `?market=${market}` : ""}`),
+  policyCreateDraft: (rule: Record<string, unknown>) => req<PolicyRule>("/policy-registry/drafts", { method: "POST", body: JSON.stringify({ rule }) }),
+  policyUpdateDraft: (ref: string, changes: Record<string, unknown>) =>
+    req<PolicyRule>(`/policy-registry/drafts/${encodeURIComponent(ref)}`, { method: "PUT", body: JSON.stringify(changes) }),
+  policyStep: (ref: string, action: string, body: Record<string, unknown> = {}) =>
+    req<PolicyRule>(`/policy-registry/${encodeURIComponent(ref)}/${action}`, { method: "POST", body: JSON.stringify(body) }),
   connections: () => req<Connections>("/connections"),
   connectionSamples: () => req<ConnectionSample[]>("/connections/samples"),
   connectionKeys: () => req<IntegrationKeys>("/connections/keys"),
@@ -463,3 +469,9 @@ export type Advice = {
 export type DriftSignal = { key: string; label: string; status: "ok" | "watch" | "alert" | "not_enough"; measure?: string; value?: number;
   watch?: number; alert?: number; n_recent: number; n_baseline: number; detail: string };
 export type Drift = { status: DriftSignal["status"]; signals: DriftSignal[]; recent_days: number; baseline_days: number; note: string };
+
+// A payer policy rule in the registry (ml/codingict/policies/registry.py).
+export type PolicyRule = { record_id: string; id: string; version: string; market: string; title: string; kind: string;
+  source: string; licence: string; effective_from: string; effective_to: string | null; status: string; author: string;
+  reviewer: string | null; approver: string | null; supersedes: string | null; content: Record<string, unknown>;
+  metadata?: Record<string, unknown> };
