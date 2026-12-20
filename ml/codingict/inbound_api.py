@@ -38,7 +38,7 @@ from collections import deque
 from pathlib import Path
 
 from fastapi import APIRouter, Header, HTTPException, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from starlette.concurrency import run_in_threadpool
 
 from . import integrations, interop
@@ -286,6 +286,18 @@ async def files(request: Request, x_integration_key: str | None = Header(default
                                  f"file is larger than {MAX_BYTES // (1024 * 1024)} MB",
                                  "the body is empty: send the file itself as the body")
     return await _once(s, key, data, _file_work, file_name(x_file_name), run=reading)
+
+
+@router.get(integrations.KEY_CHECK)
+async def key_known(x_integration_key: str | None = Header(default=None)) -> Response:
+    """Whether this key is one of this workspace's and in use: 204, or the one 401 every bad key gets. For the web
+    service, which asks before it reads a body of up to 12 MB, so that a caller whose key is only shaped like one is
+    refused before anything is read. The web service has no address that leads here, so nobody outside can ask.
+
+    Asking is not sending: nothing is recorded, the key is not counted as used, and it does not count towards the
+    pace. The key is checked again, as before, when the body arrives."""
+    await run_in_threadpool(_door, x_integration_key)
+    return Response(status_code=204)
 
 
 # --------------------------------------------------------------------------- reading results back
