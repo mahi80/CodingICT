@@ -150,9 +150,13 @@ def test_what_cannot_be_read_is_refused_and_what_cannot_be_coded_goes_to_a_perso
     again = _send(door, key, b"hello, this is not a document")        # a refusal is not kept as the answer: it is read again
     assert again.status_code == 422 and again.json() == r.json() and "duplicate" not in again.json()
     assert len(door.get("/connections/received").json()["messages"]) == 1 and door.get("/connections/keys").json()["keys"][0]["uses"] == 1
+    import shutil
+    shutil.copytree(MODELS, api.ARTIFACTS / "models", dirs_exist_ok=True)      # this one goes through the real coding flow
+    api.ws.cache_clear()
     person = _send(door, key, (S / "oru_ed.hl7").read_bytes())
-    assert person.status_code == 200 and person.json()["status"] == "route_to_person" and "encounter" not in person.json()
-    assert "not supported" in person.json()["reason"]
+    assert person.status_code == 200 and person.json()["status"] == "route_to_person"
+    assert "does not code emergency visits" in person.json()["reason"]           # it waits for a coder in the documents queue
+    assert person.json()["encounter"]["status"] == "pending_review"
     assert _send(door, key, b"   \r\n").status_code == 422 and _send(door, key, b"x" * 2_000_001).status_code == 413
     assert door.post("/inbound/documents?format=pdf", content=HL7, headers={"x-integration-key": key}).status_code == 422
     assert [m["status"] for m in door.get("/connections/received").json()["messages"]] == ["route_to_person", "rejected"]
