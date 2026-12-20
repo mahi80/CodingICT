@@ -203,6 +203,9 @@ are reported by `GET /intake/limits` (`MAX_BYTES`, pages, CSV rows, OCR availabi
 | POST | `/encounters` | Run a flow on a note and create an encounter |
 | GET | `/encounters/{eid}` | Encounter view (result, claim, status) |
 | POST | `/encounters/{eid}/review` | Resume paused review: approve, edit, reject, escalate (up one level, needs a note) or return (down one level, needs a note) (`review:write`). Who may act depends on the level the case waits at (`ladder.py`): coder level 1, team lead 1 and 2, physician 3 and only `return`; a platform admin who codes works 1 and 2. A refusal is 403 |
+| GET | `/encounters/{eid}/confidence-set` | Codes the model cannot rule out at the calibrated coverage: `{calibrated, coverage, source: reviews/synthetic, codes: [{code, title, confidence, proposed}], not_proposed}` (`read`) |
+| GET | `/conformal` | The live model's calibration, or null |
+| POST | `/conformal/calibrate` | `{coverage}` (0.5 to 0.99): calibrate on coders' decisions when there are 200 decided codes, else synthetic notes (`admin:tenant`) |
 | GET | `/review-ladder` | The three levels with the number of cases waiting at each, which of them the caller works, `time_limit_hours` and `team_lead_when` (the rules that start a case with a team lead) |
 | POST | `/encounters/{eid}/query` | Draft a clinician query (CDI) for unsafe coding |
 | GET | `/encounters/{eid}/query-thread` | Provider query thread |
