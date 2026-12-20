@@ -416,6 +416,9 @@ export const api = {
   opsAlerts: () => req<OpsAlerts>("/ops/alerts"),
   dashboard: () => req<Dashboard>("/intelligence/dashboard"),
   drift: () => req<Drift>("/assurance/drift"),
+  confidenceSet: (id: string) => req<ConfidenceSet>(`/encounters/${encodeURIComponent(id)}/confidence-set`),
+  conformal: () => req<{ model: string; calibration: Calibration | null }>("/conformal"),
+  calibrate: (coverage = 0.9) => req<Calibration>("/conformal/calibrate", { method: "POST", body: JSON.stringify({ coverage }) }),
   connections: () => req<Connections>("/connections"),
   connectionSamples: () => req<ConnectionSample[]>("/connections/samples"),
   connectionKeys: () => req<IntegrationKeys>("/connections/keys"),
@@ -463,3 +466,9 @@ export type Advice = {
 export type DriftSignal = { key: string; label: string; status: "ok" | "watch" | "alert" | "not_enough"; measure?: string; value?: number;
   watch?: number; alert?: number; n_recent: number; n_baseline: number; detail: string };
 export type Drift = { status: DriftSignal["status"]; signals: DriftSignal[]; recent_days: number; baseline_days: number; note: string };
+
+// Confidence sets (ml/codingict/conformal.py): the codes the model cannot rule out at the calibrated coverage.
+export type Calibration = { model: string; coverage: number; source: "reviews" | "synthetic"; n_codes: number; n_notes: number;
+  probability_floor: number; note: string; at: number };
+export type ConfidenceSet = { calibrated: boolean; model?: string; note?: string; coverage?: number; source?: string;
+  codes?: { code: string; title?: string; confidence: number; proposed: boolean }[]; not_proposed?: string[]; incomplete?: string };

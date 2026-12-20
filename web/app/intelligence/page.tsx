@@ -3,7 +3,7 @@
 // Intelligence dashboard (plan Phase 8 and 15): how the platform is doing in this workspace, one section per
 // question, each with the source its figures come from. A measure with no source yet says so instead of a number.
 import { useEffect, useState } from "react";
-import { api, type Dashboard, type Drift } from "@/lib/api";
+import { api, type Calibration, type Dashboard, type Drift } from "@/lib/api";
 
 const n = (v: unknown, unit = "") => (v === null || v === undefined ? "—" : `${v}${unit}`);
 
@@ -34,6 +34,10 @@ export default function Intelligence() {
   const [driftErr, setDriftErr] = useState("");
   useEffect(() => { api.dashboard().then(setD).catch((e) => setErr(String(e.message || e))); }, []);
   useEffect(() => { api.drift().then(setDrift).catch((e) => setDriftErr(String(e.message || e))); }, []);
+  const [cal, setCal] = useState<Calibration | null>(null);
+  const [calMsg, setCalMsg] = useState("");
+  useEffect(() => { api.conformal().then((r) => setCal(r.calibration)).catch(() => undefined); }, []);
+  const calibrate = () => { setCalMsg("Calibrating…"); api.calibrate(0.9).then((c) => { setCal(c); setCalMsg(""); }).catch((e) => setCalMsg(String(e.message || e))); };
   if (err) return <div className="err" role="alert">{err}</div>;
   if (!d) return <p className="muted">Loading…</p>;
   const { automation: a, quality: q, documentation: doc, us_claims: us, india_claims: ind, model: m, sources: s, alerts: al } = d;
@@ -98,6 +102,10 @@ export default function Intelligence() {
           <Stat label="Automation at target (synthetic test)" value={m.automation_rate_at_target_synthetic != null ? `${(100 * m.automation_rate_at_target_synthetic).toFixed(1)}%` : "—"} />
           <Stat label="Waiting for approval" value={n(m.waiting_for_approval?.length)} hint={`${n(m.releases)} release(s) in the ledger`} />
         </div>
+        <p className="small" style={{ marginTop: 8 }}>
+          Confidence sets: {cal ? <>{Math.round(cal.coverage * 100)}% coverage, calibrated on {cal.source === "synthetic" ? "synthetic notes" : "coders' decisions"} ({cal.n_codes} codes, {cal.n_notes} notes). {cal.note}</> : "not calibrated yet."}{" "}
+          <button className="ghost" onClick={calibrate}>{cal ? "Calibrate again" : "Calibrate"}</button> <span className="muted">{calMsg}</span>
+        </p>
       </Section>
 
       <Section title="Drift" source={drift ? `the last ${drift.recent_days} days against the ${drift.baseline_days} before; ${drift.note}` : "drift monitor"} error={driftErr || undefined}>
