@@ -21,7 +21,10 @@ Rules (each one narrow, with its source):
                   Source: codes describe documented conditions; a condition absent from the record cannot be coded.
   V6 as written    An objection that a proposed code is unsupported is rejected when the note states that code's
                   own description word for word (the whole title without "unspecified", or the distinctive part of
-                  a combination code). A partial match stays with a coder.
+                  a combination code), in a statement that is not denied, uncertain, history or about the family.
+                  The title is read by the code set's own conventions: words it prints in square brackets
+                  (synonyms) or in parentheses (words that may be present or absent) need not be written.
+                  Source: Official Guidelines I.A.7. A partial match stays with a coder.
 Anything else is unresolved. E/M disagreements are always unresolved. V2 is an outpatient rule; the coding flow
 is outpatient professional coding, and inpatient coding would need its own rule (Guidelines II.H).
 """
@@ -30,6 +33,7 @@ from __future__ import annotations
 import re
 
 from ..codes import ICD10
+from ..safety import span_context
 
 UNCERTAIN = r"(probable|probably|possible|possibly|suspected|suspect|rule out|r/o|likely|questionable|query|consistent with|compatible with|concern for|cannot exclude)"
 _SYNONYMS = {  # plain-language forms a note uses for a few catalogue terms
@@ -127,19 +131,54 @@ def _never_mentioned(note: str, code: str) -> str | None:
     return None
 
 
+# The code set's own conventions for a title (ICD-10-CM Official Guidelines, Section I.A.7): square brackets enclose
+# synonyms and alternative wording, and parentheses enclose words that may be present or absent in the statement of
+# a disease without affecting the code (nonessential modifiers). So a note that says "chronic systolic heart
+# failure" states "Chronic systolic (congestive) heart failure" as written, and "abnormal electrocardiogram" states
+# "Abnormal electrocardiogram [ECG] [EKG]". Only a group that stands as words of its own is optional. Where the
+# parentheses are part of a word ("Lipoprotein(a)", "(osteo)arthritis") the title must be met as it is printed.
+_OPTIONAL_WORDS = re.compile(r"(?<=\s)[\[(]([^\])]+)[\])](?=[\s,]|$)")
+
+
+def _title_pattern(title: str) -> tuple[str, int]:
+    """A pattern that meets `title` with each optional group of words present or absent, and the number of words
+    that must be there in any case."""
+    pattern, needed, at = "", "", 0
+    for m in _OPTIONAL_WORDS.finditer(title):
+        before = title[at:m.start()].rstrip()
+        pattern += re.escape(before) + r"(?:\s+[\[(]?" + re.escape(m.group(1)) + r"[\])]?)?"
+        needed += before
+        at = m.end()
+    pattern += re.escape(title[at:])
+    needed += title[at:]
+    return pattern.replace(r"\ ", r"\s+"), len(needed.split())
+
+
 def _documented_as_written(note: str, code: str) -> str:
-    """The note states this code's own description word for word: the whole title (without "unspecified"), or the
-    distinctive part after "with" of a combination code. Returns the matched text, or "" when it does not."""
+    """The note states this code's own description word for word: the whole title (without "unspecified", and with
+    the title's bracketed or parenthesised words present or absent), or the distinctive part after "with" of a
+    combination code. Returns the matched text, or "" when it does not."""
     if code not in ICD10:
         return ""
     title = ICD10[code].title.lower()
     whole = re.sub(r",?\s*unspecified\b", "", title).strip(" ,")
-    flat = re.sub(r"\s+", " ", note)
-    if len(whole.split()) >= 2:
-        m = re.search(r"\b" + re.escape(whole) + r"\b", flat, re.I)
-        if m:
-            return m.group(0)
-    return _as_written(note, code)
+    pattern, needed = _title_pattern(whole)
+    if needed >= 2:
+        said = _stated(note, r"(?<!\w)" + pattern + r"(?!\w)")
+        if said:
+            return said
+    tail = _distinctive(code)
+    return _stated(note, re.escape(tail)) if tail else ""
+
+
+def _stated(note: str, pattern: str) -> str:
+    """The first place the note says this as a statement of its own: not denied, not uncertain, not history and not
+    about the family. "" when every place it is written is one of those ("Denies shortness of breath" does not
+    state shortness of breath)."""
+    for m in re.finditer(pattern, note, re.I):
+        if span_context(note, m.start(), m.end(), own_words=False)["status"] == "affirmed":
+            return re.sub(r"\s+", " ", m.group(0))
+    return ""
 
 
 def verify(note: str, proposed: list[str], llm: dict, date_of_service: str | None = None) -> dict:
@@ -211,11 +250,15 @@ def verify(note: str, proposed: list[str], llm: dict, date_of_service: str | Non
             "standing": [f"{o['objection']} {o['code']}".strip() for o in standing]}
 
 
-def _as_written(note: str, code: str) -> str:
-    """The phrase of the code's description that the note states, when it is distinctive enough (>= 3 words)."""
+def _distinctive(code: str) -> str:
+    """The part of the code's description after "with", when it is distinctive enough (>= 3 words); else ""."""
     title = ICD10[code].title.lower()
     tail = re.sub(r"^(type [12] diabetes mellitus with|.*? with) ", "", title)
-    if len(tail.split()) < 3:
-        return ""
-    m = re.search(re.escape(tail), note, re.I)
+    return tail if len(tail.split()) >= 3 else ""
+
+
+def _as_written(note: str, code: str) -> str:
+    """The phrase of the code's description that the note states, when it is distinctive enough (>= 3 words)."""
+    tail = _distinctive(code)
+    m = re.search(re.escape(tail), note, re.I) if tail else None
     return note[m.start():m.end()] if m else ""

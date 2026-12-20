@@ -52,15 +52,17 @@ def section_at(text: str, pos: int) -> str:
     return sec
 
 
-def span_context(text: str, start: int, end: int) -> dict:
-    """Context of one evidence span: status plus the section it sits in."""
+def span_context(text: str, start: int, end: int, own_words: bool = True) -> dict:
+    """Context of one evidence span: status plus the section it sits in. With `own_words=False` only what stands
+    before and after the span is read for cues: for a span that is a code's own description, whose words ("zoster
+    without complications", "bronchitis, not specified as acute or chronic") say nothing about the statement."""
     ls = text.rfind("\n", 0, start) + 1
     le = text.find("\n", end)
     le = len(text) if le < 0 else le
     # A cited span can itself start with the cue ("Denies chest pain", "History of DVT"). Read the span's first two
     # words as part of the lead-in, but no further: a cue later in the span ("chest pain without radiation") is not
     # about the condition at its start.
-    head = " ".join(text[start:end].lower().split()[:2])
+    head = " ".join(text[start:end].lower().split()[:2]) if own_words else ""
     before = (text[ls:start].lower() + head)[-60:]
     after = text[end:le].lower()
     sec = section_at(text, start)

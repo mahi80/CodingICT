@@ -164,9 +164,12 @@ class CodingPipeline:
                 llm_ok = False
                 detail = llm.get("error") or llm.get("rationale") or "did not agree"
                 reasons.append(f"LLM second opinion did not agree: {str(detail)[:200]}")
-        near = [l for l, x in zip(self.labels, p) if abs(x - self.threshold) < 0.3]
+        # Codes whose probability sits close to the cut, the closest first. The band is at most half the threshold:
+        # a fixed 0.3 around a threshold of 0.25 reached down to zero, and the line then named nearly every code.
+        band = min(0.3, self.threshold / 2)
+        near = sorted((abs(float(x) - self.threshold), l) for l, x in zip(self.labels, p) if abs(float(x) - self.threshold) < band)
         if near:
-            reasons.append("Borderline confidence for: " + ", ".join(sorted(near)))
+            reasons.append("Borderline confidence for: " + ", ".join(l for _, l in near))
         diff = self.disagreement(pt, pb)
         if diff:
             reasons.append("Transformer and TF-IDF disagree on: " + ", ".join(diff))
