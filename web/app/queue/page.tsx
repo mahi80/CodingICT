@@ -214,6 +214,7 @@ function Queue() {
           </label>
         )}
         {ladder?.you.signed_in && <span className="small muted">You work {ladder.you.levels.length ? `level ${ladder.you.levels.join(" and ")}` : "no level"}{ladder.you.role ? ` (${ladder.you.role === "supervisor" ? "team lead" : ladder.you.role.replace("_", " ")})` : ""}.</span>}
+        {ladder && <span className="small" style={{ marginLeft: 12 }}>Waiting: {ladder.levels.map((l, k) => <span key={l.level} style={{ fontWeight: ladder.you.levels.includes(l.level) ? 700 : 400 }}>{k > 0 && " · "}{l.waiting ?? 0} with a {l.name}</span>)}{ladder.time_limit_hours ? <span className="muted"> · a coder's case moves up after {ladder.time_limit_hours} h</span> : null}</span>}
       </div>
       <div className="grid" style={{ gridTemplateColumns: "minmax(320px, 420px) 1fr", alignItems: "start" }}>
         <div className="card" style={{ padding: 0, overflow: "hidden" }}>

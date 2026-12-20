@@ -98,7 +98,7 @@ export default function TpaPage() {
   const [rbill, setRbill] = useState("");
   const [admission, setAdmission] = useState(() => new Date().toISOString().slice(0, 10));
   const [times, setTimes] = useState<Timeliness | null>(null);
-  const [desk, setDesk] = useState<{ limits: Record<string, number | null>; tds_pct: number; your_role: string | null; your_limit: number | null; your_level?: number | null; ladder?: { level: number; name: string; role: string; limit: number | null }[]; note: string } | null>(null);
+  const [desk, setDesk] = useState<{ limits: Record<string, number | null>; tds_pct: number; your_role: string | null; your_limit: number | null; your_level?: number | null; waiting_by_level?: Record<string, number>; ladder?: { level: number; name: string; role: string; limit: number | null }[]; note: string } | null>(null);
   const [why, setWhy] = useState("");                        // the reason for passing a claim up, or the note for sending it back
   const [alerts, setAlerts] = useState<{ configured: boolean; alerts: { key: string; subject: string; urgent: boolean }[] } | null>(null);
   const [alertNote, setAlertNote] = useState<string | null>(null);
@@ -148,6 +148,7 @@ export default function TpaPage() {
             {desk.ladder.map((l, n) => <span key={l.level}>{n > 0 && " · "}a {l.name} {l.limit == null ? "any amount" : `up to ₹${money(l.limit)}`}</span>)}.
             {desk.your_level != null && <> <strong>{desk.your_level > 0 ? `You are at level ${desk.your_level} (${DESK_LEVEL[desk.your_level]}).` : "Your role does not approve on this desk."}</strong></>}
             <span className="muted"> A claim above your limit is passed up, one level at a time.</span>
+            {desk.waiting_by_level && <> Open claims waiting: {[1, 2, 3].map((n) => `${desk.waiting_by_level?.[n] ?? 0} with a ${DESK_LEVEL[n]}`).join(" · ")}.</>}
           </p>
         )}
       </div>

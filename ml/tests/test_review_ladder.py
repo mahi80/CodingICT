@@ -260,8 +260,9 @@ def _review(c, who: str, **body):
 def test_each_level_is_worked_by_its_own_people(signed_in):
     c = signed_in
     assert c.get("/review-ladder", headers=_as("coder@x.example")).json() == {
-        "levels": [{"level": 1, "name": "coder", "queue": None}, {"level": 2, "name": "team lead", "queue": "supervisor"},
-                   {"level": 3, "name": "physician", "queue": "physician"}],
+        "time_limit_hours": None, "team_lead_when": [],
+        "levels": [{"level": 1, "name": "coder", "queue": None, "waiting": 1}, {"level": 2, "name": "team lead", "queue": "supervisor", "waiting": 0},
+                   {"level": 3, "name": "physician", "queue": "physician", "waiting": 0}],
         "you": {"role": "coder", "levels": [1], "signed_in": True}}
     assert c.get("/review-ladder", headers=_as("doc@x.example")).json()["you"] == {"role": "physician", "levels": [3], "signed_in": True}
     assert c.get("/review-ladder", headers=_as("admin@x.example")).json()["you"]["levels"] == [1, 2]

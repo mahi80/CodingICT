@@ -46,8 +46,9 @@ def _loop(every: float) -> None:
             try:
                 ops_alerts.check_integrity(w.root)
                 run_once(w, _market(w.root))
-                from . import drift
+                from . import drift, ladder_ops
                 drift.check(w)
+                ladder_ops.timer(w)
             except Exception as e:  # noqa: BLE001 - never kill the worker; the next tick tries again
                 print(f"assurance worker: {type(e).__name__}", flush=True)
                 ops_alerts.worker_failed(w.root, "assurance", e)
