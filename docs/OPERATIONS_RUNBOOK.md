@@ -108,6 +108,19 @@ Set these through the hosting secret store/environment, never in git:
   OCR settings above apply to them, and `CODINGICT_MALWARE_SCANNER=clamd` scans them too.
 - **Hosted AI privacy:** `CODINGICT_LLM_DEIDENTIFY` (`on` by default for OpenRouter, `off` for a local
   Ollama): patient details are replaced before the call and restored after. Leave it on.
+- **Drift monitor:** `CODINGICT_DRIFT_DAYS` (default `7,28`: recent days, baseline days), `CODINGICT_DRIFT_MIN`
+  (30). Runs with the assurance worker (`CODINGICT_ASSURANCE_SECONDS`); an alert means look, not stop: a new
+  clinic going live moves the specialty mix and is fine. Close the alert on the Alerts page once looked at.
+- **Review ladder automation** (all off by default): `CODINGICT_LADDER_TEAM_LEAD_WHEN` (comma list:
+  `unsettled_ai_objection`, `hard_finding`, `charge_over:500`, `em:99215|99205`) starts matching cases with a team
+  lead; `CODINGICT_LADDER_HOURS` (for example `24`, or `0.5` for half an hour) passes up a coder's case that waited
+  that long, from the assurance worker (`CODINGICT_ASSURANCE_SECONDS` must be set). Set `CODINGICT_LADDER_FROM`
+  (ISO time) when turning it on, so only cases arriving after it are moved; Showcase cases are never moved.
+  Notices go to `ALERT_WEBHOOK_URL` or the alert mail.
+- **Medicare coverage policies (LCD/NCD):** download the billing-and-coding article tables from the CMS Medicare
+  Coverage Database under its licence terms, then `python scripts/import_mcd_articles.py <folder> <release>
+  [--contractor NAME]`; check the columns it reports against CMS's data dictionary. Without tables the pre-bill
+  check says medical necessity was not checked. `CODINGICT_COVERAGE_PAYERS=all` applies them beyond Medicare.
 - **Optional market/TPA:** `CODINGICT_WHO_ICD10`, `CODINGICT_INDIA_RATES`, `CODINGICT_TPA_LIMITS` (JSON by role, for
   example `{"coder": 100000, "supervisor": 500000}`; a platform admin follows the team lead unless named),
   `CODINGICT_TDS_PCT`, `ELIGIBILITY_URL`, `MULTI_TENANT=1` when serving isolated tenants.
