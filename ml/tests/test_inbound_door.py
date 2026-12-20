@@ -416,3 +416,44 @@ def test_reading_counts_towards_the_same_pace_and_a_key_is_still_not_a_person(si
     inbound_api._HITS.clear()
     assert [_read(signed, key, **web).status_code for _ in range(4)] == [200, 200, 200, 429]
     assert _send(signed, key, HL7.replace(b"MSG0001", b"MSG0007"), **web).status_code == 429   # one pace for both
+
+
+# --------------------------------------------------------------------------- the key alone, before a body is read
+def _ask(c: TestClient, key: str | None):
+    return c.get("/inbound/key", headers={"x-integration-key": key} if key else {})
+
+
+def test_the_web_service_can_ask_about_a_key_before_it_reads_a_body(door, monkeypatch):
+    """The web service reads a file of up to 12 MB before it passes it on. It asks here first, so that a caller
+    whose key is only shaped like one is refused before anything is read (task list item 97)."""
+    made = _key(door)
+    key = made["key"]
+    known = _ask(door, key)
+    assert known.status_code == 204 and known.content == b""
+    wrong_secret = key[:-1] + ("1" if key[-1] == "0" else "0")
+    for bad in (None, "nonsense", wrong_secret, key.replace("cik_default_", "cik_other_"), key.upper()):
+        refused = _ask(door, bad)
+        assert refused.status_code == 401 and refused.json() == {"detail": REFUSED["detail"]}, bad
+    # Asking is not sending: nothing is recorded as received, the key is not counted as used, and the pace of 60 a
+    # minute is not spent on it.
+    monkeypatch.setenv("INBOUND_PER_MINUTE", "2")
+    assert [_ask(door, key).status_code for _ in range(6)] == [204] * 6
+    assert door.get("/connections/received").json()["messages"] == []
+    listed = door.get("/connections/keys").json()["keys"][0]
+    assert listed["uses"] == 0 and listed["last_used"] is None
+    assert [_send(door, key, HL7 + b"\r" * n).status_code for n in range(3)] == [200, 200, 429]
+    # A revoked key is refused here as everywhere.
+    assert door.post(f"/connections/keys/{made['id']}/revoke").status_code == 200
+    assert _ask(door, key).status_code == 401
+
+
+def test_asking_about_a_key_is_only_for_the_web_service(signed):
+    """With sign-in on, the API answers nobody without the web service's own token, and a person's sign-in is no
+    key: the question is not a way for anyone outside to try keys."""
+    web = {"x-backend-token": "tok"}
+    admin, coder = {**web, "x-user-email": "admin@x.test"}, {**web, "x-user-email": "coder@x.test"}
+    key = _key(signed, headers=admin)["key"]
+    assert signed.get("/inbound/key", headers={"x-integration-key": key}).status_code == 401         # no backend token
+    assert signed.get("/inbound/key", headers={**web, "x-integration-key": key}).status_code == 204
+    assert signed.get("/inbound/key", headers=coder).status_code == 401                               # a person, no key
+    assert signed.get("/inbound/key", headers=admin).status_code == 401

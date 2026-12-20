@@ -45,6 +45,7 @@ STALE_SECONDS = 600              # a message still marked "received" after this 
 DOOR = "/inbound/documents"      # clinical documents sent as messages: HL7 v2, FHIR R4, C-CDA
 FILE_DOOR = "/inbound/files"     # scans and files: PDF, images, Word, text
 RESULTS = "/inbound/messages"    # what became of the messages a key sent: that key reads its own, nothing else
+KEY_CHECK = "/inbound/key"       # is this key known: asked by the web service before it reads a body
 MESSAGE_ID = re.compile(r"in-[0-9a-f]{16}")
 _NO_KEY = "0" * 64
 

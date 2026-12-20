@@ -63,8 +63,10 @@ run the same three flows manually while signed in; the script's auth-disabled se
 local/rehearsal tool only.
 
 `smoke_uploads.py` sends files just over each size limit through the built web app, with and without a
-declared length, and checks that each one reaches the API whole or is refused. It exists because Next.js
-keeps only the first part of a large request body and passes the request on as if that were all of it
+declared length, and checks that each one reaches the API whole or is refused. It also announces a large body
+with no sign-in, with no key and with a key the server does not know, sends only the start of it, and checks
+that the refusal comes before the rest. It exists because, for an address behind the gate, Next.js takes the
+body into memory before any route code runs and passes on only its first part as if that were all of it
 (`web/lib/body.ts`), which only the built app shows.
 
 `docker compose up` starts API, PostgreSQL 16 and web together when `AUTH_SECRET` and desired
@@ -440,7 +442,8 @@ Things to know:
 | Local tests fail in OCR LLM tests on Windows | Hardcoded DejaVu font path | Expected baseline environment issue; run on Linux/CI for full green |
 | Smoke script fails on video selector | Landing page markup changed | Update selector in `scripts/smoke_web.py` to match current landing video |
 | A scan of 10 to 12 MB is refused as damaged ("The PDF is damaged or not a real PDF", "The image could not be opened"), or a long text file is read short | A web build from before 19 Dec 2026: Next.js kept only the first 10 MB of an upload and passed the rest of the request on as if it were whole | Deploy a current web build and upload the file again. `python scripts/smoke_uploads.py --app-url <app>` shows whether a build passes large uploads on whole |
-| `scripts/smoke_uploads.py` fails with "must reach the API whole" | `experimental.proxyClientMaxBodySize` in `web/next.config.ts` was removed or set below the upload limits in `web/lib/limits.ts` | Restore it; `web/lib/body.ts` says how the two must relate |
+| `scripts/smoke_uploads.py` fails with "must reach the API whole", or an upload is refused as damaged or read short | An address that reads a body was put behind the gate: the matcher in `web/proxy.ts` no longer leaves `/api/` and `/inbound/` out, or a new upload route was added elsewhere. Behind the gate only the first 64 KB of a body is kept | Keep upload routes outside the matcher; `web/lib/body.ts` and `ml/tests/test_web_gate.py` say what must hold |
+| `scripts/smoke_uploads.py` fails with "must be refused (401) before its body has arrived" | A route outside the gate reads the body before it has decided who is calling (the session in `web/app/api/[...path]/route.ts`, the key question in the routes under `web/app/inbound`), or the gate runs for that address again | Decide first, read second |
 
 ## 8. Rollback
 

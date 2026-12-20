@@ -1,9 +1,10 @@
 // The sizes the web service accepts, in one place. This file imports nothing, because next.config.ts reads it too.
 
-/** What Next.js keeps of a request body (experimental.proxyClientMaxBodySize). A larger body reaches a route with
- *  its end missing and no sign of it, so this stays well above every limit below: lib/body.ts says why and by how
- *  much. */
-export const PROXY_BODY_LIMIT = 16 * 1024 * 1024;
+/** What Next.js keeps of a request body for a path behind the gate (experimental.proxyClientMaxBodySize, read by
+ *  next.config.ts). Behind the gate are the pages and sign-in: nothing there takes an upload, and the forms posted
+ *  there (sign in, sign out) are a few hundred bytes. A larger body is cut to this size, with no sign of it, so no
+ *  route that reads a body may be behind the gate: lib/body.ts and proxy.ts say why. */
+export const GATE_BODY_LIMIT = 64 * 1024;
 
 /** A signed-in person's upload. The API then applies its own limit of 12 MB and words the refusal. */
 export const MAX_UPLOAD = 13 * 1024 * 1024;

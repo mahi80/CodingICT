@@ -1,17 +1,24 @@
 // Authenticated proxy to the FastAPI backend. The browser never talks to FastAPI directly:
 // this handler checks the session, then forwards with the shared BACKEND_TOKEN and the
 // signed-in user's email (which the backend uses for admin-only endpoints).
+//
+// The gate (proxy.ts) does not run for /api: this handler is the only check there is, and it makes it before it
+// reads anything of the request's body. The session comes from the sign-in library's own wrapper (`auth(...)` at
+// the foot of this file), which also renews the session cookie on the answer, as the gate did when it still ran
+// for these addresses.
+import type { Session } from "next-auth";
 import { NextRequest, NextResponse } from "next/server";
 import { auth, AUTH_DISABLED } from "@/auth";
 import { BACKEND, backendHeaders } from "@/lib/backend";
 import { readBody } from "@/lib/body";
 import { FILE_NAME_HEADER, MAX_UPLOAD } from "@/lib/limits";
 
-async function forward(req: NextRequest, ctx: { params: Promise<{ path: string[] }> }) {
+type Ctx = { params: Promise<{ path: string[] }> };
+
+async function forward(req: NextRequest, ctx: Ctx, session: Session | null) {
   const { path } = await ctx.params;
   let email = "";
   if (!AUTH_DISABLED) {
-    const session = await auth();
     if (!session?.user?.email) return NextResponse.json({ detail: "sign in required" }, { status: 401 });
     if (session.access !== "approved") return NextResponse.json({ detail: "awaiting approval" }, { status: 403 });
     email = session.user.email;
@@ -45,4 +52,9 @@ async function forward(req: NextRequest, ctx: { params: Promise<{ path: string[]
   });
 }
 
-export { forward as GET, forward as POST, forward as PUT, forward as DELETE, forward as PATCH };
+// With sign-in switched off (local development only) there is no session to read.
+const handler = AUTH_DISABLED
+  ? (req: NextRequest, ctx: Ctx) => forward(req, ctx, null)
+  : (auth((req, ctx) => forward(req, ctx as Ctx, req.auth)) as unknown as (req: NextRequest, ctx: Ctx) => Promise<Response>);
+
+export { handler as GET, handler as POST, handler as PUT, handler as DELETE, handler as PATCH };

@@ -112,6 +112,15 @@ def smoke_landing(page: Page, base: str, out: Path) -> None:
             resp = page.request.get(f"{base}{path}", headers=headers, max_redirects=0)
             check(resp.status == 401, f"{path} without a valid key returned HTTP {resp.status}")
 
+    # The gate does not run for /api (web/proxy.ts): the route itself must refuse whoever is not signed in.
+    for method, path in (("GET", "/api/encounters"), ("GET", "/api/ingest/cases"), ("POST", "/api/ingest/document"),
+                         ("POST", "/api/connections/keys"), ("DELETE", "/api/flows/autonomous-coding")):
+        resp = page.request.fetch(f"{base}{path}", method=method, data="x" if method == "POST" else None, max_redirects=0)
+        check(resp.status == 401 and resp.json() == {"detail": "sign in required"},
+              f"{method} {path} signed out returned HTTP {resp.status} {resp.text()[:120]!r}")
+    resp = page.request.get(f"{base}/api/auth/session", max_redirects=0)
+    check(resp.status == 200, f"/api/auth/session returned HTTP {resp.status}")
+
     page.goto(f"{base}/flows", wait_until="domcontentloaded")
     page.wait_for_url("**/welcome**", timeout=30_000)
     check("/welcome" in page.url, f"/flows did not redirect to welcome signed out: {page.url}")
@@ -120,7 +129,7 @@ def smoke_landing(page: Page, base: str, out: Path) -> None:
     page.get_by_role("heading", name="Medical coding you can see inside.").wait_for(timeout=30_000)
     page.screenshot(path=str(out / "landing.png"), full_page=True)
     print(f"PASS landing: one of two videos playing at {t1:.2f}s and handing over, the door for other systems is shut "
-          "without a key, protected routes redirect to /welcome")
+          "without a key, the API answers 401 to nobody, protected routes redirect to /welcome")
 
 
 def smoke_workbench(page: Page, base: str, out: Path) -> None:

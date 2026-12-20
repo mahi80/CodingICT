@@ -24,12 +24,15 @@ from the running `app.routes` table; response bodies are JSON unless noted.
   `/api/admin/pending-count` to `/auth/pending-count`, hides `/api/auth/*` (404), and refuses a body
   over 13 MiB with **413** (`{"detail": "The file is too large."}`), before reading it when its length is
   declared. `/api/auth/*` is handled by Auth.js, not forwarded.
-- A body is passed on whole or not at all. Next.js keeps only the first 16 MiB of a request body
-  (`experimental.proxyClientMaxBodySize`, set in `web/next.config.ts`; its default is 10 MB) and drops the rest
-  without an error, so every route that passes a body on reads it through `web/lib/body.ts`, which accepts at
-  most 15 MiB: a body that lost its end is longer than any route's limit and gets **413**. The limits are in
-  `web/lib/limits.ts` (a person's upload 13 MiB, a system's file 12 MiB, a system's document 2 MB);
-  `scripts/smoke_uploads.py` checks this on the built app in CI.
+- A body is passed on whole or not at all, and nothing of it is read before the caller is known. The web
+  service's gate (`web/proxy.ts`) runs for pages and for sign-in (`/api/auth/*`) only. For a request the gate runs
+  on, Next.js takes the body into memory before any route code runs and keeps only its first 64 KB
+  (`experimental.proxyClientMaxBodySize`, set in `web/next.config.ts`), so no address that takes an upload is
+  behind it. `/api/*` and `/inbound/*` answer for themselves: **401** or **403** from the session, or **401**
+  for a key the API does not know, before the body is read; then the body is read through `web/lib/body.ts`
+  up to the route's limit, and a larger one gets **413**. The limits are in `web/lib/limits.ts` (a person's
+  upload 13 MiB, a system's file 12 MiB, a system's document 2 MB). `scripts/smoke_uploads.py` checks all of
+  this on the built app in CI, and `ml/tests/test_web_gate.py` keeps the conditions it rests on.
 - With `BACKEND_TOKEN` unset (local development only), auth and role checks are skipped and CORS allows
   all origins.
 - Paths under `/inbound` have no person behind them: `POST /inbound/documents`, `POST /inbound/files` and `GET /inbound/messages` on the web service
@@ -381,6 +384,8 @@ on FastAPI the same path with `x-integration-key`. The body is one FHIR R4, HL7 
 | 413 / 422 | `{detail}` or `{id, status: "rejected", reason}` | Too large, empty, or not a document this server reads. Sending the same bytes again gets the same answer: a refusal is not stored as the reply, the document is read again. When the body is a file, `reason` points to `/inbound/files` |
 | 429 | `{detail}` with `Retry-After` | More than `INBOUND_PER_MINUTE` (default 60) messages a minute from this key |
 | 500 / 503 | `{id, status: "failed", reason}` | Recorded as failed; a resend is done again |
+
+`GET /inbound/key` (the API only; the web service has no address that leads to it) answers **204** when the key in `x-integration-key` is one of the workspace's and in use, and the door's one **401** otherwise. The web service asks it before it reads a body sent to `/inbound/documents` or `/inbound/files`. Asking records nothing, does not count the key as used and does not count towards its pace.
 
 The key that sent a message reads back what became of it. `GET /inbound/messages?limit=&before=` lists that key's
 messages, newest first: `{messages: [{id, received, bytes, sha256, format, document_type, source_ref, status, reason,

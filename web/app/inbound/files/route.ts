@@ -8,6 +8,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { BACKEND, backendHeaders } from "@/lib/backend";
 import { readBody } from "@/lib/body";
+import { keyKnown } from "@/lib/inbound";
 import { MAX_FILE } from "@/lib/limits";
 
 export const dynamic = "force-dynamic";
@@ -35,7 +36,11 @@ export async function POST(req: NextRequest) {
   if (!key) return NextResponse.json(REFUSED, { status: 401, headers: { "WWW-Authenticate": "Bearer" } });
   const name = fileName(req.headers.get("x-file-name"));
   if (name === null) return NextResponse.json({ detail: "the X-File-Name header is too long to be a file name" }, { status: 422 });
-  // Stops reading as soon as the file is too large, and never passes on a file that lost its end (lib/body.ts).
+  // Nothing is read for a key the API does not know: a key's shape alone is public.
+  const known = await keyKnown(key);
+  if (known === "unknown") return NextResponse.json(REFUSED, { status: 401, headers: { "WWW-Authenticate": "Bearer" } });
+  if (known === "unreachable") return NextResponse.json({ detail: "the service is not answering; send it again later" }, { status: 503, headers: { "Retry-After": "30" } });
+  // Stops reading as soon as the file is too large (lib/body.ts).
   const read = await readBody(req, MAX_FILE, "file is larger than 12 MB");
   if (!read.ok) return NextResponse.json({ detail: read.detail }, { status: read.status });
   let r: Response;

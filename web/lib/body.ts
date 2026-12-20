@@ -1,25 +1,27 @@
 // Reading a request body that is about to be passed on to the API.
 //
-// Next.js keeps only the first PROXY_BODY_LIMIT bytes of a request body (experimental.proxyClientMaxBodySize in
-// next.config.ts). It drops the rest without an error and rewrites Content-Length to what it kept, so a route cannot
-// see from the request that the end is missing. A file passed on like that has lost its end: a scan is then refused
-// as damaged, and a text file is read short without a word.
+// A route that reads a body must be OUTSIDE the gate (the matcher in proxy.ts). For a request the gate runs on,
+// Next.js takes the body into memory before any route code runs, waits for it to end, keeps only its first
+// GATE_BODY_LIMIT bytes (experimental.proxyClientMaxBodySize in next.config.ts), drops the rest without an error
+// and rewrites Content-Length to what it kept. A route behind the gate would be handed a file that has lost its
+// end, with nothing in the request to show it: a scan is then refused as damaged, and a text file is read short
+// without a word. Until 20 Dec 2026 the upload routes were behind the gate, with the limit raised to 16 MB so that
+// nothing was cut; that had every caller's body held in memory before sign-in or key was looked at.
 //
-// So every route that passes a body on reads it with readBody, and readBody accepts at most `max` bytes, where
-// `max` is at least CUT_SLACK below PROXY_BODY_LIMIT. Next.js cuts on a network chunk, so what is left of a cut
-// body is less than one chunk short of PROXY_BODY_LIMIT (chunks are 64 KB or less; CUT_SLACK is 1 MB). A cut body
-// is therefore always longer than `max` and is refused as too large, and a body of `max` bytes or fewer was never
-// cut. scripts/smoke_web.py checks both on the built app.
+// Outside the gate the body arrives as a stream. A route first decides whether the caller may send at all (the
+// session, or the sending system's key), and only then reads, with readBody, which stops at `max` bytes.
+// scripts/smoke_uploads.py checks on the built app that a file reaches the API whole, that one over a limit is
+// refused, and that a caller with no sign-in or key is answered before the body has arrived.
 import "server-only";
-import { PROXY_BODY_LIMIT } from "./limits";
-
-const CUT_SLACK = 1024 * 1024;
 
 export type Body = { ok: true; bytes: Uint8Array } | { ok: false; status: 400 | 413; detail: string };
 
-/** The whole body when it is `max` bytes or fewer. Stops reading as soon as it is larger. */
+/** How much more of a body that is already too large is read and thrown away, so that its sender can finish and
+ *  then read the refusal. Past this the connection is closed on the sender. */
+const DISCARD_MAX = 64 * 1024 * 1024;
+
+/** The whole body when it is `max` bytes or fewer. Keeps nothing of a body as soon as it is larger. */
 export async function readBody(req: Request, max: number, tooLarge: string): Promise<Body> {
-  if (max > PROXY_BODY_LIMIT - CUT_SLACK) throw new Error("readBody: max is too close to PROXY_BODY_LIMIT (lib/limits.ts)");
   if (Number(req.headers.get("content-length") ?? 0) > max) return { ok: false, status: 413, detail: tooLarge };
   const chunks: Uint8Array[] = [];
   let n = 0;
@@ -31,7 +33,17 @@ export async function readBody(req: Request, max: number, tooLarge: string): Pro
         if (done) break;
         n += value.byteLength;
         if (n > max) {
-          await reader.cancel().catch(() => null);
+          // The body is the live connection now, not a copy in memory. Cancelling it here closes the connection
+          // under a sender that is still writing, and that sender sees a broken connection and never the reason.
+          // So the rest is read and thrown away (none of it is kept), and then the sender is told.
+          chunks.length = 0;
+          let ended = false;
+          for (let extra = 0; extra < DISCARD_MAX && !ended; ) {
+            const next = await reader.read();
+            ended = next.done;
+            extra += next.value?.byteLength ?? 0;
+          }
+          if (!ended) await reader.cancel().catch(() => null);
           return { ok: false, status: 413, detail: tooLarge };
         }
         chunks.push(value);
