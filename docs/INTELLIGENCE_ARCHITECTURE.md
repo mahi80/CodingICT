@@ -55,12 +55,33 @@ objection now goes to explicit rules:
 | V3 | Z79.4 unsupported, with insulin in current medications and type 2 coded | Rejected; confirmed when only type 1 is coded | Official Guidelines I.C.4.a.3 |
 | V4 | Replace a proposed code with a sibling, when the note states the proposed code's description word for word | Rejected | Code what is documented |
 | V5 | Add a code whose required condition (heart failure for I50; heart failure and hypertension for I11/I13; hypertension for I10/I12; CKD for N18, ...) the note never mentions | Rejected | Codes describe documented conditions |
-| V6 | Call a proposed code unsupported when the note states its description word for word (whole title without "unspecified", or the distinctive part of a combination code) | Rejected; partial matches stay with a coder | Code what is documented |
+| V6 | Call a proposed code unsupported when the note states its description word for word (whole title without "unspecified", or the distinctive part of a combination code), in a statement that is not denied, uncertain, history or about the family. Words the title prints in square brackets or parentheses need not be written | Rejected; partial matches stay with a coder | Code what is documented; Official Guidelines I.A.7 for the title's brackets and parentheses |
 | | An item that is not exactly one code (free text, two codes, or "instead", "consider", "not" ...) | Unresolved | Seen live: the model sometimes answers in sentences |
 | | Anything else, and every E/M disagreement | Unresolved: a person decides | |
 
 The verifier's result is recorded on every claim the LLM disagreed with, and each rejected or confirmed objection is
 listed in the review reasons with its rule.
+
+**V6 and a title's brackets (20 December, with the owner's approval).** On the live Showcase the reviewer called
+I50.42 unsupported on 18 December and R94.31 on 20 December, on a note that writes "chronic combined systolic and
+diastolic heart failure" and "Abnormal electrocardiogram". V6 did not settle either, because the catalogue prints
+those titles as "Chronic combined systolic (congestive) and diastolic (congestive) heart failure" and "Abnormal
+electrocardiogram [ECG] [EKG]", and it compared word for word. The code set says what those marks mean: square
+brackets enclose synonyms and alternative wording, and parentheses enclose words that may be present or absent
+without affecting the code (Official Guidelines I.A.7). V6 now reads a title that way. 34 of the 303 codes in the
+catalogue have such a title. Only a group that stands as words of its own is optional: in "Lipoprotein(a)" and
+"(osteo)arthritis" the parentheses are part of a word and the title must be met as printed. A synonym written in
+place of a word ("abnormal ECG") still goes to a coder.
+
+In the same change V6 became stricter in one way: the words must stand in a statement that is not denied, uncertain,
+history or about the family. Before, "Denies shortness of breath" counted as the note stating shortness of breath.
+Where the words stand more than once, one statement that holds is enough, and that one is quoted.
+
+Measured on 4,000 notes from the product's own generator (9,936 note and code pairs, each put to V6 as an
+"unsupported" objection, no model involved): 3,584 settled before and after, 522 newly settled (14 codes), 8 no
+longer settled. Of those 8, four are words that only stand in a denial, and four are a list in which an earlier item
+has "without" in its own title ("dementia without behavioral disturbance, bipolar II disorder"), which the context
+reader takes for a denial of what follows; those go to a coder, which is the safe side. Synthetic notes only.
 
 **Decision authority is unchanged by default.** Any LLM objection still sends the claim to a coder. Setting
 `CODINGICT_LLM_OBJECTIONS=verified` lets a claim continue when every objection was rejected by a rule; the rejected
