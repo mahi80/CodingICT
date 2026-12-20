@@ -19,7 +19,9 @@ const DO: Record<string, (c: Case) => string> = {
   auto: () => "Open it. Click each code to highlight the words in the note that support it, then show the path it took and the audit trail.",
   review: () => "Open it in the review queue. Point at why it stopped, remove the unsupported code, and approve. Say: every correction is recorded and feeds learning.",
   query: (c) => `Open the Queries tab. Show the question sent to the provider, then paste the reply: "${c.reply ?? ""}" and answer. A dated addendum creates a linked follow-up encounter.`,
-  e2e: () => "Open the End-to-end run page and show a finished run: codes, bill lines and the payable estimate. Then upload the synthetic scanned bill to show the scan being read.",
+  e2e: (c) => c.payable != null
+    ? "Open the End-to-end run page and show a finished run: codes, bill lines and the payable estimate. Then upload the synthetic scanned bill to show the scan being read."
+    : "Open the End-to-end run page and show a finished run: the note coded straight through into a claim, with the evidence for each code.",
 };
 const BADGE: Record<string, [string, string]> = {
   finalized: ["Auto-coded", "#1f7a4d"], pending_review: ["Waiting for a coder", "#a86200"],

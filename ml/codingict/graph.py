@@ -289,7 +289,9 @@ class Workspace:
 
     def submit(self, text: str, flow_id: str = "autonomous-coding", encounter_id: str | None = None,
                actor: str | None = None, payer: str | None = None, date_of_service: str | None = None,
-               charge: float | None = None) -> dict:
+               charge: float | None = None, intake_hold: str | None = None) -> dict:
+        """`intake_hold`: why this note must wait for a coder whatever the coding says (a received document this system
+        does not code on its own); it goes to the documents queue with that reason."""
         eid = encounter_id or f"enc-{uuid.uuid4().hex[:10]}"
         g = self.graph(flow_id)
         created = time.time()
@@ -308,12 +310,13 @@ class Workspace:
         config = customer_config.snapshot(self.root, dos)
         self._event(eid, "EncounterReceived", {"flow_id": flow_id, "chars": len(text), "payer": payer or "none",
                                                "date_of_service": dos, "charge": charge,
-                                               "customer_config": config}, actor)
+                                               "customer_config": config,
+                                               **({"intake_hold": intake_hold} if intake_hold else {})}, actor)
         started = time.perf_counter()
         with logsafe.protect(text):
             g.invoke({"encounter_id": eid, "flow_id": flow_id, "text": text, "payer": payer or "none",
                       "date_of_service": dos, "charge": charge, "trace": [], "ports": {}, "outputs": {},
-                      "customer_config": config or {}},
+                      "customer_config": config or {}, **({"intake_hold": intake_hold} if intake_hold else {})},
                      self._cfg(eid))
             out = self._index(eid, flow_id, created)
             logger.info("encounter %s processed flow=%s chars=%d status=%s latency_ms=%.1f",

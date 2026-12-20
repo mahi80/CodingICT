@@ -47,18 +47,25 @@ def code_document(doc: interop.Inbound, flow_id: str, actor: str | None) -> dict
     is the person who posted it, or the sending system (see inbound_api.py)."""
     from .api import _guard, ws
     from .case_registry import attach_encounter
-    if doc.setting in ("inpatient", "emergency"):
-        return {"status": "route_to_person",
-                "reason": f"{doc.setting} coding is not supported; a coder must handle this document"}
-    if len(doc.note_text) < 20:
+    if not doc.note_text.strip():
         return {"status": "route_to_person", "reason": "the document has no note text to code"}
+    # Inpatient and emergency visits, and notes with almost no text, are not coded on their own: they wait for a coder
+    # in the documents queue of the review queue, with the proposed codes as a starting point (TODO 93).
+    hold = None
+    if doc.setting in ("inpatient", "emergency"):
+        hold = f"{doc.setting} visit: this system does not code {doc.setting} visits on its own; a coder codes it"
+    elif len(doc.note_text) < 20:
+        hold = "the document has almost no note text; a coder decides what it is"
     w = ws()
     payer, notes, payer_record = _payer(w.root, doc.payer, doc.date_of_service)
-    res = _guard(w.submit, doc.note_text[:50000], flow_id, None, actor, payer, doc.date_of_service, None)
+    res = _guard(w.submit, doc.note_text[:50000], flow_id, None, actor, payer, doc.date_of_service, None, hold)
     if res.get("encounter_id"):
         res["case_id"] = attach_encounter(w, res["encounter_id"], actor, payer, doc.date_of_service)
     if doc.setting == "unknown":
         notes.append("the source did not say the visit was outpatient; check the setting")
+    if hold:
+        return {"status": "route_to_person", "reason": hold + " (it is in the review queue, queue 'documents')",
+                "payer": payer, "payer_record": payer_record, "notes": notes, "encounter": res}
     return {"status": "coded", "payer": payer, "payer_record": payer_record, "notes": notes, "encounter": res}
 
 
