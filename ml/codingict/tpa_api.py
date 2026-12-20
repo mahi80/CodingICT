@@ -416,8 +416,13 @@ def alerts_send(x_user_email: str | None = Header(default=None)) -> dict:
 
 @router.get("/settings")
 def desk_settings(x_user_email: str | None = Header(default=None)) -> dict:
+    from .tpa.claims import OPEN
+    waiting = {n: 0 for n in (1, 2, 3)}
+    for c in claims().list():
+        if c.get("state") in OPEN:
+            waiting[int(c.get("level") or 1)] += 1
     return {**settings(), "your_role": _role(x_user_email), "your_limit": _limit(x_user_email),
-            "your_level": _level(x_user_email)}
+            "your_level": _level(x_user_email), "waiting_by_level": waiting}
 
 
 @router.post("/claims/{cid}/approve")
@@ -467,7 +472,12 @@ class Why(BaseModel):
 def pass_up(cid: str, body: Why, x_user_email: str | None = Header(default=None)) -> dict:
     """One level up the desk's approval ladder (processor, team lead, doctor), with the reason."""
     _not_hospital_staff(_call(claims().get, cid), x_user_email)
-    return _call(claims().pass_up, cid, _who(x_user_email), body.note, _level(x_user_email))
+    out = _call(claims().pass_up, cid, _who(x_user_email), body.note, _level(x_user_email))
+    from . import ladder_ops
+    from .tpa.claims import LEVELS
+    ladder_ops.send(f"desk.{cid}", f"Claim {cid} is waiting for a {LEVELS[out['level']]}",
+                    f"Passed up by {_who(x_user_email)}: {body.note.strip()[:300]}")
+    return out
 
 
 @router.post("/claims/{cid}/send-back")

@@ -542,9 +542,13 @@ def _ladder_gate(action: str, x_user_email: str | None):
 def review_ladder(x_user_email: str | None = Header(default=None)) -> dict:
     """The levels a waiting case can be at, and which of them the caller works."""
     from . import ladder
+    from . import ladder_ops
     role, levels = _ladder_levels(x_user_email)
-    return {"levels": [{"level": n, "name": ladder.NAMES[n], "queue": ladder.queue_of_level(n) if n > 1 else None}
-                       for n in sorted(ladder.NAMES)],
+    waiting = ladder_ops.waiting_counts(ws())
+    return {"levels": [{"level": n, "name": ladder.NAMES[n], "queue": ladder.queue_of_level(n) if n > 1 else None,
+                        "waiting": waiting[n]} for n in sorted(ladder.NAMES)],
+            "time_limit_hours": ladder_ops.hours() or None,
+            "team_lead_when": ladder_ops._rules(),
             "you": {"role": role, "levels": sorted(levels) if levels is not None else sorted(ladder.NAMES),
                     "signed_in": levels is not None}}
 
@@ -555,6 +559,9 @@ def review(eid: str, req: ReviewRequest, x_user_email: str | None = Header(defau
     em = req.em if "em" in req.model_fields_set else UNSET
     out = _guard(ws().review, eid, req.action, req.codes, em, req.note, req.reason, x_user_email, req.to_queue,
                  may=_ladder_gate(req.action, x_user_email))
+    if req.action == "escalate":
+        from . import ladder, ladder_ops
+        ladder_ops.notify(ws().root, eid, ladder.level_of_queue((out.get("pending") or {}).get("queue")), req.note, x_user_email)
     out["autolearn"] = maybe_autolearn()
     return out
 

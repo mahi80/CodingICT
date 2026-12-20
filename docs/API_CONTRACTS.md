@@ -203,7 +203,7 @@ are reported by `GET /intake/limits` (`MAX_BYTES`, pages, CSV rows, OCR availabi
 | POST | `/encounters` | Run a flow on a note and create an encounter |
 | GET | `/encounters/{eid}` | Encounter view (result, claim, status) |
 | POST | `/encounters/{eid}/review` | Resume paused review: approve, edit, reject, escalate (up one level, needs a note) or return (down one level, needs a note) (`review:write`). Who may act depends on the level the case waits at (`ladder.py`): coder level 1, team lead 1 and 2, physician 3 and only `return`; a platform admin who codes works 1 and 2. A refusal is 403 |
-| GET | `/review-ladder` | The three levels and which of them the caller works |
+| GET | `/review-ladder` | The three levels with the number of cases waiting at each, which of them the caller works, `time_limit_hours` and `team_lead_when` (the rules that start a case with a team lead) |
 | POST | `/encounters/{eid}/query` | Draft a clinician query (CDI) for unsafe coding |
 | GET | `/encounters/{eid}/query-thread` | Provider query thread |
 | POST | `/encounters/{eid}/query/answer` | Attach provider reply as addendum and recode as linked encounter (`review:write`) |
@@ -295,7 +295,7 @@ approve, deny, settle and instruct-payment. A new pre-auth returns `case_id`.
 | GET | `/tpa/timeliness` | Cashless time-limit timeliness view |
 | GET | `/tpa/alerts` | Alert preview (due-soon/missed limits, document reminders) |
 | POST | `/tpa/alerts/send` | Send alerts via configured SMTP (once-only records) |
-| GET | `/tpa/settings` | Desk limits and settings; `ladder` (level, name, role, limit) and the caller's `your_level` |
+| GET | `/tpa/settings` | Desk limits and settings; `ladder` (level, name, role, limit), the caller's `your_level`, and `waiting_by_level` (open claims at each level) |
 | POST | `/tpa/claims/{cid}/approve` | Approve claim (`review:write`) |
 | POST | `/tpa/claims/{cid}/enhance` | Record enhancement request with delta |
 | POST | `/tpa/claims/{cid}/query` | Raise query on claim |

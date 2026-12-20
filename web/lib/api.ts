@@ -88,7 +88,8 @@ export type ReviewAction = "approve" | "edit" | "reject" | "escalate" | "return"
 // The review ladder (ml/codingict/ladder.py): a waiting case is at level 1 (a coder), 2 (a team lead) or 3 (a
 // physician). A level is a queue: "supervisor" is level 2, "physician" is level 3, every other queue is level 1.
 export type Hop = { action: "escalate" | "return"; from: string; to: string; by: string | null; note: string | null; at: number | null };
-export type Ladder = { levels: { level: number; name: string; queue: string | null }[]; you: { role: string | null; levels: number[]; signed_in: boolean } };
+export type Ladder = { levels: { level: number; name: string; queue: string | null; waiting?: number }[]; you: { role: string | null; levels: number[]; signed_in: boolean };
+  time_limit_hours?: number | null; team_lead_when?: string[] };
 export const levelOfQueue = (queue?: string | null) => (queue === "physician" ? 3 : queue === "supervisor" ? 2 : 1);
 export const LEVEL_NAME: Record<number, string> = { 1: "coder", 2: "team lead", 3: "physician" };
 

@@ -485,6 +485,12 @@ def _review(s, cfg, ctx):
     # Several conventions can name a queue. The case goes to the one of the highest level (ladder.py): a convention
     # that asks for a team lead is not undone by another that names a coder's queue.
     start = ladder.highest([h.get("queue") for h in matched]) or queue
+    # Rules the organisation set start some cases with a team lead (ladder_ops.py); each one says why.
+    from . import ladder_ops
+    lead = ladder_ops.start_reasons(s, result)
+    if lead and ladder.level_of_queue(start) < 2:
+        start = ladder.TEAM_LEAD_QUEUE
+        result = {**result, "reasons": list(result.get("reasons") or []) + [r for r in lead if r not in (result.get("reasons") or [])]}
     # The level-1 queue the case comes back to when it is sent down: where it starts, or this step's own queue when
     # a convention starts it at a higher level.
     home = start if ladder.level_of_queue(start) == 1 else ladder.home_of(queue)
