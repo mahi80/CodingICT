@@ -12,6 +12,7 @@ import { auth, AUTH_DISABLED } from "@/auth";
 import { BACKEND, backendHeaders } from "@/lib/backend";
 import { readBody } from "@/lib/body";
 import { FILE_NAME_HEADER, MAX_UPLOAD } from "@/lib/limits";
+import { isSlow, slowFetch } from "@/lib/slow";
 
 type Ctx = { params: Promise<{ path: string[] }> };
 
@@ -45,7 +46,8 @@ async function forward(req: NextRequest, ctx: Ctx, session: Session | null) {
   // An upload names its file in this header (percent-encoded ASCII), so that the name is in no address.
   const fileName = req.headers.get(FILE_NAME_HEADER);
   if (fileName && fileName.length <= 2000 && /^[\x21-\x7e]+$/.test(fileName)) headers["x-file-name"] = fileName;
-  const r = await fetch(url, { method: req.method, headers, body, cache: "no-store" });
+  const init = { method: req.method, headers, body, cache: "no-store" as const };
+  const r = isSlow(req.method, target) ? await slowFetch(url, init) : await fetch(url, init);
   return new NextResponse(r.body, {
     status: r.status,
     headers: { "content-type": r.headers.get("content-type") ?? "application/json" },

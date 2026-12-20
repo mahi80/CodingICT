@@ -29,7 +29,7 @@ from ..safety import HISTORY_SECTIONS, span_context
 
 SENDABLE = ("incomplete", "ready", "rejected_999", "rejected_277")       # the states in which sending is still ahead
 NOT_CHECKED = [
-    "modifiers: whether one is missing or does not fit the note (no procedure code list)",
+    "modifiers: whether one is missing (no procedure code list); those on the claim are read against the note",
     "prior authorisation: whether a service needed one (no authorisation rules are set up)",
     "medical necessity under coverage policies (LCD and NCD are not loaded)",       # replaced by what was found
 ]
@@ -279,6 +279,62 @@ def services_done(note: str) -> list[dict]:
     return found
 
 
+# Modifiers on the claim, read against the note. Nothing here adds or suggests a modifier: that could raise what is paid
+# without support. It only asks a person to look where a modifier on the claim says what the note does not.
+_SIDES = {"LT": "left", "RT": "right", "50": "bilateral"}
+_SIDE_WORDS = {"left": re.compile(r"\b(?:left|lt\.?|l\.)(?=\s|$|[,;:])", re.I),
+               "right": re.compile(r"\b(?:right|rt\.?|r\.)(?=\s|$|[,;:])", re.I),
+               "bilateral": re.compile(r"\b(?:bilateral(?:ly)?|both (?:knees|eyes|ears|hands|feet|sides|legs|arms|shoulders|hips))\b", re.I)}
+_DISTINCT = re.compile(r"\b(?:separate|different|distinct|another|second|other)\s+(?:\w+\s+){0,2}(?:site|incision|lesion|"
+                       r"organ|structure|session|encounter|visit|anatomic|location|area)s?\b|\bnot (?:part of|related to)\b", re.I)
+_ABN = re.compile(r"\b(?:ABN|advance beneficiary notice|waiver of liability)\b", re.I)
+_DISTINCT_MODS = {"59", "XS", "XE", "XP", "XU"}
+
+
+def _modifiers(c: dict, note: str | None) -> list[dict]:
+    lines = list(c.get("lines") or [])
+    out = []
+    others = [ln for ln in lines if str(ln.get("code", "")).upper() not in EM_LEVELS]
+    for i, ln in enumerate(lines, 1):
+        code = str(ln.get("code", "")).upper()
+        mods = {str(m).upper() for m in ln.get("modifiers") or []}
+        if "25" in mods and code in EM_LEVELS and not others:
+            out.append(_finding("mod25_alone", f"Line {i} ({code}) carries modifier 25, and the claim bills no other service.",
+                                "Modifier 25 says the visit was separate from a procedure done the same day; with no "
+                                "procedure on the claim it says something the claim does not show.",
+                                "Remove modifier 25, or add the procedure line it was for if the note supports it.",
+                                code=code, line=i))
+        if not note:
+            continue
+        for mod, side in _SIDES.items():
+            if mod not in mods:
+                continue
+            said = {k for k, rx in _SIDE_WORDS.items() if rx.search(note)}
+            if side not in said and not (side == "bilateral" and {"left", "right"} <= said):
+                other = sorted(said - {side})
+                out.append(_finding(
+                    "mod_side_not_in_note", f"Line {i} ({code}) is billed with {mod} ({side}), and the note "
+                                           + (f"says only {', '.join(other)}." if other else "names no side."),
+                    "A side on the claim that the note does not state is denied on review, or bills the wrong side.",
+                    "Check the side in the note; correct the modifier, or ask the provider to document the side.",
+                    code=code, line=i, modifier=mod))
+        if mods & _DISTINCT_MODS and not _DISTINCT.search(note):
+            mod = sorted(mods & _DISTINCT_MODS)[0]
+            out.append(_finding(
+                "mod_distinct_not_in_note", f"Line {i} ({code}) is billed with {mod} (a distinct service), and the note "
+                                           "does not describe a separate site, session or encounter.",
+                "Payers audit 59 and the X modifiers often; one the note does not support is a common reason for a "
+                "refund demand.", "Check that the note documents why this service was separate; if it does not, "
+                "remove the modifier or ask the provider.", code=code, line=i, modifier=mod))
+        if "GA" in mods and not _ABN.search(note):
+            out.append(_finding(
+                "mod_ga_no_abn", f"Line {i} ({code}) carries GA (a signed waiver is on file), and the note does not "
+                                 "mention an Advance Beneficiary Notice.",
+                "GA without a signed ABN on file leaves the patient not liable, and the provider unpaid.",
+                "Make sure the signed ABN is on file, or remove GA.", code=code, line=i))
+    return out
+
+
 def _unbilled(c: dict, note: str | None) -> list[dict]:
     lines = c.get("lines") or []
     if not note or any(code not in EM_LEVELS for code in _codes(lines)):
@@ -325,6 +381,7 @@ def check(claim: dict, *, final: dict | None = None, note: str | None = None, en
         not_checked.append("services the note says were done (the note's text is not available)")
     elif any(code not in EM_LEVELS for code in _codes(claim.get("lines") or [])):
         not_checked.append("whether the other service lines are the services the note says were done (no procedure code list)")
+    look += _modifiers(claim, note)
     look += _unbilled(claim, note)
     return {"fix": fix, "look": look, "not_checked": not_checked, "summary": _summary(len(fix), len(look))}
 

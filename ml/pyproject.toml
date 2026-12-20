@@ -27,6 +27,9 @@ dependencies = [
 [project.optional-dependencies]
 dev = ["pytest==9.2.0", "httpx==0.28.1", "matplotlib==3.10.8", "pandas==3.1.2"]
 retrieval = ["sentence-transformers==5.3.0"]
+# The statistical name finder of the patient-detail shield (deid.py); its English model is installed separately:
+# python -m spacy download en_core_web_sm
+names = ["spacy==3.8.21"]
 
 [build-system]
 requires = ["setuptools==81.0.0"]

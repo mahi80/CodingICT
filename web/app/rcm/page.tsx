@@ -49,7 +49,7 @@ const OPEN: Record<string, string> = {
   dx_no_line: "a diagnosis that no line points at", line_repeated: "the same service on two lines",
   possible_duplicate: "the same visit on another claim", eligibility_not_checked: "coverage not checked",
   eligibility_inactive: "coverage not active on the day", eligibility_unknown: "coverage not confirmed",
-  eligibility_other_date: "coverage checked for another day", not_covered_dx: "a line with no diagnosis its coverage policy lists", service_not_billed: "a service in the note that is not billed",
+  eligibility_other_date: "coverage checked for another day", not_covered_dx: "a line with no diagnosis its coverage policy lists", mod25_alone: "modifier 25 with no procedure on the claim", mod_side_not_in_note: "a side modifier the note does not state", mod_distinct_not_in_note: "a distinct-service modifier the note does not support", mod_ga_no_abn: "GA with no ABN in the note", service_not_billed: "a service in the note that is not billed",
 };
 
 async function call<T>(path: string, body?: unknown, method?: string): Promise<T> {
