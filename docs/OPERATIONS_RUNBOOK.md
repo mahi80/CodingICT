@@ -106,6 +106,8 @@ Set these through the hosting secret store/environment, never in git:
   `POST /inbound/documents` and `POST /inbound/files`, counted together. The keys themselves are made on the
   Connections page, not set here (section 4a). A system's files are read by the same engines as uploads, so the
   OCR settings above apply to them, and `CODINGICT_MALWARE_SCANNER=clamd` scans them too.
+- **Hosted AI privacy:** `CODINGICT_LLM_DEIDENTIFY` (`on` by default for OpenRouter, `off` for a local
+  Ollama): patient details are replaced before the call and restored after. Leave it on.
 - **Optional market/TPA:** `CODINGICT_WHO_ICD10`, `CODINGICT_INDIA_RATES`, `CODINGICT_TPA_LIMITS` (JSON by role, for
   example `{"coder": 100000, "supervisor": 500000}`; a platform admin follows the team lead unless named),
   `CODINGICT_TDS_PCT`, `ELIGIBILITY_URL`, `MULTI_TENANT=1` when serving isolated tenants.

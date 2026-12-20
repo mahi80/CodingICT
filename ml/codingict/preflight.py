@@ -82,7 +82,13 @@ def run(ws) -> dict:
     def llm():
         from .llm import LLMSettings
         s = LLMSettings.from_env()
-        return ("green" if s.ready else "amber"), (f"{s.provider} {s.model}" if s.ready else "no LLM second opinion configured")
+        if not s.ready:
+            return "amber", "no LLM second opinion configured"
+        from .deid import enabled
+        if s.provider == "openrouter" and not enabled(s.provider):
+            return "amber", f"{s.provider} {s.model}; patient details are NOT held back (CODINGICT_LLM_DEIDENTIFY=off)"
+        held = "; names, IDs, dates and contacts held back" if enabled(s.provider) else ""
+        return "green", f"{s.provider} {s.model}{held}"
 
     def market():
         from . import market as mk
