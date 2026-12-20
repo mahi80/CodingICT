@@ -84,6 +84,8 @@ class _Tx:
 
 _READY: set[tuple] = set()      # (database, schema, table) already created and secured by this process
 _READY_LOCK = threading.Lock()
+_SQLITE_OPEN = threading.Lock()  # one SQLite file is opened at a time in this process (see DB._sqlite)
+_SETUP_LOCK = threading.RLock()  # one store's tables are set up at a time in this process (see DB.setup_once)
 
 
 class DB:
@@ -107,8 +109,13 @@ class DB:
             self.conn = self._sqlite()
 
     def _sqlite(self) -> sqlite3.Connection:
-        conn = sqlite3.connect(str(self.path), check_same_thread=False, timeout=30)
-        conn.execute("PRAGMA journal_mode=WAL")  # this connection and the checkpointer's don't block each other's reads
+        # A new file is switched to write-ahead logging by its first connection, and the switch needs the file to
+        # itself: a second connection that opens it at that moment fails with "database is locked" at once, whatever
+        # the timeout. Opening one at a time lets the first finish; after that the file stays in that mode.
+        with _SQLITE_OPEN:
+            conn = sqlite3.connect(str(self.path), check_same_thread=False, timeout=30)
+            # in that mode this connection and the checkpointer's don't block each other's reads
+            conn.execute("PRAGMA journal_mode=WAL")
         return conn
 
     def current_tenant(self) -> str:
@@ -242,9 +249,16 @@ class DB:
         with _READY_LOCK:
             if ready in _READY:
                 return
-        make()
-        with _READY_LOCK:
-            _READY.add(ready)
+        # Two first requests at the same moment both got this far and both created the tables; on a schema that did
+        # not have them yet, PostgreSQL then fails the second with a duplicate key in its catalogue. One set-up at a
+        # time: the second waits, and finds it done. (Not under _READY_LOCK: make() may use store_table, which takes it.)
+        with _SETUP_LOCK:
+            with _READY_LOCK:
+                if ready in _READY:
+                    return
+            make()
+            with _READY_LOCK:
+                _READY.add(ready)
 
     def commit(self) -> None:
         if self.kind == "sqlite":

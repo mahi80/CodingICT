@@ -6,11 +6,13 @@ from functools import lru_cache
 from fastapi import APIRouter, Header, HTTPException
 from pydantic import BaseModel, Field
 
+from .once import built_once
 from .rcm.claims import RcmError, UsClaims
 
 router = APIRouter(prefix="/rcm", tags=["rcm"])
 
 
+@built_once
 @lru_cache(maxsize=4)
 def _store(root: str) -> UsClaims:
     from pathlib import Path

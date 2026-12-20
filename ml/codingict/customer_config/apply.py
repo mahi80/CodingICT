@@ -14,10 +14,12 @@ import re
 from functools import lru_cache
 from pathlib import Path
 
+from ..once import built_once
 from ..policies.registry import EFFECTIVE_STATUSES, RegistryError
 from .registry import FILE, MARKETS, ConfigRegistry, norm_code, norm_name
 
 
+@built_once
 @lru_cache(maxsize=64)
 def _registry(root: str) -> ConfigRegistry:
     return ConfigRegistry(root)
