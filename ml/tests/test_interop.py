@@ -115,10 +115,16 @@ def test_api_read_and_code(client):
     assert j["encounter"].get("case_id") and j["payer"] is None and "not in the payer master" in j["notes"][0]
 
 
-def test_api_routes_inpatient_and_emergency_to_a_person(client):
-    for name in ("ccda_nonxml_inpatient.xml", "oru_ed.hl7"):
+def test_api_routes_inpatient_and_emergency_to_a_coder_in_the_documents_queue(client):
+    """They are not coded on their own: each becomes a case waiting in the documents queue, with the reason (TODO 93)."""
+    for name, setting in (("ccda_nonxml_inpatient.xml", "inpatient"), ("oru_ed.hl7", "emergency")):
         j = client.post("/interop/code", content=(S / name).read_bytes()).json()
-        assert j["status"] == "route_to_person" and "not supported" in j["reason"]
+        assert j["status"] == "route_to_person" and f"does not code {setting} visits" in j["reason"]
+        assert "queue 'documents'" in j["reason"]
+        eid = j["encounter"]["encounter_id"]
+        view = client.get(f"/encounters/{eid}").json()
+        assert view["status"] == "pending_review" and view["pending"]["queue"] == "documents"
+        assert any(f"does not code {setting} visits" in r for r in view["pending"]["reasons"])
 
 
 def test_api_refusals(client):
