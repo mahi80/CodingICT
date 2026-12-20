@@ -265,8 +265,9 @@ PAYERS = {"none": ["core"], "medicare": ["core"], "demo-payer-a": ["core", "demo
 
 
 def _ncci_packs() -> list[Pack]:
-    from . import ncci
-    return ncci.packs()
+    """Medicare's own packs from operator-supplied tables: NCCI quarters and coverage policies (coverage.py)."""
+    from . import coverage, ncci
+    return ncci.packs() + coverage.packs()
 
 
 def all_packs() -> dict[str, Pack]:
