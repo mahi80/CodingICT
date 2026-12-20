@@ -14,13 +14,17 @@ type Claim = {
   issues?: string[]; diagnoses?: string[]; lines?: Line[]; payer?: { name: string; payer_id: string } | string; patient?: string;
   subscriber?: { first: string; last: string; member_id: string }; timely_filing?: { status: string; days_left: number | null; deadline?: string };
   adjustments_explained?: Adj[]; work?: { category: string; action: string; reason?: string; text?: string }[];
-  files?: { id: string; at: number; direction: string; kind: string }[]; events?: { at: number; kind: string; actor: string }[];
+  files?: { id: string; at: number; direction: string; kind: string }[]; events?: { at: number; kind: string; actor: string; prebill_open?: string[] }[];
   audit?: { bundle_sha256?: string; chart_sha256?: string | null; codes?: string[] } | null; sandbox_scenario?: string;
   eligibility?: { status: string; plan: string | null; benefits: { kind: string; amount: number | null; percent: number | null; period?: string | null }[]; errors: { code: string | null }[]; on: string; source: string };
   last_status?: { statuses: { category: string; status: string | null; group: string; amount: number | null; paid: number | null }[]; source: string };
   write_off_request?: { note: string; by: string; at: number; state?: string } | null; write_off_requested?: boolean;
   closure?: { outcome: string; note: string; by: string; approver?: string | null; at: number } | null;
+  prebill?: Prebill;
 };
+// What to look at before a claim is sent (ml/codingict/rcm/prebill.py). It changes nothing and stops nothing.
+type Finding = { id: string; what: string; why?: string; do?: string; refs?: { note?: string } };
+type Prebill = { fix: Finding[]; look: Finding[]; not_checked: string[]; summary: string; failed?: boolean };
 type Encounter = { id?: string; encounter_id?: string; status?: string; codes?: string[] };
 
 const money = (n?: number | null) => (n == null ? "-" : n.toLocaleString("en-US", { style: "currency", currency: "USD" }));
@@ -36,6 +40,16 @@ const EVENT: Record<string, string> = {
   SendOutcomeUnknown: "No answer from the clearinghouse", SendRetry: "Will retry", SendFailed: "Sending failed", SendResolved: "Resolved by a person",
   Ack999: "999 received", Ack277CA: "277CA received", Remittance835: "835 remittance received", Corrected: "Replaced by a corrected claim",
   Appealed: "Appeal sent", Closed: "Closed", WriteOffRequested: "Write-off asked for", WriteOffRejected: "Write-off rejected", EligibilityChecked: "Eligibility checked", QueuedForEhr: "Queued for the EHR (FHIR)", StatusChecked: "Claim status asked",
+};
+// A pre-bill finding in a few words, for the history line that says what was still open when a claim was sent.
+const OPEN: Record<string, string> = {
+  dx_not_coded: "a diagnosis that was not coded for the encounter", dx_left_out: "a coded diagnosis left off the claim",
+  visit_level_differs: "another visit level than was coded", visit_not_billed: "the coded visit not billed",
+  encounter_recoded: "the encounter coded again since", date_differs: "another date than the encounter was coded for",
+  dx_no_line: "a diagnosis that no line points at", line_repeated: "the same service on two lines",
+  possible_duplicate: "the same visit on another claim", eligibility_not_checked: "coverage not checked",
+  eligibility_inactive: "coverage not active on the day", eligibility_unknown: "coverage not confirmed",
+  eligibility_other_date: "coverage checked for another day", service_not_billed: "a service in the note that is not billed",
 };
 
 async function call<T>(path: string, body?: unknown, method?: string): Promise<T> {
@@ -210,6 +224,19 @@ export default function RcmPage() {
             </div>
             <div className="small">Diagnoses: {(sel.diagnoses ?? []).join(", ")} · Services: {(sel.lines ?? []).map((l) => `${l.code}${l.modifiers?.length ? "-" + l.modifiers.join("-") : ""} ${money(l.charge)}`).join(", ")}</div>
             {!!sel.issues?.length && <div className="err" role="status"><strong>Missing before it can be sent:</strong><ul style={{ margin: "4px 0 0" }}>{sel.issues.map((i) => <li key={i}>{i}</li>)}</ul></div>}
+            {sel.prebill && (
+              <div className="grid" style={{ gap: 6 }} role="status">
+                <h3 style={{ margin: "4px 0 0" }}>Before sending</h3>
+                <div className="small">{sel.prebill.failed ? sel.prebill.summary : sel.prebill.look.length ? `${sel.prebill.look.length} to look at. Nothing here stops the claim: you decide.` : "Nothing to look at."}</div>
+                {!!sel.prebill.look.length && (
+                  <ul className="small" style={{ margin: 0 }}>{sel.prebill.look.map((x, i) => (
+                    <li key={`${x.id}-${i}`}><strong>{x.what}</strong> {x.why} <span className="muted">{x.do}</span>
+                      {x.refs?.note && <div className="muted">In the note: “{x.refs.note}”</div>}</li>))}</ul>
+                )}
+                <details className="small muted"><summary>What this check does not look at</summary>
+                  <ul style={{ margin: "4px 0 0" }}>{sel.prebill.not_checked.map((n) => <li key={n}>{n}</li>)}</ul></details>
+              </div>
+            )}
 
             <div className="row small">
               <select value={eligScen} onChange={(e) => setEligScen(e.target.value)} aria-label="Eligibility sandbox answer">{Object.entries(iq.eligibility).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
@@ -308,7 +335,7 @@ export default function RcmPage() {
 
             <h3 style={{ margin: "6px 0 0" }}>History</h3>
             <table className="t small"><tbody>{(sel.events ?? []).map((e, i) => (
-              <tr key={i}><td style={{ whiteSpace: "nowrap" }}>{new Date(e.at * 1000).toLocaleString()}</td><td>{EVENT[e.kind] ?? e.kind}</td><td className="muted">{e.actor}</td></tr>))}
+              <tr key={i}><td style={{ whiteSpace: "nowrap" }}>{new Date(e.at * 1000).toLocaleString()}</td><td>{EVENT[e.kind] ?? e.kind}{!!e.prebill_open?.length && <div className="muted">Sent with this still to look at: {e.prebill_open.map((id) => OPEN[id] ?? id).join("; ")}</div>}</td><td className="muted">{e.actor}</td></tr>))}
             </tbody></table>
           </section>
         )}

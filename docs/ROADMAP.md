@@ -24,7 +24,7 @@ These four workstreams come before any further AI features:
 | 3 | MultiCubeRAG v2 | Retrieval tools, evaluation harness | Retrieval evaluation on a labelled set | Partly; see `RAG_EVALUATION.md` | A labelled set from real guidelines |
 | 4 | Clinical coding intelligence | Evidence check, documentation gaps with query drafts sent from the review screen, verified LLM objections | Measured against adjudicated charts | **No** | M11 |
 | 5 | Payer intelligence | Policy engine and admin registry | Policies sourced and approved | Partly | Real payer policies entered with maker-checker |
-| 6 | US RCM | 837P, 999/277CA/835, replay-safe intake, denials, appeals | Lifecycle verified in a **supported** sandbox | **No**; see `US_SANDBOX_VALIDATION.md` | Clearinghouse test account (**costs money**) |
+| 6 | US RCM | 837P, 999/277CA/835, replay-safe intake, denials, appeals; a check of each claim before it is sent (20 Dec; plain rules, synthetic notes) | Lifecycle verified in a **supported** sandbox | **No**; see `US_SANDBOX_VALIDATION.md` | Clearinghouse test account (**costs money**) |
 | 7 | India TPA | Cashless and reimbursement, clocks, maker-checker, payments, reconciliation | Representative workflows validated with a partner | **No**; see `INDIA_TPA_VALIDATION.md` | TPA or hospital partner; NHCX onboarding |
 | 8 | Revenue and denial intelligence | CARC explanations, work items, appeal packets, A/R ageing; design for denial prediction, underpayment, charge recovery in `REVENUE_INTELLIGENCE_DESIGN.md` | Evaluated on historical cases with outcomes | **No** | De-identified claim and remittance history; payer contracts |
 | 9 | Governed learning | Feedback store, GRPO with a regression gate, shadow autonomy, candidate-vs-live shadow, two-person promotion, release ledger, rollback | Reproducible release and rollback | **Built; not yet exercised on live** | One release and rollback drill on live |
@@ -63,6 +63,10 @@ Work that costs nothing and needs no partner comes first within the priorities:
    Done 19 Dec 2026: PostgreSQL row-level security on the 25 tenant tables (two tables are shared on purpose); a
    backup and restore drill with its database leg, on a development machine; an erased document is not taken in again; no query string or file name in the request log; a bill
    of materials for each service kept by CI; systems' reads of final codes in the read-access log.
+
+   Done 20 Dec 2026, from the review of the day before: a person's upload no longer stops the server while it is
+   read; the hash-chained logs keep their chain under several writers; nothing of a request's body is read before
+   the caller is known (task list items 96 to 100).
 
    Also done 18 Dec 2026: the intelligence dashboard (plan Phases 8 and 15, page `/intelligence`). Each figure comes
    from this workspace's records and names its source. Measures with no source yet are shown as such, not as numbers.

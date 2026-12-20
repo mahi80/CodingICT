@@ -314,6 +314,38 @@ approve, deny, settle and instruct-payment. A new pre-auth returns `case_id`.
 
 A typed approver name is no longer accepted: an `approver` field on `/close` is ignored.
 
+### The check before a claim is sent
+
+`ml/codingict/rcm/prebill.py`. For a claim that has not been sent (`incomplete`, `ready`, `rejected_999`,
+`rejected_277`). It is computed when asked for and never stored; it changes nothing and stops nothing.
+
+| Method | Path | Contract |
+|---|---|---|
+| GET | `/rcm/claims/{cid}/prebill` | `{fix, look, not_checked, summary}`. 409 for a claim that has been sent, 404 for an unknown one (`read`) |
+
+- The same report is the `prebill` field of every answer that returns a claim still to be sent: `GET` and `PATCH
+  /rcm/claims/{cid}`, `POST /rcm/claims`, `/eligibility`, `/ehr`, `/corrected`, and `/submit` when the claim came
+  straight back rejected. A claim that has been sent has no such field.
+- `fix`: `[{id: "issue", what}]`, the claim's own `issues` (what makes it impossible to send).
+- `look`: `[{id, what, why, do, refs?}]` in a fixed order. `id` is one of `dx_not_coded`, `dx_left_out`,
+  `visit_level_differs`, `visit_not_billed`, `encounter_recoded`, `date_differs` (only when the ICD-10-CM edition
+  or the organisation's settings in force are not the same on the claim's date and on the day the encounter was
+  coded for), `dx_no_line`, `line_repeated`,
+  `possible_duplicate` (`refs.claim` names the other claim), `eligibility_not_checked`, `eligibility_inactive`,
+  `eligibility_unknown`, `eligibility_other_date`, `service_not_billed` (`refs.note`: at most 80 characters of the
+  note's own sentence).
+- `not_checked`: what the report did not look at, in words. Always: modifiers, prior authorisation, medical
+  necessity. Also, when it applies: no coded encounter is linked, the note's text is not available, the claim has a
+  line besides the visit, or the workspace has more claims than the look for the same visit goes back (2,000).
+- `POST /rcm/claims/{cid}/submit` keeps the ids of the findings that were open in the claim's `Submitted` event as
+  `prebill_open` (ids only, never the note's words). Sending is not refused because of them. An empty list means a
+  report with nothing open; no `prebill_open` means there was no report (the claim was sent by code that does not
+  ask for one, or the check could not be run).
+- When the check cannot be run (the encounter store does not answer, say), the report is `{fix, look: [],
+  not_checked, summary, failed: true}` and the claim is shown and sent as before; the failure is in the server log.
+- An answer whose report quotes the note is written to the read-access log as a read of the encounter by the
+  caller, whatever the method; `GET /rcm/claims/{cid}/prebill` is also recorded as a read of the claim.
+
 ## 9b. Customer setup: providers, payers and conventions
 
 `ml/codingict/customer_config/` and `customer_config_api.py`. Records follow the policy registry's lifecycle. With
