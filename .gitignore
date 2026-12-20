@@ -40,3 +40,6 @@ data/reference/cpt/
 data/reference/who_icd10/
 data/reference/india/
 backups/
+
+# Medicare coverage tables (LCD/NCD articles carry AMA CPT codes; supplied by the operator)
+data/reference/coverage/

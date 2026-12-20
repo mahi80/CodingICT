@@ -31,7 +31,7 @@ SENDABLE = ("incomplete", "ready", "rejected_999", "rejected_277")       # the s
 NOT_CHECKED = [
     "modifiers: whether one is missing or does not fit the note (no procedure code list)",
     "prior authorisation: whether a service needed one (no authorisation rules are set up)",
-    "medical necessity under coverage policies (LCD and NCD are not loaded)",
+    "medical necessity under coverage policies (LCD and NCD are not loaded)",       # replaced by what was found
 ]
 
 # A service that was carried out at the visit, in the note's own words: what it was, the words that name it, and the
@@ -214,6 +214,42 @@ def _coverage(c: dict) -> list[dict]:
     return []
 
 
+def _medicare(c: dict) -> bool:
+    import os
+    if os.environ.get("CODINGICT_COVERAGE_PAYERS", "").strip().lower() == "all":
+        return True
+    payer = c.get("payer") or {}
+    return "medicare" in f"{payer.get('name') or ''} {payer.get('id') or ''}".lower()
+
+
+def _medical_necessity(c: dict) -> tuple[list[dict], str | None]:
+    """Service lines with none of the covered diagnoses a Medicare coverage policy lists for them (coverage.py).
+    Returns the findings, and what was not checked and why (None when it was checked)."""
+    from .. import coverage
+    rels = coverage.releases()
+    if not rels:
+        return [], "medical necessity under coverage policies (no LCD or NCD tables are loaded)"
+    if not _medicare(c):
+        return [], "medical necessity under coverage policies (they are Medicare's; this claim's payer is not Medicare)"
+    dx = [str(d).upper() for d in c.get("diagnoses") or []]
+    day = str(c.get("service_date") or "")[:10]
+    out = []
+    for i, ln in enumerate(c.get("lines") or [], 1):
+        if "GA" in {str(m).upper() for m in ln.get("modifiers") or []}:
+            continue                                  # the patient signed an ABN: the line says so
+        pointed = [dx[p - 1] for p in (ln.get("pointers") or [1]) if isinstance(p, int) and 0 < p <= len(dx)]
+        for rel in rels:
+            for g in coverage.gaps(rel, [(str(ln.get("code", "")), pointed)], day):
+                out.append(_finding(
+                    "not_covered_dx", f"Line {i} ({g['procedure']}) points at no diagnosis that {g['policy']} "
+                                      f"({g['title']}) lists as covering it.",
+                    "Medicare denies a service its coverage policy does not support as reasonable and necessary.",
+                    "Point the line at a covered diagnosis the note supports, or get an Advance Beneficiary Notice "
+                    "signed and add modifier GA. Never add a diagnosis the note does not support.",
+                    code=g["procedure"], policy=g["policy"], line=i, release=g["release"]))
+    return out, None
+
+
 def services_done(note: str) -> list[dict]:
     """Services the note says were carried out at this visit: [{what, note}] with the note's own words, at most one
     for each kind. A sentence counts when it names the service and says it was done, says nothing that puts it
@@ -279,6 +315,12 @@ def check(claim: dict, *, final: dict | None = None, note: str | None = None, en
     elif not others_complete:
         not_checked.append("whether the same visit is on an older claim (only the newest claims were looked through)")
     look += _coverage(claim)
+    necessity, why_not = _medical_necessity(claim)
+    look += necessity
+    if why_not:
+        not_checked = [x for x in not_checked if not x.startswith("medical necessity")] + [why_not]
+    else:
+        not_checked = [x for x in not_checked if not x.startswith("medical necessity")]
     if not note:
         not_checked.append("services the note says were done (the note's text is not available)")
     elif any(code not in EM_LEVELS for code in _codes(claim.get("lines") or [])):

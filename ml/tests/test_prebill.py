@@ -456,7 +456,7 @@ def test_the_claims_page_has_words_for_every_finding():
     root = Path(__file__).resolve().parents[2]
     made = set(re.findall(r'_finding\(\s*"(\w+)"', (root / "ml/codingict/rcm/prebill.py").read_text()))
     words = (root / "web/app/rcm/page.tsx").read_text().split("const OPEN:", 1)[1].split("};", 1)[0]
-    assert len(made) == 14 and made == set(re.findall(r"(\w+): \"", words))
+    assert len(made) == 15 and made == set(re.findall(r"(\w+): \"", words))
 
 
 def test_sending_from_code_that_knows_nothing_of_the_check_still_works(tmp_path):
