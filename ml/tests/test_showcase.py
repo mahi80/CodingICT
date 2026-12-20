@@ -103,6 +103,11 @@ def test_the_showcase_shows_only_the_claims_of_the_chosen_market(tmp_path, monke
     us = demo.seed(ws)
     assert [c["key"] for c in us["claims"]] == ["us-paid", "us-denied"]
     assert [c["key"] for c in demo.load(ws)["claims"]] == ["us-paid", "us-denied"]
+    # Case 5 in a US-only workspace: the note becomes a claim, with no India bill estimate in the story.
+    e2e_us = next(c for c in us["cases"] if c["expect"] == "e2e")
+    assert e2e_us["payable"] is None and "end to end" in e2e_us["title"] and "India desk" in e2e_us["story"]
+    e2e_in = next(c for c in india["cases"] if c["expect"] == "e2e")
+    assert e2e_in["payable"] is not None and e2e_in["title"] == "Note and bill to claim and estimate"
 
 
 def test_a_case_stopped_by_an_unsettled_objection_is_explained(tmp_path):
