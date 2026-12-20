@@ -9,12 +9,18 @@ type User = {
   provider: string | null;
   status: "pending" | "approved" | "denied";
   admin: boolean;
+  role: string;
   created: number;
   last_login: number;
   decided_by: string | null;
 };
 
 const when = (t: number) => new Date(t * 1000).toLocaleString();
+// What each role is for. Coder, team lead and physician are the three levels of the review ladder.
+const ROLES: [string, string][] = [
+  ["coder", "Coder · level 1"], ["supervisor", "Team lead · level 2"], ["physician", "Physician · level 3, answers only"],
+  ["auditor", "Auditor · reads and audits"], ["tenant_admin", "Organisation admin"], ["platform_admin", "Platform admin"],
+];
 
 export default function Admin() {
   const [users, setUsers] = useState<User[]>([]);
@@ -36,6 +42,16 @@ export default function Admin() {
     if (!r.ok) setErr((await r.json()).detail ?? `Failed (${r.status})`);
     load();
   }
+  async function setRole(email: string, role: string) {
+    setErr(null);
+    const r = await fetch(`/api/admin/users/${encodeURIComponent(email)}/role`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ role }),
+    });
+    if (!r.ok) setErr((await r.json().catch(() => ({}))).detail ?? `The role was not changed (${r.status})`);
+    load();
+  }
   const pending = users.filter((u) => u.status === "pending").length;
   return (
     <div>
@@ -48,7 +64,7 @@ export default function Admin() {
       <table className="t">
         <thead>
           <tr>
-            <th>Email</th><th>Name</th><th>Provider</th><th>Status</th><th>First sign-in</th><th>Last sign-in</th><th></th>
+            <th>Email</th><th>Name</th><th>Provider</th><th>Status</th><th>Role</th><th>First sign-in</th><th>Last sign-in</th><th></th>
           </tr>
         </thead>
         <tbody>
@@ -58,6 +74,11 @@ export default function Admin() {
               <td>{u.name ?? "-"}</td>
               <td>{u.provider === "microsoft-entra-id" ? "Microsoft" : u.provider ?? "-"}</td>
               <td><span className={`badge ${u.status === "approved" ? "good" : u.status === "pending" ? "warn" : "crit"}`}>{u.status}</span></td>
+              <td>
+                <select value={u.role} onChange={(e) => setRole(u.email, e.target.value)} aria-label={`Role of ${u.email}`}>
+                  {ROLES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+                </select>
+              </td>
               <td>{when(u.created)}</td>
               <td>{when(u.last_login)}</td>
               <td className="row-actions">

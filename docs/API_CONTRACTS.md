@@ -50,7 +50,8 @@ permission, then `_permission_gate()` checks the approved user record for `x-use
 |---|---|
 | `coder` | `read`, `encounters:write`, `review:write`, `flows:edit` |
 | `auditor` | `read` |
-| `supervisor` | `read`, `review:write` |
+| `supervisor` | `read`, `review:write` (the team lead: level 2 of both ladders) |
+| `physician` | `read`, `review:write`, but only for `POST /encounters/{eid}/review` and the desk's `approve`, `deny`, `settle`, `pass-up` and `send-back` (level 3 of both ladders) |
 | `tenant_admin` | `read`, `admin:tenant`, `users:approve`, `flows:edit`, `encounters:write` |
 | `platform_admin` | `read`, `admin:tenant`, `admin:platform`, `users:approve`, `roles:write`; also gains coder permissions when `ADMINS_CAN_CODE` is not `0` |
 
@@ -64,7 +65,7 @@ Permission rules in order (`_permission_for`):
 - `DELETE /flows*`: `admin:tenant`; other non-GET `/flows*`: `flows:edit`.
 - `/datasets*`, `/train*`, `/autolearn*`: `admin:tenant`.
 - `POST /encounters/{eid}/review` and `POST /encounters/{eid}/query/answer`: `review:write`.
-- `POST /tpa/claims/{cid}/{approve|deny|settle|pay|assign}` and `POST /tpa/reconcile`: `review:write`.
+- `POST /tpa/claims/{cid}/{approve|deny|settle|pay|assign|pass-up|send-back|instruct-payment|confirm-payment|fail-payment|appeal-decision|close-investigation}` and `POST /tpa/reconcile`: `review:write`. A physician holds this permission only for the routes listed in the role table (`api._physician_gate`).
 - `POST /rcm/claims/{cid}/{close|appeal|write-off/approve|write-off/reject}`: `review:write`.
 - Non-GET `/customer-config*`: `admin:tenant`. Its GETs that show drafts or the review trail check `admin:tenant` in
   the handler; `GET /customer-config/effective` and `/customer-config/replay/{eid}` need only `read`.
@@ -199,7 +200,8 @@ are reported by `GET /intake/limits` (`MAX_BYTES`, pages, CSV rows, OCR availabi
 | GET | `/encounters` | List encounters |
 | POST | `/encounters` | Run a flow on a note and create an encounter |
 | GET | `/encounters/{eid}` | Encounter view (result, claim, status) |
-| POST | `/encounters/{eid}/review` | Resume paused review with coder approve/edit/reject/escalate (`review:write`) |
+| POST | `/encounters/{eid}/review` | Resume paused review: approve, edit, reject, escalate (up one level, needs a note) or return (down one level, needs a note) (`review:write`). Who may act depends on the level the case waits at (`ladder.py`): coder level 1, team lead 1 and 2, physician 3 and only `return`; a platform admin who codes works 1 and 2. A refusal is 403 |
+| GET | `/review-ladder` | The three levels and which of them the caller works |
 | POST | `/encounters/{eid}/query` | Draft a clinician query (CDI) for unsafe coding |
 | GET | `/encounters/{eid}/query-thread` | Provider query thread |
 | POST | `/encounters/{eid}/query/answer` | Attach provider reply as addendum and recode as linked encounter (`review:write`) |
@@ -291,13 +293,15 @@ approve, deny, settle and instruct-payment. A new pre-auth returns `case_id`.
 | GET | `/tpa/timeliness` | Cashless time-limit timeliness view |
 | GET | `/tpa/alerts` | Alert preview (due-soon/missed limits, document reminders) |
 | POST | `/tpa/alerts/send` | Send alerts via configured SMTP (once-only records) |
-| GET | `/tpa/settings` | Desk limits/settings |
+| GET | `/tpa/settings` | Desk limits and settings; `ladder` (level, name, role, limit) and the caller's `your_level` |
 | POST | `/tpa/claims/{cid}/approve` | Approve claim (`review:write`) |
 | POST | `/tpa/claims/{cid}/enhance` | Record enhancement request with delta |
 | POST | `/tpa/claims/{cid}/query` | Raise query on claim |
 | POST | `/tpa/claims/{cid}/deny` | Deny claim with clause/reason (`review:write`) |
 | POST | `/tpa/claims/{cid}/discharge` | Submit discharge bill text, room days |
 | POST | `/tpa/claims/{cid}/settle` | Settle claim amount (`review:write`) |
+| POST | `/tpa/claims/{cid}/pass-up` | Body `{note}` (3+ characters): one level up the desk's ladder (processor, team lead, doctor) (`review:write`) |
+| POST | `/tpa/claims/{cid}/send-back` | Body `{note}`: one level down (`review:write`) |
 | POST | `/tpa/claims/{cid}/assign` | Assign claim to desk user (`review:write`) |
 | POST | `/tpa/claims/{cid}/pay` | Record payment with UTR/TDS/advice (`review:write`) |
 | POST | `/tpa/reconcile` | Reconcile bank CSV (date, amount, UTR reference) (`review:write`) |

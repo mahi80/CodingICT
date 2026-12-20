@@ -17,11 +17,12 @@ from pathlib import Path
 from .db import DB
 
 STATUSES = ("pending", "approved", "denied")
-ROLES = ("coder", "auditor", "supervisor", "tenant_admin", "platform_admin")
+ROLES = ("coder", "auditor", "supervisor", "physician", "tenant_admin", "platform_admin")
 ROLE_PERMISSIONS = {
     "coder": {"read", "encounters:write", "review:write", "flows:edit"},
     "auditor": {"read"},
-    "supervisor": {"read", "review:write"},
+    "supervisor": {"read", "review:write"},               # the team lead: level 2 of the review ladder (ladder.py)
+    "physician": {"read", "review:write"},                # level 3: answers what is passed up, changes no code
     "tenant_admin": {"read", "admin:tenant", "users:approve", "flows:edit", "encounters:write"},
     "platform_admin": {"read", "admin:tenant", "admin:platform", "users:approve", "roles:write"},
 }

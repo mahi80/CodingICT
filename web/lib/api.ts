@@ -84,7 +84,13 @@ export type AuditEvent = {
   payload: Record<string, unknown>;
   versions: Partial<Provenance>;
 };
-export type ReviewAction = "approve" | "edit" | "reject" | "escalate";
+export type ReviewAction = "approve" | "edit" | "reject" | "escalate" | "return";
+// The review ladder (ml/codingict/ladder.py): a waiting case is at level 1 (a coder), 2 (a team lead) or 3 (a
+// physician). A level is a queue: "supervisor" is level 2, "physician" is level 3, every other queue is level 1.
+export type Hop = { action: "escalate" | "return"; from: string; to: string; by: string | null; note: string | null; at: number | null };
+export type Ladder = { levels: { level: number; name: string; queue: string | null }[]; you: { role: string | null; levels: number[]; signed_in: boolean } };
+export const levelOfQueue = (queue?: string | null) => (queue === "physician" ? 3 : queue === "supervisor" ? 2 : 1);
+export const LEVEL_NAME: Record<number, string> = { 1: "coder", 2: "team lead", 3: "physician" };
 
 export type TraceStep = { node: string; type: string; label: string; port: string | null; ms: number };
 
@@ -104,7 +110,7 @@ export type EncounterView = {
   flow_id: string;
   status: "pending_review" | "finalized" | string;
   waiting_on: string[];
-  pending: { queue: string; reasons: string[]; proposed_codes: string[]; proposed_em: string | null } | null;
+  pending: { queue: string; reasons: string[]; proposed_codes: string[]; proposed_em: string | null; level?: number; home_queue?: string; passed?: Hop[] } | null;
   text: string;
   result: CodingResult | null;
   review: { action: string; codes?: string[]; em?: string | null; note?: string | null } | null;
@@ -402,6 +408,7 @@ export const api = {
   feedback: () => req<Record<string, unknown>[]>("/feedback"),
   audit: (id: string) => req<AuditEvent[]>(`/encounters/${id}/audit`),
   reviewReasons: () => req<{ reasons: Record<string, string>; trainable: string[] }>("/review-reasons"),
+  reviewLadder: () => req<Ladder>("/review-ladder"),
   autolearn: () => req<AutoLearn>("/autolearn"),
   releases: () => req<ReleaseStatus>("/releases"),
   assurance: () => req<AssuranceReport>("/assurance"),

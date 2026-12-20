@@ -5,7 +5,12 @@
 import { useCallback, useEffect, useState } from "react";
 
 type Ev = { at: number; kind: string; actor: string | null; [k: string]: unknown };
+// The desk's approval ladder (ml/codingict/tpa/claims.py): a claim waits for a processor (1) unless it was passed up
+// to a team lead (2) or a doctor (3). Each level approves and settles up to its own limit.
+type DeskHop = { action: "up" | "back"; from: number; to: number; by: string; note: string; at: number };
+const DESK_LEVEL: Record<number, string> = { 1: "processor", 2: "team lead", 3: "doctor" };
 type Claim = {
+  level?: number; passed?: DeskHop[];
   assigned_to?: string | null; waiting_hours?: number; net_paid?: number | null;
   payment?: { utr: string; paid_on: string; gross: number; tds_pct: number; tds: number; net: number; payee: string; reconciled: boolean; reconciled_by?: string };
   advice?: string;
@@ -53,7 +58,7 @@ const STATE: Record<string, [string, string]> = {
 };
 const EVENT: Record<string, string> = {
   PreauthRequested: "Pre-auth requested", PreauthApproved: "Pre-auth approved", EnhancementRequested: "Enhancement requested",
-  EnhancementApproved: "Enhancement approved", FinalBillSubmitted: "Final bill submitted", DocumentReceived: "Document received", DocumentsRequested: "Missing documents requested", Assigned: "Assigned", Unassigned: "Unassigned", Paid: "Paid", PaymentInstructed: "Payment instruction sent", PaymentConfirmed: "Payment confirmed by bank", PaymentFailed: "Payment failed", AppealRaised: "Appeal raised", AppealDecided: "Appeal decided", GrievanceRecorded: "Grievance recorded", LetterSent: "Letter emailed", LetterQueued: "Letter queued", MessageSent: "Message sent", MessageRetry: "Message will be retried", MessageFailed: "Message failed", MessageOutcomeUnknown: "Message outcome unknown", MessageResolved: "Message resolved by a person", ReferredForInvestigation: "Referred for investigation", InvestigationUpdated: "Investigation updated", InvestigationClosed: "Investigation closed", ContactsUpdated: "Contact emails updated", Reconciled: "Matched in bank statement", ReimbursementSubmitted: "Reimbursement claim submitted", Settled: "Settled", QueryRaised: "Query raised", Denied: "Denied",
+  EnhancementApproved: "Enhancement approved", FinalBillSubmitted: "Final bill submitted", DocumentReceived: "Document received", DocumentsRequested: "Missing documents requested", PassedUp: "Passed up a level", SentBack: "Sent back a level", Assigned: "Assigned", Unassigned: "Unassigned", Paid: "Paid", PaymentInstructed: "Payment instruction sent", PaymentConfirmed: "Payment confirmed by bank", PaymentFailed: "Payment failed", AppealRaised: "Appeal raised", AppealDecided: "Appeal decided", GrievanceRecorded: "Grievance recorded", LetterSent: "Letter emailed", LetterQueued: "Letter queued", MessageSent: "Message sent", MessageRetry: "Message will be retried", MessageFailed: "Message failed", MessageOutcomeUnknown: "Message outcome unknown", MessageResolved: "Message resolved by a person", ReferredForInvestigation: "Referred for investigation", InvestigationUpdated: "Investigation updated", InvestigationClosed: "Investigation closed", ContactsUpdated: "Contact emails updated", Reconciled: "Matched in bank statement", ReimbursementSubmitted: "Reimbursement claim submitted", Settled: "Settled", QueryRaised: "Query raised", Denied: "Denied",
 };
 const DEMO_BILL = `SYNTHETIC DEMO DATA - not a real patient
 Demo Hospital (fictional)
@@ -93,7 +98,8 @@ export default function TpaPage() {
   const [rbill, setRbill] = useState("");
   const [admission, setAdmission] = useState(() => new Date().toISOString().slice(0, 10));
   const [times, setTimes] = useState<Timeliness | null>(null);
-  const [desk, setDesk] = useState<{ limits: Record<string, number | null>; tds_pct: number; your_role: string | null; your_limit: number | null; note: string } | null>(null);
+  const [desk, setDesk] = useState<{ limits: Record<string, number | null>; tds_pct: number; your_role: string | null; your_limit: number | null; your_level?: number | null; ladder?: { level: number; name: string; role: string; limit: number | null }[]; note: string } | null>(null);
+  const [why, setWhy] = useState("");                        // the reason for passing a claim up, or the note for sending it back
   const [alerts, setAlerts] = useState<{ configured: boolean; alerts: { key: string; subject: string; urgent: boolean }[] } | null>(null);
   const [alertNote, setAlertNote] = useState<string | null>(null);
   const [pay, setPay] = useState({ utr: "", paid_on: new Date().toISOString().slice(0, 10), tds: "" });
@@ -124,7 +130,7 @@ export default function TpaPage() {
 
   async function act(fn: () => Promise<Claim>) {
     setBusy(true); setErr(null);
-    try { const c = await fn(); setSel(c); setAmt(""); setWords(""); setClause(""); await load(); }
+    try { const c = await fn(); setSel(c); setAmt(""); setWords(""); setClause(""); setWhy(""); await load(); }
     catch (e) { setErr((e as Error).message); }
     finally { setBusy(false); }
   }
@@ -136,6 +142,14 @@ export default function TpaPage() {
       <div>
         <h1>Cashless claims</h1>
         <p className="muted">Pre-authorisation, enhancement, final bill and settlement for an Indian TPA desk. The system prepares every figure from the policy and the bill; a person approves and settles, and never the person who raised the request. Synthetic policies and bills only.</p>
+        {desk?.ladder && (
+          <p className="small" style={{ margin: "4px 0 0" }}>
+            <span className="muted">Who may approve and settle: </span>
+            {desk.ladder.map((l, n) => <span key={l.level}>{n > 0 && " · "}a {l.name} {l.limit == null ? "any amount" : `up to ₹${money(l.limit)}`}</span>)}.
+            {desk.your_level != null && <> <strong>{desk.your_level > 0 ? `You are at level ${desk.your_level} (${DESK_LEVEL[desk.your_level]}).` : "Your role does not approve on this desk."}</strong></>}
+            <span className="muted"> A claim above your limit is passed up, one level at a time.</span>
+          </p>
+        )}
       </div>
       {times && (
         <div className="card row" style={{ gap: 28 }} title={times.source}>
@@ -260,7 +274,7 @@ export default function TpaPage() {
                 <td className="mono small">{c.id}{c.route === "reimbursement" && <div className="muted">reimbursement</div>}</td><td>{c.patient}</td>
                 <td style={{ color: STATE[c.state]?.[1] }}>{STATE[c.state]?.[0] ?? c.state}</td>
                 <td className="small"><ClockTag c={c.clock} now={now} />{c.waiting_period_blocking && <div style={{ color: "#b42318" }}>waiting period not served</div>}</td>
-                <td className="small">{c.assigned_to ?? <span className="muted">unassigned</span>}{c.waiting_hours != null && !["paid", "denied"].includes(c.state) && <div className="muted">waiting {c.waiting_hours < 24 ? `${c.waiting_hours} h` : `${Math.floor(c.waiting_hours / 24)} d`}</div>}</td>
+                <td className="small">{(c.level ?? 1) > 1 && !["paid", "denied"].includes(c.state) && <div style={{ color: "#b54708" }}>waiting for a {DESK_LEVEL[c.level ?? 1]}</div>}{c.assigned_to ?? <span className="muted">unassigned</span>}{c.waiting_hours != null && !["paid", "denied"].includes(c.state) && <div className="muted">waiting {c.waiting_hours < 24 ? `${c.waiting_hours} h` : `${Math.floor(c.waiting_hours / 24)} d`}</div>}</td>
                 <td style={{ textAlign: "right" }}>{money(c.approved_total)}</td>
               </tr>))}
               {!list.length && <tr><td colSpan={6} className="muted">No claims yet. Request a pre-authorisation to start.</td></tr>}
@@ -332,6 +346,21 @@ export default function TpaPage() {
                 <div className="row">
                   <button className="ghost" onClick={() => setBill(DEMO_BILL)}>Use a synthetic final bill</button>
                   <button className="primary" disabled={busy || bill.trim().length < 10} onClick={() => go("discharge", { bill_text: bill })}>Submit final bill</button>
+                </div>
+              </div>
+            )}
+            {["requested", "approved", "enhancement_requested", "discharged", "query"].includes(sel.state) && (
+              <div className="grid small" style={{ gap: 4 }}>
+                <div>
+                  <span className="muted">Waiting for: </span><strong>a {DESK_LEVEL[sel.level ?? 1]} (level {sel.level ?? 1} of 3)</strong>
+                  {(sel.passed ?? []).map((h, i) => (
+                    <div key={i} className="muted">{h.by} {h.action === "up" ? `passed it up to a ${DESK_LEVEL[h.to]}` : `sent it back to a ${DESK_LEVEL[h.to]}`} on {new Date(h.at * 1000).toLocaleString()}: “{h.note}”</div>
+                  ))}
+                </div>
+                <div className="row" style={{ gap: 8 }}>
+                  <input placeholder="Why it goes up, or the note when it goes back" value={why} onChange={(e) => setWhy(e.target.value)} style={{ flex: 1 }} aria-label="Reason for passing the claim up or sending it back" />
+                  {(sel.level ?? 1) < 3 && <button className="ghost" disabled={busy || why.trim().length < 3} onClick={() => go("pass-up", { note: why })}>Pass up to a {DESK_LEVEL[(sel.level ?? 1) + 1]}</button>}
+                  {(sel.level ?? 1) > 1 && <button className="ghost" disabled={busy || why.trim().length < 3} onClick={() => go("send-back", { note: why })}>Send back to a {DESK_LEVEL[(sel.level ?? 1) - 1]}</button>}
                 </div>
               </div>
             )}
