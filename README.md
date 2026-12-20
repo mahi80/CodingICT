@@ -10,12 +10,15 @@ regressions.
 
 ### ▶ Watch the intro (two films, about 2 minutes each)
 
-<!-- To get a full video player with sound here: edit this file on github.com, drag web/public/walkthrough.mp4
-     onto the line below this comment, and commit. GitHub uploads it and shows a player. -->
+**India**
 
-[![CodingICT showcase walkthrough: click to open the narrated video](docs/img/intro-preview.gif)](web/public/walkthrough.mp4)
+https://github.com/user-attachments/assets/9f194f1f-7903-4743-aedc-23da25007111
 
-*Preview above (silent, sampled, India). Two narrated films with captions play side by side on the app's landing page: India ([`web/public/walkthrough.mp4`](web/public/walkthrough.mp4)) and the United States ([`web/public/walkthrough-us.mp4`](web/public/walkthrough-us.mp4)). Each shows the market's own screens, another system sending a note in with its own key and the finished claim going out signed, three design choices (every code shows why it was chosen, a person decides when the machine is unsure, the rules are yours to change), and ends on where the product stands: a working prototype, on synthetic data only, not clinically validated, with no hospital system connected. Filmed on 18 Dec 2026 from a production build, with no accuracy claim and no comparison with any other product; the ending was reworded on 19 Dec 2026; how they were made is in [`scripts/walkthrough/README.md`](scripts/walkthrough/README.md). Connecting your own systems: [`docs/INTEGRATION_GUIDE.md`](docs/INTEGRATION_GUIDE.md).*
+**United States**
+
+https://github.com/user-attachments/assets/92be28ef-9475-4a98-b443-415927311a04
+
+*Both films have sound and captions; the same two with captions also play side by side on the app's landing page: India ([`web/public/walkthrough.mp4`](web/public/walkthrough.mp4)) and the United States ([`web/public/walkthrough-us.mp4`](web/public/walkthrough-us.mp4)). Each shows the market's own screens, another system sending a note in with its own key and the finished claim going out signed, three design choices (every code shows why it was chosen, a person decides when the machine is unsure, the rules are yours to change), and ends on where the product stands: a working prototype, on synthetic data only, not clinically validated, with no hospital system connected. Filmed on 18 Dec 2026 from a production build, with no accuracy claim and no comparison with any other product; the ending was reworded on 19 Dec 2026; how they were made is in [`scripts/walkthrough/README.md`](scripts/walkthrough/README.md). Connecting your own systems: [`docs/INTEGRATION_GUIDE.md`](docs/INTEGRATION_GUIDE.md).*
 
 ### 📄 Run the demo yourself
 
