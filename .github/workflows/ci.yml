@@ -177,7 +177,7 @@ jobs:
           APP_PID=$!
           python scripts/smoke_web.py --signed-out-url http://127.0.0.1:3100 --app-url http://127.0.0.1:3101 --out "$SHOTS"
           # Only the built app shows whether a large upload reaches the API whole (web/lib/body.ts).
-          python scripts/smoke_uploads.py --app-url http://127.0.0.1:3101
+          python scripts/smoke_uploads.py --app-url http://127.0.0.1:3101 --signed-out-url http://127.0.0.1:3100
       - name: Show service logs on failure
         if: failure()
         run: |

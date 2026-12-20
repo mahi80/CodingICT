@@ -296,6 +296,16 @@ Connections page. Code: `ml/codingict/integrations.py`, `ml/codingict/inbound_ap
   the same moment, from anyone, is read one after the other and filed once (`test_upload_concurrency.py`; each of
   13 safeguards was removed in turn and a test failed every time). Not bounded: how many files wait their turn,
   each held in memory (12 MB at most; a system's key sends 60 a minute at most).
+- **Nothing of a request's body is read before the caller is known.** The web service's gate checks sign-in for
+  pages. Whenever it runs, the framework first takes the request's body into memory and waits for it to end, so
+  until 20 Dec 2026 a caller with no sign-in and no key could have the service hold 12 to 16 MB for every request
+  it kept open (ten such requests added 122 to 162 MB on the built app). The gate now runs for pages and sign-in
+  only, where 64 KB of a body is kept. The addresses that take uploads are outside it and decide first: `/api`
+  refuses a caller with no approved session, and `/inbound` asks the API whether it knows the key, because a
+  key's shape is public and must not be enough to have a 12 MB file read. Only then is the body read, up to the
+  route's limit. Measured after: the refusal arrives while the body is still unsent, and memory rises by 34 to
+  51 MB whatever is sent and levels off (400 such requests took one process from 134 to 207 MB). Not covered: a caller that opens very many connections and sends slowly
+  on each; that is for the host's front end.
 - **A key reads back only what it sent.** `GET /inbound/messages` answers from the rows of that key; an id of
   another key's message answers 404, the same as an id that never existed. The answer has the status, the
   encounter's present status and, once final, the claim's codes: never the note, the reviewer's words or a patient
