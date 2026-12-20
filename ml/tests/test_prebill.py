@@ -200,9 +200,11 @@ def test_the_words_shown_from_the_note_are_few():
 def test_the_same_code_with_other_modifiers_is_not_called_a_repeat():
     visit = {"code": "99213", "charge": 150.0, "pointers": [1, 2]}
     line = lambda *mods: {"code": "17110", "charge": 90.0, "pointers": [1], "modifiers": list(mods)}       # noqa: E731
-    assert ids(check(claim(lines=[visit, line(), line("59")]))) == []
-    assert ids(check(claim(lines=[visit, line("59", "76"), line("76", "59")]))) == ["line_repeated"]      # the order does not matter
-    assert ids(check(claim(lines=[visit, line("rt"), line("RT")]))) == ["line_repeated"]                  # nor do capitals
+    # (The note gives the side and a separate site, so that only the repeat is judged here.)
+    note = NOTE + " Separate lesion on the right forearm."
+    assert ids(check(claim(lines=[visit, line(), line("59")]), note=note)) == []
+    assert ids(check(claim(lines=[visit, line("59", "76"), line("76", "59")]), note=note)) == ["line_repeated"]      # the order does not matter
+    assert ids(check(claim(lines=[visit, line("rt"), line("RT")]), note=note)) == ["line_repeated"]                  # nor do capitals
 
 
 def test_the_store_hands_over_only_the_other_claims_of_that_day(tmp_path):
@@ -456,7 +458,7 @@ def test_the_claims_page_has_words_for_every_finding():
     root = Path(__file__).resolve().parents[2]
     made = set(re.findall(r'_finding\(\s*"(\w+)"', (root / "ml/codingict/rcm/prebill.py").read_text()))
     words = (root / "web/app/rcm/page.tsx").read_text().split("const OPEN:", 1)[1].split("};", 1)[0]
-    assert len(made) == 15 and made == set(re.findall(r"(\w+): \"", words))
+    assert len(made) == 19 and made == set(re.findall(r"(\w+): \"", words))
 
 
 def test_sending_from_code_that_knows_nothing_of_the_check_still_works(tmp_path):
@@ -465,3 +467,40 @@ def test_sending_from_code_that_knows_nothing_of_the_check_still_works(tmp_path)
     c = s.create("coder@x", data, FINAL)
     sent = s.submit(c["id"], "biller@x")
     assert sent["state"] == "submitted" and "prebill_open" not in next(e for e in sent["events"] if e["kind"] == "Submitted")
+
+
+
+# --------------------------------------------------------------------------------------------- modifiers against the note
+def _mods(*mods, code="17110"):
+    return {"code": code, "charge": 90.0, "pointers": [1], "modifiers": list(mods)}
+
+
+VISIT = {"code": "99213", "charge": 150.0, "pointers": [1, 2]}
+
+
+@pytest.mark.parametrize("mods,note,found", [
+    (("RT",), "Wart removed from the right hand.", []),
+    (("RT",), "Wart removed from the left hand.", ["mod_side_not_in_note"]),
+    (("LT",), "Wart removed from the hand.", ["mod_side_not_in_note"]),
+    (("LT",), "Lesion on lt. forearm destroyed.", []),
+    (("50",), "Bilateral knee injections.", []),
+    (("50",), "Injected the left knee and the right knee.", []),
+    (("50",), "Injected the left knee.", ["mod_side_not_in_note"]),
+    (("59",), "Second lesion at a separate site was destroyed.", []),
+    (("XS",), "Two lesions destroyed.", ["mod_distinct_not_in_note"]),
+    (("GA",), "ABN signed by the patient before the test.", []),
+    (("GA",), "Test explained to the patient.", ["mod_ga_no_abn"]),
+    ((), "Nothing about sides here.", []),
+])
+def test_modifiers_on_the_claim_are_read_against_the_note(mods, note, found):
+    got = [i for i in ids(check(claim(lines=[VISIT, _mods(*mods)]), note=note)) if i.startswith("mod")]
+    assert got == found
+
+
+def test_modifier_25_without_a_procedure_and_nothing_is_ever_suggested():
+    assert "mod25_alone" in ids(check(claim(lines=[{**VISIT, "modifiers": ["25"]}])))
+    assert "mod25_alone" not in ids(check(claim(lines=[{**VISIT, "modifiers": ["25"]}, _mods()])))
+    report = check(claim(lines=[VISIT, _mods()]), note="Injected the right knee at a separate site.")
+    assert not [f for f in report["look"] if f["id"].startswith("mod")]         # no modifier is ever proposed
+    assert any("modifiers" in x and "read against the note" in x for x in report["not_checked"])
+    assert [i for i in ids(check(claim(lines=[VISIT, _mods("RT")]), note=None)) if i.startswith("mod")] == []
