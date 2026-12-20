@@ -8,8 +8,9 @@ Configuration (environment variables, read at call time):
   OLLAMA_BASE_URL          default http://127.0.0.1:11434
   OLLAMA_MODEL             e.g. "llama3.1:8b"
 
-Privacy: OpenRouter sends note text to a third party. Use it only with
-de-identified notes, or under a BAA with every provider involved. Ollama runs
+Privacy: OpenRouter sends note text to a third party. Names, IDs, dates, phones, emails, addresses and ages over
+89 are taken out first (deid.py), but that is pattern matching, not a guarantee: use it only with de-identified
+notes, or under a BAA with every provider involved. Ollama runs
 inside your own environment, so PHI stays put.
 
 The LLM never bills on its own. It is a second opinion: when it disagrees with
@@ -61,6 +62,8 @@ class LLMSettings:
         d = asdict(self)
         d["configured"] = self.ready
         d["sends_phi_off_site"] = self.provider == "openrouter"
+        from .deid import enabled
+        d["patient_details_held_back"] = enabled(self.provider)
         return d
 
 
@@ -81,7 +84,20 @@ def _http_json(url: str, payload: dict, headers: dict, timeout: float) -> dict:
 
 
 def chat(messages: list[dict], settings: LLMSettings, json_mode: bool = True) -> str:
-    """One chat completion; returns the assistant text."""
+    """One chat completion; returns the assistant text. Patient details are taken out of what is sent to a hosted
+    model and put back into its answer (deid.py; CODINGICT_LLM_DEIDENTIFY)."""
+    from . import deid
+    if deid.enabled(settings.provider):
+        shield = deid.Shield()
+        text = _chat(deid.scrub_messages(messages, shield), settings, json_mode)
+        if shield.counts:
+            import logging
+            logging.getLogger("codingict.llm").info("held back from the model: %s", shield.summary())
+        return shield.restore(text, json_text=json_mode)
+    return _chat(messages, settings, json_mode)
+
+
+def _chat(messages: list[dict], settings: LLMSettings, json_mode: bool) -> str:
     if settings.provider == "openrouter":
         key = os.environ.get("OPENROUTER_API_KEY")
         if not key:

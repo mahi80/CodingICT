@@ -204,7 +204,7 @@ export type AutoLearn = {
 };
 
 export type LlmSettings = {
-  default: { provider: string; model: string; configured: boolean; sends_phi_off_site: boolean };
+  default: { provider: string; model: string; configured: boolean; sends_phi_off_site: boolean; patient_details_held_back?: boolean };
   ollama: { provider: string; model: string; configured: boolean };
   openrouter: { provider: string; model: string; configured: boolean };
   privacy: string;
