@@ -19,12 +19,20 @@ model needs them to judge the coding.
 
 Setting: CODINGICT_LLM_DEIDENTIFY = on | off. Default on for hosted providers (OpenRouter), off for a local
 Ollama, where nothing leaves.
+
+Names written without a label ("seen with John Carter today") are found by a small statistical name finder (spaCy's
+en_core_web_sm) when it is installed; CODINGICT_LLM_DEIDENTIFY_NAMES = model | patterns (default: model when it can
+be loaded). On clinical notes it takes medicines, diseases and eponyms for names ("rosuvastatin", "Barrett",
+"Hashimoto thyroiditis"), and replacing those would hurt the coding, so what it finds is kept only when every word is
+written like a name and none is a word of any ICD-10-CM title or a short list of clinical eponyms, and a single word
+only right after a family or care word ("daughter Priya", "wife Sunita").
 """
 from __future__ import annotations
 
 import json
 import os
 import re
+from pathlib import Path
 from dataclasses import dataclass, field
 
 _MONTH = r"(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)"
@@ -63,6 +71,76 @@ _RULES: list[tuple[str, re.Pattern, int]] = [
 # Words that follow a label but are not names ("Patient: denies chest pain", "Name: N/A").
 _NOT_NAMES = {"Denies", "Reports", "States", "Presents", "Is", "Was", "Has", "Had", "Unknown", "None", "Not", "The",
               "This", "With", "And", "Seen", "Here", "Complains", "History", "Male", "Female", "Doe"}
+
+
+_RELATION = {"daughter", "son", "wife", "husband", "mother", "father", "brother", "sister", "spouse", "partner",
+             "friend", "caregiver", "carer", "grandson", "granddaughter", "niece", "nephew", "aunt", "uncle", "nurse",
+             "neighbour", "neighbor", "colleague", "boyfriend", "girlfriend", "fiance", "fiancee", "guardian"}
+_EPONYMS = {"holter", "foley", "doppler", "barrett", "hashimoto", "crohn", "parkinson", "alzheimer", "hodgkin",
+            "cushing", "addison", "graves", "raynaud", "bell", "tourette", "huntington", "sjogren", "kawasaki", "wilson",
+            "paget", "reiter", "marfan", "asperger", "guillain", "barre", "lyme", "epley", "valsalva", "babinski",
+            "romberg", "murphy", "mcburney", "glasgow", "apgar", "snellen", "finkelstein", "phalen", "tinel", "lachman",
+            "heberden", "bouchard", "baker", "dupuytren", "osgood", "schlatter", "achilles", "colles", "bartholin",
+            "meniere", "kaposi", "tietze", "wolff", "parkinson's", "crohn's", "alzheimer's", "down", "turner",
+            "klinefelter", "ehlers", "danlos", "stevens", "johnson", "whipple", "zollinger", "ellison", "barlow"}
+_WORD = re.compile(r"[A-Za-z][A-Za-z'\-]+")
+_NAMEISH = re.compile(r"^(?:[A-Z][a-z]+(?:['\-][A-Z]?[a-z]+)?|[A-Z]{2,})$")
+_nlp = None
+_vocab: set[str] | None = None
+
+
+def _clinical_words() -> set[str]:
+    """Every word of every ICD-10-CM title (the public-domain order files), and the eponyms above. Loaded once."""
+    global _vocab
+    if _vocab is None:
+        words = set(_EPONYMS)
+        base = Path(os.environ.get("CODINGICT_REFDATA") or Path(__file__).resolve().parents[2] / "data" / "reference")
+        for f in sorted((base / "icd10cm").glob("*/icd10cm_order_*.txt"))[-1:]:
+            with open(f, encoding="utf-8", errors="replace") as fh:
+                for line in fh:
+                    words.update(w.lower() for w in _WORD.findall(line[16:]))
+        from .codes import ICD10
+        for title in ICD10.values():
+            words.update(w.lower() for w in _WORD.findall(str(title)))
+        _vocab = words
+    return _vocab
+
+
+def _model():
+    """spaCy's small English model, or None when it is not installed or names are found by patterns only."""
+    global _nlp
+    if os.environ.get("CODINGICT_LLM_DEIDENTIFY_NAMES", "model").strip().lower() == "patterns":
+        return None
+    if _nlp is None:
+        try:
+            import spacy
+            _nlp = spacy.load("en_core_web_sm", disable=["parser", "lemmatizer"])
+        except Exception:  # noqa: BLE001 - not installed, or the model is missing: patterns only
+            _nlp = False
+    return _nlp or None
+
+
+def names_found(text: str) -> list[tuple[int, int]]:
+    """Spans of names the model finds that pass the filters in the module's notes."""
+    nlp = _model()
+    if nlp is None or not text:
+        return []
+    vocab, out = _clinical_words(), []
+    doc = nlp(text[:100_000])
+    for ent in doc.ents:
+        if ent.label_ != "PERSON" or "[" in ent.text or "]" in ent.text:
+            continue
+        words = ent.text.split()
+        if not words or not all(_NAMEISH.match(w.strip(".,")) for w in words):
+            continue
+        if any(w.strip(".,").lower().removesuffix("'s") in vocab for w in words):
+            continue
+        if len(words) == 1:
+            before = doc[ent.start - 1].text.lower() if ent.start > 0 else ""
+            if before not in _RELATION:
+                continue
+        out.append((ent.start_char, ent.end_char))
+    return out
 
 
 def enabled(provider: str) -> bool:
@@ -111,6 +189,8 @@ class Shield:
                 whole = m.group(0)
                 return whole[:start] + self._tag(kind, value) + whole[start + len(value):]
             text = rx.sub(repl, text)
+        for start, end in reversed(names_found(text)):
+            text = text[:start] + self._tag("NAME", text[start:end]) + text[end:]
         return text
 
     def restore(self, text: str, json_text: bool = False) -> str:
