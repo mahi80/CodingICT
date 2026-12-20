@@ -77,8 +77,17 @@ def seed(ws, flow_id: str = "autonomous-coding") -> dict:
         rec = {k: case[k] for k in ("key", "title", "story", "expect", "source_id")}
         if case["expect"] == "e2e":
             b = spec["bill"]
-            r = e2e.run(ws, case["text"], flow_id, ACTOR, None, dos, bill_text=(ROOT / b["bill_file"]).read_text(),
-                        policy_id=b["policy_id"])
+            if _markets(ws) == {"US"}:
+                # The hospital bill and the payable estimate are the India desk's: a US-only workspace shows the note
+                # becoming a finished claim, and says so.
+                rec.update(title="Note to finished claim, end to end",
+                           story="One end-to-end run: the note is coded straight through and becomes a finished claim, "
+                                 "each code with the words that support it. (The hospital-bill estimate is the India "
+                                 "desk's and is shown in the India market.)")
+                r = e2e.run(ws, case["text"], flow_id, ACTOR, None, dos, market="US")
+            else:
+                r = e2e.run(ws, case["text"], flow_id, ACTOR, None, dos, bill_text=(ROOT / b["bill_file"]).read_text(),
+                            policy_id=b["policy_id"])
             rec.update(encounter_id=r["encounter_id"], got="e2e complete" if r["stage"] == "complete" else "e2e stopped at a coder",
                        ok=r["stage"] == "complete", payable=(r.get("estimate") or {}).get("totals", {}).get("payable"))
         else:
