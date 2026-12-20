@@ -8,10 +8,12 @@ from fastapi import APIRouter, Header, HTTPException
 from pydantic import BaseModel, Field
 
 from .memberships import MembershipError, TenantDirectory, source
+from .once import built_once
 
 router = APIRouter(prefix="/platform", tags=["platform"])
 
 
+@built_once
 @lru_cache(maxsize=1)
 def directory() -> TenantDirectory:
     from .api import ARTIFACTS

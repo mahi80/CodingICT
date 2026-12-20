@@ -188,7 +188,7 @@ def _file_work(s: integrations.Integrations, key: dict, mid: str, data: bytes, n
     on a worker thread."""
     from .api import ws
     from .ingest import Rejected, process
-    from .ingest_api import Erased, _assemble, extractions, refuse_erased
+    from .ingest_api import Erased, _assemble, extractions, one_at_a_time, refuse_erased
     from .intake import IntakeError, IntakeUnavailable
     from .llm import LLMError
 
@@ -213,10 +213,12 @@ def _file_work(s: integrations.Integrations, key: dict, mid: str, data: bytes, n
     if message:      # filed as a text file it would sit in a case and never be coded
         return refuse(f"this is {MESSAGE[message]}, not a file: post it to {integrations.DOOR}")
     try:
-        refuse_erased(data)               # a system that sends its files again must not undo an erasure
-        out = process(data, name, store_root=ws().root)
-        extractions().record(out, name, sender)
-        filed = _assemble(out, name, sender)
+        root = ws().root
+        with one_at_a_time(root, data):   # the same bytes from a person or another key just now: one, then the other
+            refuse_erased(data)           # a system that sends its files again must not undo an erasure
+            out = process(data, name, store_root=root)
+            extractions().record(out, name, sender)
+            filed = _assemble(out, name, sender)
     except IntakeUnavailable as e:        # the server's shortcoming, not the file's; its sentence says which
         return later(str(e))
     except (Erased, Rejected, IntakeError) as e:      # worded for whoever sent the file: what is wrong with it
@@ -249,15 +251,17 @@ async def _arrive(request: Request, token: str | None, limit: int, too_large: st
     return s, key, data
 
 
-async def _once(s: integrations.Integrations, key: dict, data: bytes, work, *args) -> JSONResponse:
-    """Do the work unless these bytes came with this key before: then the first reply again, or a request to wait."""
+async def _once(s: integrations.Integrations, key: dict, data: bytes, work, *args,
+                run=run_in_threadpool) -> JSONResponse:
+    """Do the work unless these bytes came with this key before: then the first reply again, or a request to wait.
+    `run` puts the work on a worker thread; reading a file goes through the one that reads only a few at a time."""
     row, mine = await run_in_threadpool(s.begin, key, data)
     if not mine:
         if row["reply"] is None:
             raise HTTPException(409, "the same message is still being worked on; send it again in a minute",
                                 headers={"Retry-After": "30"})
         return JSONResponse({**row["reply"], "duplicate": True})
-    status, reply = await run_in_threadpool(work, s, key, row["id"], data, *args)
+    status, reply = await run(work, s, key, row["id"], data, *args)
     return JSONResponse(reply, status_code=status)
 
 
@@ -276,11 +280,12 @@ async def documents(request: Request, format: str | None = None,
 @router.post(integrations.FILE_DOOR)
 async def files(request: Request, x_integration_key: str | None = Header(default=None),
                 x_file_name: str | None = Header(default=None)) -> JSONResponse:
+    from .ingest_api import reading
     from .intake import MAX_BYTES
     s, key, data = await _arrive(request, x_integration_key, MAX_BYTES,
                                  f"file is larger than {MAX_BYTES // (1024 * 1024)} MB",
                                  "the body is empty: send the file itself as the body")
-    return await _once(s, key, data, _file_work, file_name(x_file_name))
+    return await _once(s, key, data, _file_work, file_name(x_file_name), run=reading)
 
 
 # --------------------------------------------------------------------------- reading results back

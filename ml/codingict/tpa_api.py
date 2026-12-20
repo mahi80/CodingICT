@@ -6,6 +6,7 @@ from functools import lru_cache
 from fastapi import APIRouter, Header, HTTPException
 from pydantic import BaseModel, Field
 
+from .once import built_once
 from .tpa import ClaimError, Claims
 
 def _alert_loop(every: float) -> None:
@@ -48,6 +49,7 @@ def _start_alerts() -> None:
 router = APIRouter(prefix="/tpa", tags=["tpa"], on_startup=[_start_alerts])
 
 
+@built_once
 @lru_cache(maxsize=4)
 def _claims(root: str) -> Claims:
     from pathlib import Path

@@ -15,6 +15,7 @@ from functools import lru_cache
 
 from fastapi import APIRouter, Header, HTTPException
 
+from .once import built_once
 from .outbox import NotApproved, Outbox, run_once
 
 _stop = threading.Event()
@@ -52,6 +53,7 @@ def _start_worker() -> None:
 router = APIRouter(tags=["outbox"], on_startup=[_start_worker])
 
 
+@built_once
 @lru_cache(maxsize=4)
 def _box(root: str) -> Outbox:
     from pathlib import Path

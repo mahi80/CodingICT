@@ -37,6 +37,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from .db import DB, tenant_of
+from .once import built_once
 
 TOKEN = re.compile(r"cik_([a-z0-9][a-z0-9-]{0,59})_([0-9a-f]{12})_([0-9a-f]{48})")
 MAX_ACTIVE = 20                  # keys in use per workspace: one per sending system, not one per message
@@ -199,6 +200,7 @@ class Integrations:
         return {"keys_in_use": int(active), "messages_total": int(total), "messages_last_day": int(day), "last_received": last}
 
 
+@built_once
 @lru_cache(maxsize=64)
 def store_for(root: str) -> Integrations:
     """The one store of a workspace folder in this process: the door, the key pages and the Connections page share it."""

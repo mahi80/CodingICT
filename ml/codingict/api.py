@@ -16,6 +16,7 @@ import logging
 import os
 import subprocess
 import sys
+import threading
 import time
 import uuid
 from functools import lru_cache
@@ -60,6 +61,7 @@ from . import access_log, flow_versions, refdata
 from . import identity_guard
 from . import memberships
 from . import market as market_mod
+from .once import built_once
 from . import tenant as tenancy
 from .flow_versions_api import router as flow_versions_router
 from .intake_api import router as intake_router
@@ -212,11 +214,19 @@ def _market_refusal(path: str) -> str | None:
         return "the market setting could not be read; ask an admin to set it again"
 
 
+# A workspace is built on first use. The cache alone lets two requests that arrive together each build one: the second
+# then reads the list of seeded flows while the first is writing it, or finds the database locked (once.py). And one
+# workspace at a time, whichever they are: on PostgreSQL each of them creates the same tables.
+_WORKSPACES = threading.RLock()
+
+
+@built_once(together=_WORKSPACES)
 @lru_cache(maxsize=1)
 def _shared_ws() -> Workspace:
     return Workspace(ARTIFACTS, DEFAULT_MODEL)
 
 
+@built_once(together=_WORKSPACES)
 @lru_cache(maxsize=64)
 def _tenant_ws(tenant: str) -> Workspace:
     return Workspace(tenancy.root_for(ARTIFACTS, tenant), DEFAULT_MODEL, tenant=tenant)
@@ -854,6 +864,7 @@ def autolearn_run(x_user_email: str | None = Header(default=None)) -> dict:
 
 
 # --------------------------------------------------------------------------- sign-in approval
+@built_once
 @lru_cache(maxsize=1)
 def users() -> UserStore:
     return UserStore(ARTIFACTS / "users.sqlite")
