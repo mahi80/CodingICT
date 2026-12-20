@@ -2,8 +2,12 @@
 from __future__ import annotations
 
 import hashlib
+import os
+import threading
 import time
+from contextlib import contextmanager
 
+from anyio import CapacityLimiter, to_thread
 from fastapi import APIRouter, Header, HTTPException, Request
 from pydantic import BaseModel, Field
 
@@ -33,12 +37,82 @@ def refuse_erased(data: bytes) -> None:
                      "It is not stored or read again.")
 
 
+_READERS = None                  # made when first needed: the limiter belongs to the server's event loop
+_SAME: dict[tuple[str, str], list] = {}      # (workspace, sha256) -> [its lock, how many hold it or wait for it]
+_SAME_GUARD = threading.Lock()
+
+
+def readers() -> int:
+    """How many documents this server reads at the same time: CODINGICT_READERS, from 1 to 8, and 2 when it is not
+    set. Reading a scan is the heaviest thing the server does (page images, OCR, a model), so the number is small:
+    it bounds the memory and the processor time that uploads can take, from people and from other systems
+    together."""
+    try:
+        n = int(os.environ.get("CODINGICT_READERS", "") or 2)
+    except ValueError:
+        n = 2
+    return max(1, min(n, 8))
+
+
+async def reading(fn, *args):
+    """Run the blocking work of taking a file in on a worker thread and wait for it without holding the event
+    loop, so the server goes on answering everything else. At most `readers()` such pieces of work run at once; the
+    rest wait here, as tasks, and do not use up the worker threads every other endpoint shares."""
+    global _READERS
+    if _READERS is None:
+        _READERS = CapacityLimiter(readers())
+    return await to_thread.run_sync(fn, *args, limiter=_READERS)
+
+
+@contextmanager
+def one_at_a_time(root, data: bytes):
+    """Hold this while a file is stored, read, recorded and filed. The same bytes arriving twice at once in one
+    workspace then go one after the other: the second finds the stored original and the recorded reading, and is
+    told the file is already in its case. Without it both would write the same temporary file, and both would
+    record version 1 of the reading. Different files do not wait for each other here.
+
+    It holds within one server process, which is how the API runs (one worker). The copy that waits has already
+    been given one of the places for reading (`reading`), and keeps it while it waits."""
+    mark = (str(root), hashlib.sha256(data).hexdigest())
+    with _SAME_GUARD:
+        entry = _SAME.setdefault(mark, [threading.Lock(), 0])
+        entry[1] += 1
+    try:
+        with entry[0]:
+            yield
+    finally:
+        with _SAME_GUARD:
+            entry[1] -= 1
+            if not entry[1]:
+                del _SAME[mark]
+
+
+def _take_in(data: bytes, filename: str, actor: str, expect: str | None, engine: str, assemble: bool) -> dict:
+    """A person's upload: refuse what was erased, check and read the file, record the reading, and file it in its
+    patient's case when asked. Blocking, and a scan can take a minute to read, so it runs on a worker thread."""
+    from .api import ws
+    root = ws().root
+    with one_at_a_time(root, data):
+        refuse_erased(data)
+        out = process(data, filename, store_root=root, expect=expect, engine=engine)
+        ext = extractions().record(out, filename, actor)
+        out["extraction"] = {"sha256": ext["sha256"], "version": ext["version"], "id": ext["id"]}
+        if assemble:
+            out["assembly"] = _assemble(out, filename)
+            if out["assembly"]["needs_person"]:
+                out["route"] = "human_review"
+                out["reasons"] = out["reasons"] + out["assembly"]["reasons"]
+    return out
+
+
 @router.post("/document")
 async def document(request: Request, filename: str = "", expect: str | None = None, engine: str = "auto",
                    assemble: bool = False, x_file_name: str | None = Header(default=None)) -> dict:
     """The file is the body. Its name comes in the X-File-Name header, percent-encoded, so that it is in no address
-    and no request log; `?filename=` is still read for callers that send it there."""
-    from .api import ws
+    and no request log; `?filename=` is still read for callers that send it there.
+
+    The file is read on a worker thread (`reading`), never on the event loop: while a scan is being read the server
+    answers everything else."""
     from .intake import upload_name
     data = await request.body()
     if len(data) > MAX_BYTES:
@@ -47,20 +121,11 @@ async def document(request: Request, filename: str = "", expect: str | None = No
         filename = upload_name(x_file_name, filename)
     except IntakeError as e:
         raise HTTPException(422, str(e)) from None
+    actor = (request.headers.get("x-user-email") or "local-user").lower()
     try:
-        refuse_erased(data)
+        return await reading(_take_in, data, filename, actor, expect, engine, assemble)
     except Erased as e:
         raise HTTPException(409, str(e)) from None
-    try:
-        out = process(data, filename, store_root=ws().root, expect=expect, engine=engine)
-        ext = extractions().record(out, filename, (request.headers.get("x-user-email") or "local-user").lower())
-        out["extraction"] = {"sha256": ext["sha256"], "version": ext["version"], "id": ext["id"]}
-        if assemble:
-            out["assembly"] = _assemble(out, filename)
-            if out["assembly"]["needs_person"]:
-                out["route"] = "human_review"
-                out["reasons"] = out["reasons"] + out["assembly"]["reasons"]
-        return out
     except Rejected as e:
         raise HTTPException(422, str(e))
     except IntakeError as e:

@@ -91,7 +91,10 @@ Set these through the hosting secret store/environment, never in git:
   `OPENROUTER_API_KEY`/`OPENROUTER_MODEL` or `OLLAMA_BASE_URL`/`OLLAMA_MODEL`; `CODINGICT_OCR_LLM=off`
   unless vision OCR is agreed; `CODINGICT_OCR_LLM_ALLOW_OFFSITE=1` is an explicit PHI-egress switch.
 - **Uploads:** `CODINGICT_MALWARE_SCANNER=clamd` and `CLAMD_SOCKET` when a clamd daemon is available;
-  otherwise uploads are accepted with `malware_scan: "not_scanned"`.
+  otherwise uploads are accepted with `malware_scan: "not_scanned"`. `CODINGICT_READERS` (default 2, from 1 to 8)
+  is how many files are read at the same time, people's uploads and other systems' files together; the rest wait
+  their turn. Reading a scan is the heaviest thing the API does, so raise it only with memory and processors to
+  spare. Since 20 Dec 2026 a file is read on a worker thread: the API answers everything else meanwhile.
 - **Outbox/alerts:** `BILLING_WEBHOOK_URL`, `OUTBOX_SIGNING_SECRET`, `OUTBOX_WORKER_SECONDS`;
   `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `ALERT_FROM`, `ALERT_TO`,
   `ALERT_EVERY_SECONDS` (alerts only run when both `SMTP_HOST` and `ALERT_EVERY_SECONDS > 0` are set).
@@ -421,6 +424,8 @@ Things to know:
 | API startup/database errors in production | DB URL wrong, missing schema create rights, pool exhausted | Check `DATABASE_URL`, `CODINGICT_DB_SCHEMA`, DB grants, `CODINGICT_DB_POOL` |
 | On PostgreSQL, for an instant while another API process starts (every deploy), a request fails with `new row violates row-level security policy` or finds nothing | A build from before 18 Dec 2026: every start dropped and re-created each table's tenant policy as separate statements, and between the two the table has no policy | Deploy a current build. It secures a table in one transaction and leaves an already secured table alone, so a start no longer touches the policies |
 | `ModelIntegrityError` / model not signed | Model signed with production key but `CODINGICT_MODEL_SIGNING_KEY` unset, or files altered | Set key or re-seed/resign model artifacts; verify storage |
+| On a database that is new (first deploy, a new schema), one of the first requests fails with `duplicate key value violates unique constraint "pg_type_typname_nsp_index"`; or, without a database server, with `database is locked` or `Expecting value: line 1 column 1` | A build from before 20 Dec 2026: two requests that arrived together both built the same store and both created its tables | Send the request again (the tables exist by then), and deploy a current build. Tables that already exist were never affected |
+| An upload takes long to answer while the rest of the API is quick | More files arrived than `CODINGICT_READERS` allows to be read at once (default 2), so this one waits its turn; or it is the same file as one being read right now, and waits for that one | Nothing to fix. Raise `CODINGICT_READERS` if the host has memory and processors to spare |
 | Scans return 503/422 or OCR amber in preflight | Tesseract/Poppler missing or OCR engine config off/not allowed | Install tesseract/poppler in image/host; check `CODINGICT_OCR_LLM*` |
 | Outbox messages stay queued | `BILLING_WEBHOOK_URL` or `OUTBOX_SIGNING_SECRET` unset, or receiver error | Configure both; inspect message state; fix receiver and requeue dead message (admin) |
 | A US claim file in `GET /rcm/outbox` stays `sending`, then turns `unknown` | The process died while the file was being sent, so nobody knows whether it went out. After 15 minutes the next dispatch or resolve marks it `unknown` | Check with the clearinghouse (or the EHR), then `POST /rcm/outbox/{id}/resolve` with `sent`, `requeue` or `cancelled` and what you checked. It is never resent on its own |

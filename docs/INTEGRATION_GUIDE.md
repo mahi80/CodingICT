@@ -190,6 +190,12 @@ What the reply means:
 - `500`, `503` with `status: "failed"`: the server could not read it this time (no scan reader, reading ran out of
   time). Send it again later.
 
+The server reads only a few files at the same time (two unless the operator has set another number), counting
+people's uploads and files from every system together. A file that arrives while those places are taken waits its
+turn, so the answer can take longer than the reading itself: give the request a generous timeout (the sample script
+waits 300 seconds). The same file sent again while it is being read gets `409` and a `Retry-After`, as a document
+does.
+
 The reply never carries text from the file or the patient's name. What is recorded is the same as for a message,
 with the file's name as its identifier and the cases it went to. The file itself is kept with its case, as for an
 upload. File names often carry a patient's name or number, so the record of arrivals is patient data like the rest of

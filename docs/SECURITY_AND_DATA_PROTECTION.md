@@ -288,6 +288,14 @@ Connections page. Code: `ml/codingict/integrations.py`, `ml/codingict/inbound_ap
   a 1.5 MB archive (a 400 MB body) peaked at 1.1 GB. The check goes by the sizes the archive declares, which is all
   the reader will unpack, and it applies to a person's upload as well as a system's. The limit on the text is the
   one a plain text file has.
+- **Only a few files are read at the same time, and reading one does not stop the server.** Reading a scan is the
+  heaviest thing the API does. A file is read on a worker thread, and at most `CODINGICT_READERS` of them at once
+  (two by default), people's uploads and other systems' files counted together; the rest wait. Before 20 Dec 2026 a
+  person's upload was read on the server's event loop, so the API answered nothing else for as long as the reading
+  took, and nothing bounded how many files from other systems were read at once. The same file arriving twice at
+  the same moment, from anyone, is read one after the other and filed once (`test_upload_concurrency.py`; each of
+  13 safeguards was removed in turn and a test failed every time). Not bounded: how many files wait their turn,
+  each held in memory (12 MB at most; a system's key sends 60 a minute at most).
 - **A key reads back only what it sent.** `GET /inbound/messages` answers from the rows of that key; an id of
   another key's message answers 404, the same as an id that never existed. The answer has the status, the
   encounter's present status and, once final, the claim's codes: never the note, the reviewer's words or a patient

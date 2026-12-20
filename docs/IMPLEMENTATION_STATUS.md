@@ -155,7 +155,8 @@ What else is open against the plan, in the plan's order:
 4. A program cannot sign in with scopes of its own; a sending system's key can send and read back its own messages.
 5. No model release or rollback has been made on the hosted site; no metrics or traces are exported; backups are
    not scheduled; no alert channel is set there.
-6. Three findings of the review of 19 December are open in the task list (items 96 to 98).
+6. Two findings of the review of 19 December are open in the task list (items 97 and 98; item 96 was closed on
+   20 December), and a scan that takes more than five minutes to read is cut off by the web service (item 101).
 
 ## G. Recommended pull request sequence
 
