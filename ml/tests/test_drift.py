@@ -110,12 +110,9 @@ def test_an_alert_goes_to_operations_and_a_steady_signal_raises_nothing(ws, monk
 def test_another_tenants_encounters_are_not_counted(ws):
     rng = random.Random(6)
     _fill(ws, 100, NOW - 35 * DAY, NOW - 7 * DAY, rng, score=0.9)
-    other = ws.tenant
-    ws.tenant = "someone-else"
-    try:
-        _fill(ws, 100, NOW - 7 * DAY, NOW, rng, score=0.1)
-    finally:
-        ws.tenant = other
+    from codingict.graph import Workspace
+    other = Workspace(ws.root, default_model="test", tenant="someone-else")   # its own connection, under its own tenant
+    _fill(other, 100, NOW - 7 * DAY, NOW, rng, score=0.1)
     s = _by_key(drift.measure(ws, now=NOW))
     assert s["router_confidence"]["n_recent"] == 0
 
