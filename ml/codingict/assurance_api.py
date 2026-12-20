@@ -4,6 +4,8 @@ GET  /assurance                  this week's report, controls in force and the l
 GET  /assurance/report?week=     the report for an ISO week (2026-W51)
 POST /assurance/run              re-verify auto-coded claims not yet checked, now (admin)
 POST /assurance/restore          turn automation back on for a family or the whole workspace (admin, with a reason)
+GET  /assurance/drift            drift of the last days against the weeks before (drift.py); read only
+POST /assurance/drift/check      measure now and raise an operations alert for each signal at its alert level (admin)
 With CODINGICT_ASSURANCE_SECONDS > 0 a background worker runs on that interval for every workspace.
 """
 from __future__ import annotations
@@ -44,6 +46,8 @@ def _loop(every: float) -> None:
             try:
                 ops_alerts.check_integrity(w.root)
                 run_once(w, _market(w.root))
+                from . import drift
+                drift.check(w)
             except Exception as e:  # noqa: BLE001 - never kill the worker; the next tick tries again
                 print(f"assurance worker: {type(e).__name__}", flush=True)
                 ops_alerts.worker_failed(w.root, "assurance", e)
@@ -106,3 +110,18 @@ def restore(body: Restore, x_user_email: str | None = Header(default=None)) -> d
     AssuranceStore(root).append("restored", {"family": body.family or "(all)", "by": (x_user_email or "local-user").lower(),
                                              "reason": body.reason})
     return out
+
+
+@router.get("/drift")
+def drift_now() -> dict:
+    from . import drift
+    from .api import ws
+    return drift.measure(ws())
+
+
+@router.post("/drift/check")
+def drift_check(x_user_email: str | None = Header(default=None)) -> dict:
+    from . import drift
+    from .api import _admin_gate, ws
+    _admin_gate(x_user_email)
+    return drift.check(ws())

@@ -171,6 +171,8 @@ are reported by `GET /intake/limits` (`MAX_BYTES`, pages, CSV rows, OCR availabi
 | POST | `/ops/alerts/resolve` | `{key, note}` resolve an open alert; `409` if none is open (admins) |
 | GET | `/audit/access?record=&actor=&limit=` | Who read which patient record (admins); `409` if the log was altered |
 | GET | `/assurance` | This week's assurance report: claims re-verified, findings by rule, paused families, log chain check (`409` if the log was altered), and `store: {mode: file or postgres, separated, problems, reader?, writer?, owner?}`: where the log lives and whether the database keeps the application's role out of it, as checked on the server |
+| GET | `/assurance/drift` | Drift of the last days against the weeks before: `{status, signals: [{key, label, status: ok/watch/alert/not_enough, measure, value, watch, alert, n_recent, n_baseline, detail}], recent_days, baseline_days}` (`read`) |
+| POST | `/assurance/drift/check` | Measure now and raise an operations alert for each signal at its alert level (admins) |
 | GET | `/assurance/report?week=` | Report for an ISO week, e.g. `2026-W51` |
 | POST | `/assurance/run` | Re-verify auto-coded claims not yet checked (`admin:tenant`) |
 | POST | `/assurance/restore` | `{family?, reason}` turn auto-coding back on for a family or the workspace; logged (`admin:tenant`) |
