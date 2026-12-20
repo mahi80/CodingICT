@@ -61,6 +61,7 @@ class FlowState(TypedDict, total=False):
     claim: dict
     customer_config: dict   # the snapshot of customer configuration records this encounter is decided under
     hold: dict              # set when a claim that would finalize without a coder is held (see _hold_gate)
+    intake_hold: str        # why a received document goes to a coder whatever the coding says (interop_api)
     status: str
     ports: Annotated[dict, _merge]
     outputs: Annotated[dict, _merge]
@@ -211,6 +212,9 @@ def _arr(s: dict, key: str):
     return np.array(s[key]) if s.get(key) is not None else None
 
 
+INTAKE_QUEUE = "documents"
+
+
 def _holds(s: dict, ctx) -> list[dict]:
     """Why this claim may not be finalized without a coder, whatever the flow looks like: nothing was coded, an
     Intelligence Assurance pause, or a customer convention from the configuration snapshot the encounter started with."""
@@ -227,6 +231,10 @@ def _holds(s: dict, ctx) -> list[dict]:
     paused = forced_review(root, codes)
     if paused:
         out.append({"source": "assurance", "record": None, "queue": None, "reason": paused})
+    if s.get("intake_hold"):
+        # A received document this system does not code on its own (an inpatient or emergency visit, a note with
+        # almost no text): it waits for a coder in the documents queue, with the codes proposed as a starting point.
+        out.append({"source": "document", "record": None, "queue": INTAKE_QUEUE, "reason": s["intake_hold"]})
     return out + customer_config.holds(root, s.get("customer_config"), codes, s.get("text") or "")
 
 
@@ -481,7 +489,7 @@ def _review(s, cfg, ctx):
     # A customer convention that matches this claim names the queue it is reviewed in, whatever sent it to review,
     # and the coder is told the convention applies. It is worked out from the encounter's own snapshot, so it is the
     # same every time this step runs again.
-    matched = [h for h in _holds(s, ctx) if h["source"] == "customer_convention"]
+    matched = [h for h in _holds(s, ctx) if h["source"] in ("customer_convention", "document")]
     # Several conventions can name a queue. The case goes to the one of the highest level (ladder.py): a convention
     # that asks for a team lead is not undone by another that names a coder's queue.
     start = ladder.highest([h.get("queue") for h in matched]) or queue
