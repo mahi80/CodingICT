@@ -414,6 +414,7 @@ export const api = {
   assurance: () => req<AssuranceReport>("/assurance"),
   opsAlerts: () => req<OpsAlerts>("/ops/alerts"),
   dashboard: () => req<Dashboard>("/intelligence/dashboard"),
+  drift: () => req<Drift>("/assurance/drift"),
   connections: () => req<Connections>("/connections"),
   connectionSamples: () => req<ConnectionSample[]>("/connections/samples"),
   connectionKeys: () => req<IntegrationKeys>("/connections/keys"),
@@ -456,3 +457,8 @@ export type Advice = {
   };
   recommendations: { level: "act" | "check" | "info"; title: string; why: string; code: string | null; action: string | null }[];
 };
+
+// Drift of the last days against the weeks before (ml/codingict/drift.py).
+export type DriftSignal = { key: string; label: string; status: "ok" | "watch" | "alert" | "not_enough"; measure?: string; value?: number;
+  watch?: number; alert?: number; n_recent: number; n_baseline: number; detail: string };
+export type Drift = { status: DriftSignal["status"]; signals: DriftSignal[]; recent_days: number; baseline_days: number; note: string };

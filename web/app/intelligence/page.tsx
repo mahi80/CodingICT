@@ -3,7 +3,7 @@
 // Intelligence dashboard (plan Phase 8 and 15): how the platform is doing in this workspace, one section per
 // question, each with the source its figures come from. A measure with no source yet says so instead of a number.
 import { useEffect, useState } from "react";
-import { api, type Dashboard } from "@/lib/api";
+import { api, type Dashboard, type Drift } from "@/lib/api";
 
 const n = (v: unknown, unit = "") => (v === null || v === undefined ? "—" : `${v}${unit}`);
 
@@ -30,7 +30,10 @@ function Section({ title, source, error, children }: { title: string; source?: s
 export default function Intelligence() {
   const [d, setD] = useState<Dashboard | null>(null);
   const [err, setErr] = useState("");
+  const [drift, setDrift] = useState<Drift | null>(null);
+  const [driftErr, setDriftErr] = useState("");
   useEffect(() => { api.dashboard().then(setD).catch((e) => setErr(String(e.message || e))); }, []);
+  useEffect(() => { api.drift().then(setDrift).catch((e) => setDriftErr(String(e.message || e))); }, []);
   if (err) return <div className="err" role="alert">{err}</div>;
   if (!d) return <p className="muted">Loading…</p>;
   const { automation: a, quality: q, documentation: doc, us_claims: us, india_claims: ind, model: m, sources: s, alerts: al } = d;
@@ -95,6 +98,18 @@ export default function Intelligence() {
           <Stat label="Automation at target (synthetic test)" value={m.automation_rate_at_target_synthetic != null ? `${(100 * m.automation_rate_at_target_synthetic).toFixed(1)}%` : "—"} />
           <Stat label="Waiting for approval" value={n(m.waiting_for_approval?.length)} hint={`${n(m.releases)} release(s) in the ledger`} />
         </div>
+      </Section>
+
+      <Section title="Drift" source={drift ? `the last ${drift.recent_days} days against the ${drift.baseline_days} before; ${drift.note}` : "drift monitor"} error={driftErr || undefined}>
+        {!drift ? <p className="muted small">Loading…</p> : (
+          <div className="grid g4">
+            {drift.signals.map((g) => (
+              <Stat key={g.key} label={g.label}
+                    value={g.status === "not_enough" ? "Not enough yet" : g.status === "ok" ? "Steady" : g.status === "watch" ? "Watch" : "Alert"}
+                    hint={g.status === "not_enough" ? g.detail : `${g.measure} ${g.value} (watch ${g.watch}, alert ${g.alert}). ${g.detail}`} />
+            ))}
+          </div>
+        )}
       </Section>
 
       <Section title="Sources and freshness" source={s.source} error={s.error}>
