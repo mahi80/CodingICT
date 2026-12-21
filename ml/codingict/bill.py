@@ -18,6 +18,20 @@ _AMT = re.compile(r"(?<![\w.])(\d{1,3}(?:,\d{2,3})*(?:\.\d{1,2})?|\d+(?:\.\d{1,2
 _DATE = r"(\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}|\d{1,2}\s+[A-Za-z]{3,9}\s+\d{4})"
 _ICD = re.compile(r"\b[A-TV-Z][0-9][0-9AB](?:\.[0-9A-Z]{1,4})?\b")
 TOTAL_WORDS = re.compile(r"\b(grand total|net payable|total bill|total amount|gross total|net amount|bill total)\b", re.I)
+# The total the itemised lines should add up to. "Net payable" / "net amount" is that total less advances and
+# discounts, so it counts only when no gross total is stated.
+GROSS_WORDS = re.compile(r"\b(grand total|total bill|total amount|gross total|bill total)\b", re.I)
+
+
+def _bill_section(text: str) -> str:
+    """The part of the text that holds the bill. A workbook read as text has one "Sheet: <name>" section per sheet;
+    when exactly one of them states a total, its lines are the bill, and the others (a pharmacy breakdown, say) are
+    detail of a line already in it, which would otherwise be counted twice."""
+    parts = re.split(r"(?m)^(?=Sheet: )", text)
+    if len(parts) < 3:
+        return text
+    with_total = [p for p in parts if TOTAL_WORDS.search(p)]
+    return with_total[0] if len(with_total) == 1 else text
 
 
 def _num(s: str) -> float:
@@ -41,8 +55,8 @@ def _date(text: str, *labels: str) -> str | None:
 
 
 def parse_bill(text: str) -> dict:
-    items, total, gst, clinical = [], None, None, []
-    for raw in text.splitlines():
+    items, total, gross, gst, clinical = [], None, None, None, []
+    for raw in _bill_section(text).splitlines():
         line = raw.strip()
         if not line:
             continue
@@ -50,6 +64,8 @@ def parse_bill(text: str) -> dict:
         label = line[:m.start()].strip(" .:-|\t") if m else line
         if m and TOTAL_WORDS.search(line):
             total = _num(m.group(1))
+            if GROSS_WORDS.search(line):
+                gross = _num(m.group(1))
         elif m and re.search(r"\b(gst|cgst|sgst|igst|tax)\b", line, re.I):
             gst = (gst or 0) + _num(m.group(1))
         elif m and re.search(r"\b(advance|deposit|paid|discount|co-?pay|deduct)", line, re.I):
@@ -60,6 +76,7 @@ def parse_bill(text: str) -> dict:
             items.append({"description": label, "amount": _num(m.group(1)), "category": cat})
         elif not m:
             clinical.append(line)
+    total = gross if gross is not None else total
     sums: dict[str, float] = {}
     for it in items:
         sums[it["category"]] = round(sums.get(it["category"], 0) + it["amount"], 2)
