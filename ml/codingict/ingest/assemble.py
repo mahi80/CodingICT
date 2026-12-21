@@ -103,11 +103,17 @@ def _days(a: str | None, b: str | None) -> int | None:
     return abs((dt.date.fromisoformat(a) - dt.date.fromisoformat(b)).days)
 
 
+def hid_key(v: str | None) -> str:
+    """A hospital ID as compared: letters and digits only, so DH-000123, DH000123 and dh/000123 are one ID, as a
+    desk typing it on different forms means them to be."""
+    return re.sub(r"[^A-Z0-9]", "", (v or "").upper())
+
+
 def _same(case: dict, ident: dict) -> tuple[bool, str | None, bool]:
     """(match, how, conflict)"""
     if ident.get("abha") and ident["abha"] == case.get("abha"):
         return True, "ABHA number", bool(ident.get("name_key") and case.get("name_key") and ident["name_key"] != case["name_key"])
-    if ident.get("hospital_id") and ident["hospital_id"] == case.get("hospital_id"):
+    if ident.get("hospital_id") and hid_key(ident["hospital_id"]) == hid_key(case.get("hospital_id")):
         return True, "hospital ID", bool(ident.get("name_key") and case.get("name_key") and ident["name_key"] != case["name_key"])
     if ident.get("name_key") and ident["name_key"] == case.get("name_key"):
         d = _days(ident.get("admission"), case.get("admission"))
@@ -176,6 +182,84 @@ class Cases:
                  "documents": [{**doc, "at": time.time(), "matched_by": "new case", "identity": ident}]}
             self._save(c, tx)
             return {"case": c, "how": "new case", "duplicate": False, "conflict": False, "new": True}
+
+    def attach_to(self, cid: str, doc: dict, ident: dict, how: str) -> dict:
+        """File a document in a known case: the rest of a patient bundle, once its first document found or opened the
+        case. The same file already in any case is not added again. Same answer shape as attach."""
+        with self.lock, self.db.transaction() as tx:
+            tx.lock("intake_cases")
+            for c in self._all(tx):
+                if any(d["sha256"] == doc["sha256"] and d.get("pages") == doc.get("pages") for d in c["documents"]):
+                    return {"case": c, "how": "same file", "duplicate": True, "conflict": False, "new": False}
+            c = self.get(cid, tx)
+            c["documents"].append({**doc, "at": time.time(), "matched_by": how, "identity": ident})
+            for k in ("hospital_id", "abha", "admission", "name_key"):
+                c[k] = c.get(k) or ident.get(k)
+            c["patient"] = c.get("patient") or ident.get("name")
+            self._save(c, tx)
+            return {"case": c, "how": how, "duplicate": False, "conflict": False, "new": False}
+
+    def strong_match(self, ident: dict) -> dict | None:
+        """The case this identity names by ABHA number or hospital ID, if any: the only matches filed without asking
+        when the uploader is asked about the rest (Cases page uploads)."""
+        for c in self._all():
+            if ident.get("abha") and ident["abha"] == c.get("abha"):
+                return c
+            if ident.get("hospital_id") and hid_key(ident["hospital_id"]) == hid_key(c.get("hospital_id")):
+                return c
+        return None
+
+    def suggest(self, ident: dict, limit: int = 3, now: float | None = None) -> list[dict]:
+        """The cases this document most likely belongs to, best first, each with the reasons, for the uploader to
+        choose from. Similar name (a typo, a missing middle name), the same admission date or one inside the stay,
+        and how recently the case was added to (a document left out of a zip comes soon after it)."""
+        from difflib import SequenceMatcher
+        now = now or time.time()
+        out = []
+        for c in self._all():
+            score, why = 0.0, []
+            if ident.get("name_key") and c.get("name_key"):
+                r = SequenceMatcher(None, ident["name_key"], c["name_key"]).ratio()
+                a, b = set(ident["name_key"].split()), set(c["name_key"].split())
+                if r >= 0.8 or (a & b and len(a & b) >= min(len(a), len(b))):
+                    score += 3 * max(r, 0.8)
+                    why.append(f"name '{c.get('patient')}'" + ("" if r > 0.99 else " (similar)"))
+            if ident.get("hospital_id") and c.get("hospital_id"):
+                k1, k2 = hid_key(ident["hospital_id"]), hid_key(c["hospital_id"])
+                if k1[-4:] and k1[-4:] == k2[-4:]:
+                    score += 1.5
+                    why.append(f"hospital ID ends like {c['hospital_id']}")
+            d = _days(ident.get("admission"), c.get("admission"))
+            if d is not None and d <= 7:
+                score += 2 if d <= 1 else 1
+                why.append(f"admitted {c['admission']}")
+            last = max([x.get("at") or 0 for x in c["documents"]] + [c.get("created") or 0])
+            hours = (now - last) / 3600
+            if hours <= 72:
+                score += 1.5 if hours <= 2 else 0.75
+                why.append("documents added " + ("in the last 2 hours" if hours <= 2 else "in the last 3 days"))
+            if score > 0:
+                out.append({"case_id": c["id"], "patient": c.get("patient"), "hospital_id": c.get("hospital_id"),
+                            "admission": c.get("admission"), "documents": len(c["documents"]), "score": round(score, 2),
+                            "why": why})
+        out.sort(key=lambda x: -x["score"])
+        return out[:limit]
+
+    def open_new(self, doc: dict, ident: dict, how: str) -> dict:
+        """A new case for this document, because the uploader said it is a patient with no case yet."""
+        with self.lock, self.db.transaction() as tx:
+            tx.lock("intake_cases")
+            for c in self._all(tx):
+                if any(d["sha256"] == doc["sha256"] and d.get("pages") == doc.get("pages") for d in c["documents"]):
+                    return {"case": c, "how": "same file", "duplicate": True, "conflict": False, "new": False}
+            flags = [] if (ident.get("hospital_id") or ident.get("abha") or ident.get("name_key")) else \
+                [f"{doc['filename']}: no patient name or ID found; the uploader opened this case for it."]
+            c = {"id": f"case-{uuid.uuid4().hex[:10]}", "created": time.time(), "patient": ident.get("name"),
+                 "name_key": ident.get("name_key"), "hospital_id": ident.get("hospital_id"), "abha": ident.get("abha"),
+                 "admission": ident.get("admission"), "flags": flags,
+                 "documents": [{**doc, "at": time.time(), "matched_by": how, "identity": ident}]}
+            self._save(c, tx)
+            return {"case": c, "how": how, "duplicate": False, "conflict": False, "new": True}
 
     def move(self, cid: str, sha256: str, to: str) -> dict:
         """A person moves a document to another case (the fix for a wrong or missing match)."""

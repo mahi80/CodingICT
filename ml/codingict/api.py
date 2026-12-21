@@ -965,6 +965,8 @@ class LoginBody(BaseModel):
     name: str | None = Field(default=None, max_length=200)
     provider: str | None = Field(default=None, max_length=40)
     email_verified: bool = False
+    # Microsoft only: the member's home tenant (the token's tid, sent only when the sign-in is not a guest's)
+    ms_tenant: str | None = Field(default=None, max_length=64)
 
 
 class DecisionBody(BaseModel):
@@ -1023,7 +1025,7 @@ def _admin_gate(x_user_email: str | None) -> None:
 @app.post("/auth/users/login")
 def user_login(body: LoginBody) -> dict:
     """Record a sign-in; new people wait as `pending` until an admin approves them."""
-    return _guard(users().login, body.email, body.name, body.provider, body.email_verified)
+    return _guard(users().login, body.email, body.name, body.provider, body.email_verified, body.ms_tenant)
 
 
 @app.get("/auth/users/{email}")
