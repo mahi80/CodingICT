@@ -466,6 +466,17 @@ export default function TpaPage() {
                 {!sel.documents.complete && !["settled", "denied"].includes(sel.state) && (
                   <div className="row"><button disabled={busy} onClick={() => go("request-documents", {})}>Send missing-document letter</button>
                     {sel.documents_requested && <span className="muted small">Last asked; reminder on {sel.documents_requested.remind_on}</span>}</div>)}
+                <div className="row" style={{ gap: 8 }}>
+                  <button className="ghost" disabled={busy} title="FHIR R4 ClaimBundle per the NRCeS ABDM guide. Built and checked here; not sent, NHCX is not connected."
+                    onClick={async () => {
+                      try {
+                        const j = await call<{ bundle: unknown; problems: string[]; ready: boolean }>(`/tpa/claims/${sel.id}/nhcx`);
+                        const url = URL.createObjectURL(new Blob([JSON.stringify(j.bundle, null, 2)], { type: "application/fhir+json" }));
+                        const a = document.createElement("a"); a.href = url; a.download = `${sel.id}-nhcx-bundle.json`; a.click(); URL.revokeObjectURL(url);
+                        if (j.problems.length) setErr(`NHCX bundle ${j.ready ? "downloaded with warnings" : "downloaded, not ready"}: ${j.problems.join("; ")}`);
+                      } catch (e) { setErr((e as Error).message); }
+                    }}>Download NHCX bundle (not sent)</button>
+                </div>
                 {sel.letter && <pre className="small" style={{ whiteSpace: "pre-wrap", background: "#f6f7f4", padding: 10, borderRadius: 6, margin: 0 }}>{sel.letter.text}</pre>}
               </div>
             )}

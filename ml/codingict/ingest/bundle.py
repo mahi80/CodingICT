@@ -91,7 +91,7 @@ def unpack(data: bytes) -> tuple[list[tuple[str, bytes]], list[dict]]:
 
 # --------------------------------------------------------------------------- the bundle's patient
 def _known(ident: dict) -> bool:
-    return bool(ident.get("abha") or ident.get("hospital_id") or ident.get("name_key"))
+    return bool(ident.get("abha") or ident.get("abha_address") or ident.get("hospital_id") or ident.get("name_key"))
 
 
 def bundle_identity(idents: list[dict]) -> dict:
@@ -100,7 +100,7 @@ def bundle_identity(idents: list[dict]) -> dict:
     patient does not lend this bundle its name or number."""
     known = [i for i in idents if _known(i)]
     if not known:
-        return {"name": None, "name_key": None, "hospital_id": None, "abha": None, "admission": None}
+        return {"name": None, "name_key": None, "hospital_id": None, "abha": None, "abha_address": None, "admission": None}
     norm = {"hospital_id": hid_key}
     for key in ("abha", "hospital_id", "name_key"):
         n = norm.get(key, lambda v: v)
@@ -110,7 +110,7 @@ def bundle_identity(idents: list[dict]) -> dict:
             agree = [i for i in known if i.get(key) and n(i[key]) == top]
             break
     out = {}
-    for f in ("name", "name_key", "hospital_id", "abha", "admission"):
+    for f in ("name", "name_key", "hospital_id", "abha", "abha_address", "admission"):
         c = Counter(i[f] for i in agree if i.get(f))
         out[f] = c.most_common(1)[0][0] if c else None
     return out

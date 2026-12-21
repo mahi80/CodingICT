@@ -22,7 +22,10 @@ TPA or hospital data has been used, and no partner interface is connected.
 | Reconciliation by UTR and amount | Built | `reconcile` | `test_reconcile_by_utr_and_amount_mismatch` |
 | Denial letter, appeal, grievance | Built | `denial_letter`, `appeal`, `grievance` | `test_denial_letter_appeal_and_grievance` |
 | Outbound letters and alerts through an outbox | Built | `enqueue`, `dispatch` | `test_outbox_commits_with_state_retries_and_unknown_needs_a_person` |
-| NHCX claim exchange, ABHA ID | **Not built** | `market.py` lists it as not_built | n/a |
+| NHCX claim bundle (FHIR R4, NRCeS ABDM guide 6.5.0 ClaimBundle and Claim profiles), with a structural check | Built, **not sent** | `nhcx.py`, `GET /tpa/claims/{id}/nhcx` | `test_nhcx.py` |
+| ABHA number (any common format) and ABHA address read from documents; cases match on them | Built, **no ABDM lookup** | `ingest/assemble.py` | `test_abha.py` |
+| Official PM-JAY / CGHS rate files loaded from Excel, CSV or PDF | Importer built; **files not loaded** | `scripts/import_india_rates.py` | `test_import_india_rates.py` |
+| Handwriting read by a vision model in the same AWS account (Bedrock) | Built on the AWS branch, **off** | `ingest/llm_ocr.py` (PR #89) | `test_ocr_bedrock.py` |
 | Payer/NHCX eligibility call | Seam only; reports `not_configured` | `bill.py` | n/a |
 
 ## What each case records
@@ -41,6 +44,17 @@ TPA or hospital data has been used, and no partner interface is connected.
 
 A configured estimate is never treated as an authorised settlement. Settlement needs a person, is capped by the approved
 amount and the remaining sum insured, and is blocked while an investigation is open.
+
+## Owner to-do (things code cannot do)
+
+| # | What | Who / where | Unblocks |
+|---|---|---|---|
+| 1 | Download the current PM-JAY health benefit package master and the CGHS rate list for the hospital's city and accreditation (NABH or not); run `python scripts/import_india_rates.py --program pmjay|cghs <file>` and check the review file | NHA PM-JAY and CGHS websites | Real package rates instead of demo rows |
+| 2 | Obtain the WHO ICD-10 code files under WHO's terms (or a national release) and place them under `data/reference/who_icd10/` (`CODINGICT_WHO_ICD10`) | WHO / the national release | The full WHO ICD-10 code set |
+| 3 | Register as an NHCX participant through a partner (insurer, TPA or integrator); get sandbox access; run the bundles through the official NRCeS/NHCX validator (HAPI FHIR) | NHA NHCX onboarding | Sending claims over NHCX |
+| 4 | Register on the ABDM sandbox (HIP/HIU) for ABHA verification and lookup | ABDM sandbox | Verifying an ABHA instead of only reading it |
+| 5 | De-identified cases from a TPA or hospital, with known outcomes, under a data-processing agreement | A partner | Validated accuracy; the milestone's exit condition |
+| 6 | Move to AWS (PR #89), accept the BAA, choose a Bedrock vision model, set `ocr_vision_model_id` | AWS account | Reading handwriting automatically |
 
 ## Not yet done (needed for the exit condition)
 

@@ -317,6 +317,21 @@ def one(cid: str) -> dict:
     return _call(claims().get, cid)
 
 
+@router.get("/claims/{cid}/nhcx")
+def nhcx_bundle(cid: str, use: str | None = None) -> dict:
+    """The claim as an NHCX ClaimBundle (FHIR R4) with a structural check. Not sent anywhere: NHCX is not connected."""
+    from .nhcx import check, claim_bundle
+    c = _call(claims().get, cid)
+    try:
+        b = claim_bundle(c, use)
+    except ValueError as e:
+        raise HTTPException(422, str(e)) from None
+    problems = check(b)
+    return {"bundle": b, "problems": problems, "ready": not [x for x in problems if not x.startswith("warning:")],
+            "sent": False, "note": "NHCX is not connected: this bundle is built and checked here only. Before sending, the "
+                                   "official NHCX/NRCeS validator must pass and the hospital or TPA must be a registered participant."}
+
+
 @router.post("/claims")
 def preauth(body: Preauth, x_user_email: str | None = Header(default=None),
             x_hospital_token: str | None = Header(default=None)) -> dict:

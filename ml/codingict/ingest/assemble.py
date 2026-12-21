@@ -22,6 +22,28 @@ from ..db import DB, tenant_of
 _NAME = re.compile(r"(?:patient(?:'s)?\s*name|name of (?:the )?patient|pt\.?\s*name|^name)\s*[:\-]\s*(?:mrs\.?|mr\.?|ms\.?|master|baby)?\s*([A-Za-z][A-Za-z .']{1,60}?)\s*(?:$|\||,|\s{2,}|age\b|uhid\b|mrn\b|ip\b|sex\b|gender\b)", re.I | re.M)
 _HID = re.compile(r"\b(?:uhid|mrn|mr\s*no|ip\s*no|ipd\s*no|reg(?:istration)?\s*no|hospital\s*id|patient\s*id)\.?\s*[:\-#]?\s*([A-Z0-9][A-Z0-9/\-]{3,24})", re.I)
 _ABHA = re.compile(r"\b(\d{2}-\d{4}-\d{4}-\d{4})\b")
+# ABHA numbers are random 14-digit numbers with no public check digit, so only the shape is checked. Written with
+# dashes anywhere; with spaces ("70 7463 2446 5247") or run together only after an ABHA / health ID label.
+_ABHA_LABELLED = re.compile(r"(?:abha|health\s*id|आभा)(?:\s*(?:no\.?|number|id|nos?))?\s*[:\-#]?\s*"
+                            r"(\d{2}[ -]?\d{4}[ -]?\d{4}[ -]?\d{4})(?!\d)", re.I)
+ABHA_ADDRESS = re.compile(r"\b([A-Za-z0-9][A-Za-z0-9._]{2,31}@(?:abdm|sbx))\b", re.I)
+
+
+def abha_number(text: str) -> str | None:
+    """The ABHA number in the text, as XX-XXXX-XXXX-XXXX, or None."""
+    m = _ABHA.search(text or "") or _ABHA_LABELLED.search(text or "")
+    if not m:
+        return None
+    d = re.sub(r"\D", "", m.group(1))
+    return f"{d[:2]}-{d[2:6]}-{d[6:10]}-{d[10:]}" if len(d) == 14 else None
+
+
+def valid_abha_number(v: str | None) -> bool:
+    return bool(v) and bool(re.fullmatch(r"\d{14}", re.sub(r"[ -]", "", v)))
+
+
+def valid_abha_address(v: str | None) -> bool:
+    return bool(v) and bool(ABHA_ADDRESS.fullmatch(v.strip()))
 _DATE = r"(\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}|\d{4}-\d{2}-\d{2}|\d{1,2}\s+[A-Za-z]{3,9},?\s+\d{4})"
 _ADM = re.compile(r"(?:date of admission|admission date|admitted on|doa|date of service|visit date|dos)\s*[:\-]?\s*" + _DATE, re.I)
 
@@ -57,17 +79,18 @@ def identity(text: str) -> dict:
     hi_name = _HI_NAME.search(text)
     name = _NAME.search(text) or hi_name
     hid = _HID.search(text) or _HI_HID.search(text)
-    abha = _ABHA.search(text)
+    abha = abha_number(text)
+    addr = ABHA_ADDRESS.search(text or "")
+    addr = addr.group(1).lower() if addr else None
     adm = _ADM.search(text) or _HI_ADM.search(text)
     if name is hi_name and hi_name:
         n = hi_name.group(1).strip()
         return {"name": n, "name_key": " ".join(n.split()).lower(), "hospital_id": hid.group(1).upper() if hid else None,
-                "abha": abha.group(1) if abha else None, "admission": _date(adm.group(1)) if adm else None}
+                "abha": abha, "abha_address": addr, "admission": _date(adm.group(1)) if adm else None}
     hid = _HID.search(text)
-    abha = _ABHA.search(text)
     adm = _ADM.search(text)
     return {"name": name.group(1).strip() if name else None, "name_key": _norm_name(name.group(1)) if name else None,
-            "hospital_id": hid.group(1).upper() if hid else None, "abha": abha.group(1) if abha else None,
+            "hospital_id": hid.group(1).upper() if hid else None, "abha": abha, "abha_address": addr,
             "admission": _date(adm.group(1)) if adm else None}
 
 
@@ -87,7 +110,7 @@ def split(pages: list[str]) -> list[dict]:
     segs: list[dict] = []
     for i, t in enumerate(pages, start=1):
         ident = identity(t)
-        known = ident["hospital_id"] or ident["abha"] or ident["name_key"]
+        known = ident["hospital_id"] or ident["abha"] or ident.get("abha_address") or ident["name_key"]
         if segs and (not known or _same(segs[-1]["identity"], ident)[0]):
             segs[-1]["pages"].append(i)
             for k, v in ident.items():
@@ -111,6 +134,8 @@ def hid_key(v: str | None) -> str:
 
 def _same(case: dict, ident: dict) -> tuple[bool, str | None, bool]:
     """(match, how, conflict)"""
+    if ident.get("abha_address") and ident["abha_address"] == case.get("abha_address"):
+        return True, "ABHA address", False
     if ident.get("abha") and ident["abha"] == case.get("abha"):
         return True, "ABHA number", bool(ident.get("name_key") and case.get("name_key") and ident["name_key"] != case["name_key"])
     if ident.get("hospital_id") and hid_key(ident["hospital_id"]) == hid_key(case.get("hospital_id")):
@@ -143,7 +168,7 @@ class Cases:
                    (c["id"], c["created"], json.dumps(c)))
 
     def list(self) -> list[dict]:
-        return [{k: c.get(k) for k in ("id", "created", "patient", "hospital_id", "abha", "admission", "flags")}
+        return [{k: c.get(k) for k in ("id", "created", "patient", "hospital_id", "abha", "abha_address", "admission", "flags")}
                 | {"documents": len(c["documents"])} for c in self._all()]
 
     def get(self, cid: str, ex=None) -> dict:
@@ -166,7 +191,7 @@ class Cases:
                 ok, how, conflict = _same(c, ident)
                 if ok:
                     c["documents"].append({**doc, "at": time.time(), "matched_by": how, "identity": ident})
-                    for k in ("hospital_id", "abha", "admission", "name_key"):
+                    for k in ("hospital_id", "abha", "abha_address", "admission", "name_key"):
                         c[k] = c.get(k) or ident.get(k)
                     c["patient"] = c.get("patient") or ident.get("name")
                     if conflict:
@@ -177,7 +202,7 @@ class Cases:
             flags = [] if (ident.get("hospital_id") or ident.get("abha") or ident.get("name_key")) else \
                 [f"{doc['filename']}: no patient name or ID found; attach it to the right case by hand."]
             c = {"id": f"case-{uuid.uuid4().hex[:10]}", "created": time.time(), "patient": ident.get("name"),
-                 "name_key": ident.get("name_key"), "hospital_id": ident.get("hospital_id"), "abha": ident.get("abha"),
+                 "name_key": ident.get("name_key"), "hospital_id": ident.get("hospital_id"), "abha": ident.get("abha"), "abha_address": ident.get("abha_address"),
                  "admission": ident.get("admission"), "flags": flags,
                  "documents": [{**doc, "at": time.time(), "matched_by": "new case", "identity": ident}]}
             self._save(c, tx)
@@ -193,7 +218,7 @@ class Cases:
                     return {"case": c, "how": "same file", "duplicate": True, "conflict": False, "new": False}
             c = self.get(cid, tx)
             c["documents"].append({**doc, "at": time.time(), "matched_by": how, "identity": ident})
-            for k in ("hospital_id", "abha", "admission", "name_key"):
+            for k in ("hospital_id", "abha", "abha_address", "admission", "name_key"):
                 c[k] = c.get(k) or ident.get(k)
             c["patient"] = c.get("patient") or ident.get("name")
             self._save(c, tx)
@@ -204,6 +229,8 @@ class Cases:
         when the uploader is asked about the rest (Cases page uploads)."""
         for c in self._all():
             if ident.get("abha") and ident["abha"] == c.get("abha"):
+                return c
+            if ident.get("abha_address") and ident["abha_address"] == c.get("abha_address"):
                 return c
             if ident.get("hospital_id") and hid_key(ident["hospital_id"]) == hid_key(c.get("hospital_id")):
                 return c
@@ -255,7 +282,7 @@ class Cases:
             flags = [] if (ident.get("hospital_id") or ident.get("abha") or ident.get("name_key")) else \
                 [f"{doc['filename']}: no patient name or ID found; the uploader opened this case for it."]
             c = {"id": f"case-{uuid.uuid4().hex[:10]}", "created": time.time(), "patient": ident.get("name"),
-                 "name_key": ident.get("name_key"), "hospital_id": ident.get("hospital_id"), "abha": ident.get("abha"),
+                 "name_key": ident.get("name_key"), "hospital_id": ident.get("hospital_id"), "abha": ident.get("abha"), "abha_address": ident.get("abha_address"),
                  "admission": ident.get("admission"), "flags": flags,
                  "documents": [{**doc, "at": time.time(), "matched_by": how, "identity": ident}]}
             self._save(c, tx)
