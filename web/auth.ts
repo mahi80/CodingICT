@@ -44,8 +44,13 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       if (!user.email) return false;
       // Only Google's email_verified is trusted for domain-based approval (see ml/codingict/users.py).
       const verified = account?.provider === "google" && profile?.email_verified === true;
+      // Microsoft: the tenant that signed the token, sent only for its own members. A guest's token carries an
+      // `idp` claim naming the guest's home directory, and its email is not one that tenant issued.
+      const claims = (profile ?? {}) as { tid?: unknown; idp?: unknown };
+      const msTenant = account?.provider === "microsoft-entra-id" && typeof claims.tid === "string" && claims.idp === undefined
+        ? claims.tid : null;
       try {
-        await recordLogin(user.email, user.name, account?.provider, verified);
+        await recordLogin(user.email, user.name, account?.provider, verified, msTenant);
         return true; // pending people still get a session; the proxy keeps them on /pending
       } catch {
         return "/welcome?error=backend";

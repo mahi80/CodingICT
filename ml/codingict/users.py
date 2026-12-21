@@ -80,14 +80,30 @@ def permissions_for(role: str | None) -> set[str]:
     return perms
 
 
-def auto_approve(email: str, provider: str | None, verified: bool) -> bool:
+def approved_ms_tenants() -> set[str]:
+    """Microsoft Entra tenants (directory ids) whose own members are trusted for a listed domain
+    (APPROVED_MS_TENANTS, comma separated)."""
+    return {t.strip().lower() for t in os.environ.get("APPROVED_MS_TENANTS", "").split(",") if t.strip()}
+
+
+MICROSOFT = "microsoft-entra-id"
+
+
+def auto_approve(email: str, provider: str | None, verified: bool, ms_tenant: str | None = None) -> bool:
     """Approve without an admin? Listed emails always; a listed domain only when the identity provider
-    proved the person owns the address (Google's email_verified). Microsoft sign-ins can carry an
-    unverified email claim, so for them a domain match still waits for an admin."""
+    proved the person owns the address: Google's email_verified, or a Microsoft sign-in by a member (not a guest)
+    of a tenant listed in APPROVED_MS_TENANTS, whose own administrators issue its addresses. Any other Microsoft
+    sign-in can carry an unverified email claim, so a domain match still waits for an admin."""
     if email in preapproved_emails():
         return True
     domain = email.rsplit("@", 1)[-1]
-    return domain in approved_domains() and verified and provider == "google"
+    if domain not in approved_domains():
+        return False
+    if provider == "google":
+        return verified
+    if provider == MICROSOFT:
+        return bool(ms_tenant) and ms_tenant.strip().lower() in approved_ms_tenants()
+    return False
 
 
 def preapproved_emails() -> set[str]:
@@ -125,14 +141,15 @@ class UserStore:
         r = self.db.execute("select * from users where email = ?", (email.lower(),)).fetchone()
         return self._row(r) if r else None
 
-    def login(self, email: str, name: str | None, provider: str | None, verified: bool = False) -> dict:
+    def login(self, email: str, name: str | None, provider: str | None, verified: bool = False,
+              ms_tenant: str | None = None) -> dict:
         email = email.strip().lower()
         if "@" not in email:
             raise ValueError("invalid email")
         now = time.time()
         initial_role = role_for(email)
         if self.get(email) is None:
-            status = "approved" if auto_approve(email, provider, verified) else "pending"
+            status = "approved" if auto_approve(email, provider, verified, ms_tenant) else "pending"
             self.db.execute("insert into users (email, name, provider, status, created, last_login, decided_by, "
                             "decided_at, role) values (?,?,?,?,?,?,?,?,?) on conflict (email) do nothing",
                             (email, name, provider, status, now, now, None, None, initial_role))
@@ -143,7 +160,7 @@ class UserStore:
                 self.db.execute("update users set role = 'platform_admin' where email = ?", (email,))
         if email in admin_emails():
             self.db.execute("update users set status = 'approved' where email = ?", (email,))
-        elif auto_approve(email, provider, verified):  # listed after a first sign-in; an admin's denial still wins
+        elif auto_approve(email, provider, verified, ms_tenant):  # listed after a first sign-in; an admin's denial still wins
             self.db.execute("update users set status = 'approved' where email = ? and status = 'pending'", (email,))
         self.db.commit()
         return self.get(email)

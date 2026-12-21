@@ -43,6 +43,8 @@ services:
         sync: false
       - key: APPROVED_DOMAINS    # leave empty: everyone waits for an admin. A domain here lets Google-verified
         value: ""                # addresses in it skip approval.
+      - key: APPROVED_MS_TENANTS # Microsoft directory ids whose own members, with an address in APPROVED_DOMAINS,
+        sync: false              # skip approval (set in the dashboard)
       - key: CODINGICT_LLM_PROVIDER
         value: openrouter        # or "ollama" with OLLAMA_BASE_URL, or "none"
       - key: OPENROUTER_API_KEY
