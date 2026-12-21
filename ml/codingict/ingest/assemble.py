@@ -103,11 +103,17 @@ def _days(a: str | None, b: str | None) -> int | None:
     return abs((dt.date.fromisoformat(a) - dt.date.fromisoformat(b)).days)
 
 
+def hid_key(v: str | None) -> str:
+    """A hospital ID as compared: letters and digits only, so DH-000123, DH000123 and dh/000123 are one ID, as a
+    desk typing it on different forms means them to be."""
+    return re.sub(r"[^A-Z0-9]", "", (v or "").upper())
+
+
 def _same(case: dict, ident: dict) -> tuple[bool, str | None, bool]:
     """(match, how, conflict)"""
     if ident.get("abha") and ident["abha"] == case.get("abha"):
         return True, "ABHA number", bool(ident.get("name_key") and case.get("name_key") and ident["name_key"] != case["name_key"])
-    if ident.get("hospital_id") and ident["hospital_id"] == case.get("hospital_id"):
+    if ident.get("hospital_id") and hid_key(ident["hospital_id"]) == hid_key(case.get("hospital_id")):
         return True, "hospital ID", bool(ident.get("name_key") and case.get("name_key") and ident["name_key"] != case["name_key"])
     if ident.get("name_key") and ident["name_key"] == case.get("name_key"):
         d = _days(ident.get("admission"), case.get("admission"))

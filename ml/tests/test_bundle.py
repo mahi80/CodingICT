@@ -193,3 +193,22 @@ def test_old_excel_and_plain_zips_are_explained(client):
     one = client.post("/ingest/document", content=_zip({"a.txt": b"x"}), headers={"x-file-name": "a.zip"})
     assert one.status_code == 422 and "patient bundle" in one.json()["detail"]
     assert _post(client, b"not a zip").status_code == 422
+
+
+def test_a_hospital_id_typed_without_its_hyphen_is_the_same_patient(client):
+    lab = LAB.replace("Lab report", "Lab report\nName : ASHA VERMA\nUHID : DH204511")
+    j = _post(client, _zip({"discharge.txt": DISCHARGE.encode(), "lab.txt": lab.encode()})).json()
+    assert {f["case_id"] for f in j["files"]} == {j["case_id"]}
+    assert not any("another patient" in i["issue"] for i in j["report"]["needs_fixing"])
+    assert differs({"hospital_id": "dh/204511"}, {"hospital_id": "DH-204511"}) is None
+
+
+def test_bill_total_is_the_gross_and_a_breakdown_sheet_is_not_counted_twice():
+    from codingict.bill import parse_bill
+    text = ("Sheet: Final Bill\nRoom Rent | 4 | 4500 | 18000\nPharmacy - see sheet 2 | 1 | 3000 | 3000\n"
+            "Grand Total | | | 23000\nAdvance paid | | | 10000\nNet payable | | | 13000\n"
+            "Sheet: Pharmacy\nInj. Ceftriaxone | 8 | 1440\nIV fluids | 12 | 1560")
+    b = parse_bill(text)
+    assert b["bill_total"] == 23000 and b["line_total"] == 21000
+    assert any("Lines add up to 21,000.00" in f and "23,000.00" in f for f in b["checks"]["findings"])
+    assert parse_bill("Room Rent 500\nNet payable 500")["bill_total"] == 500       # no gross stated: net is the total

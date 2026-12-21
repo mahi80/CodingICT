@@ -26,6 +26,7 @@ from collections import Counter
 from pathlib import PurePosixPath
 
 from ..intake import MAX_BYTES, IntakeError
+from .assemble import hid_key
 
 MAX_FILES = 80
 MAX_BUNDLE_BYTES = 60 * 1024 * 1024          # the zip as uploaded
@@ -100,11 +101,13 @@ def bundle_identity(idents: list[dict]) -> dict:
     known = [i for i in idents if _known(i)]
     if not known:
         return {"name": None, "name_key": None, "hospital_id": None, "abha": None, "admission": None}
+    norm = {"hospital_id": hid_key}
     for key in ("abha", "hospital_id", "name_key"):
-        vals = Counter(i[key] for i in known if i.get(key))
+        n = norm.get(key, lambda v: v)
+        vals = Counter(n(i[key]) for i in known if i.get(key))
         if vals:
             top = vals.most_common(1)[0][0]
-            agree = [i for i in known if i.get(key) == top]
+            agree = [i for i in known if i.get(key) and n(i[key]) == top]
             break
     out = {}
     for f in ("name", "name_key", "hospital_id", "abha", "admission"):
@@ -115,12 +118,13 @@ def bundle_identity(idents: list[dict]) -> dict:
 
 def differs(ident: dict, patient: dict) -> str | None:
     """Why a file's own identity is another patient's, or None when it is (or may be) this bundle's patient."""
-    for f, label in (("abha", "ABHA number"), ("hospital_id", "hospital ID")):
-        if ident.get(f) and patient.get(f) and ident[f] != patient[f]:
-            return f"{label} {ident[f]}, not {patient[f]}"
+    if ident.get("abha") and patient.get("abha") and ident["abha"] != patient["abha"]:
+        return f"ABHA number {ident['abha']}, not {patient['abha']}"
+    if ident.get("hospital_id") and patient.get("hospital_id") and hid_key(ident["hospital_id"]) != hid_key(patient["hospital_id"]):
+        return f"hospital ID {ident['hospital_id']}, not {patient['hospital_id']}"
     if ident.get("name_key") and patient.get("name_key") and ident["name_key"] != patient["name_key"] \
             and not (ident.get("abha") and ident["abha"] == patient.get("abha")) \
-            and not (ident.get("hospital_id") and ident["hospital_id"] == patient.get("hospital_id")):
+            and not (ident.get("hospital_id") and hid_key(ident["hospital_id"]) == hid_key(patient.get("hospital_id"))):
         return f"patient name '{ident.get('name')}', not '{patient.get('name')}'"
     return None
 
