@@ -15,6 +15,8 @@ locals {
     CODINGICT_LLM_PROVIDER   = var.llm_provider
     BEDROCK_MODEL_ID         = var.bedrock_model_id
     CODINGICT_LLM_DEIDENTIFY = "on"
+    CODINGICT_OCR_LLM        = var.ocr_vision_model_id != "" ? "bedrock" : "off"
+    OCR_LLM_MODEL            = var.ocr_vision_model_id
   }, var.api_settings)
 
   web_env = merge({

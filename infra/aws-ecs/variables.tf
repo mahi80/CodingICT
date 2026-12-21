@@ -120,6 +120,12 @@ variable "bedrock_model_id" {
   default     = ""
 }
 
+variable "ocr_vision_model_id" {
+  description = "A vision-capable Bedrock model or inference profile for handwriting and hard scans. Empty = off."
+  type        = string
+  default     = ""
+}
+
 variable "api_settings" {
   description = "Other plain settings for the API, e.g. CODINGICT_ASSURANCE_SECONDS, CODINGICT_LADDER_HOURS, ADMINS_CAN_CODE."
   type        = map(string)
