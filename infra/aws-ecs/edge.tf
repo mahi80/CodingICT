@@ -43,8 +43,8 @@ resource "aws_s3_bucket_policy" "alb_logs" {
     Version = "2012-10-17"
     Statement = [
       {
-        Sid       = "AlbWrites"
-        Effect    = "Allow"
+        Sid    = "AlbWrites"
+        Effect = "Allow"
         # Older regions (Mumbai among them) deliver as the regional ELB account; newer ones as the service.
         Principal = { AWS = data.aws_elb_service_account.main.arn, Service = "logdelivery.elasticloadbalancing.amazonaws.com" }
         Action    = "s3:PutObject"

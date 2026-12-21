@@ -15,38 +15,38 @@ locals {
   alarms = {
     web-5xx = {
       namespace = "AWS/ApplicationELB", metric = "HTTPCode_Target_5XX_Count", stat = "Sum", threshold = 10, op = "GreaterThanThreshold"
-      dims = tomap({ LoadBalancer = aws_lb.main.arn_suffix, TargetGroup = aws_lb_target_group.web.arn_suffix })
-      what = "More than 10 server errors from the web service in 5 minutes"
+      dims      = tomap({ LoadBalancer = aws_lb.main.arn_suffix, TargetGroup = aws_lb_target_group.web.arn_suffix })
+      what      = "More than 10 server errors from the web service in 5 minutes"
     }
     web-slow = {
       namespace = "AWS/ApplicationELB", metric = "TargetResponseTime", stat = "p95", threshold = 5, op = "GreaterThanThreshold"
-      dims = tomap({ LoadBalancer = aws_lb.main.arn_suffix, TargetGroup = aws_lb_target_group.web.arn_suffix })
-      what = "95% of responses take longer than 5 seconds"
+      dims      = tomap({ LoadBalancer = aws_lb.main.arn_suffix, TargetGroup = aws_lb_target_group.web.arn_suffix })
+      what      = "95% of responses take longer than 5 seconds"
     }
     web-unhealthy = {
       namespace = "AWS/ApplicationELB", metric = "UnHealthyHostCount", stat = "Maximum", threshold = 0, op = "GreaterThanThreshold"
-      dims = tomap({ LoadBalancer = aws_lb.main.arn_suffix, TargetGroup = aws_lb_target_group.web.arn_suffix })
-      what = "A web task fails its health check"
+      dims      = tomap({ LoadBalancer = aws_lb.main.arn_suffix, TargetGroup = aws_lb_target_group.web.arn_suffix })
+      what      = "A web task fails its health check"
     }
     api-down = {
       namespace = "ECS/ContainerInsights", metric = "RunningTaskCount", stat = "Minimum", threshold = 1, op = "LessThanThreshold"
-      dims = tomap({ ClusterName = aws_ecs_cluster.main.name, ServiceName = aws_ecs_service.api.name })
-      what = "The API is not running"
+      dims      = tomap({ ClusterName = aws_ecs_cluster.main.name, ServiceName = aws_ecs_service.api.name })
+      what      = "The API is not running"
     }
     api-memory = {
       namespace = "AWS/ECS", metric = "MemoryUtilization", stat = "Maximum", threshold = 90, op = "GreaterThanThreshold"
-      dims = tomap({ ClusterName = aws_ecs_cluster.main.name, ServiceName = aws_ecs_service.api.name })
-      what = "The API uses more than 90% of its memory"
+      dims      = tomap({ ClusterName = aws_ecs_cluster.main.name, ServiceName = aws_ecs_service.api.name })
+      what      = "The API uses more than 90% of its memory"
     }
     db-cpu = {
       namespace = "AWS/RDS", metric = "CPUUtilization", stat = "Average", threshold = 80, op = "GreaterThanThreshold"
-      dims = tomap({ DBInstanceIdentifier = aws_db_instance.main.identifier })
-      what = "The database CPU is above 80%"
+      dims      = tomap({ DBInstanceIdentifier = aws_db_instance.main.identifier })
+      what      = "The database CPU is above 80%"
     }
     db-storage = {
       namespace = "AWS/RDS", metric = "FreeStorageSpace", stat = "Minimum", threshold = 10737418240, op = "LessThanThreshold"
-      dims = tomap({ DBInstanceIdentifier = aws_db_instance.main.identifier })
-      what = "Less than 10 GB of database storage is free"
+      dims      = tomap({ DBInstanceIdentifier = aws_db_instance.main.identifier })
+      what      = "Less than 10 GB of database storage is free"
     }
   }
 }
