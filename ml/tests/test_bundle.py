@@ -212,3 +212,51 @@ def test_bill_total_is_the_gross_and_a_breakdown_sheet_is_not_counted_twice():
     assert b["bill_total"] == 23000 and b["line_total"] == 21000
     assert any("Lines add up to 21,000.00" in f and "23,000.00" in f for f in b["checks"]["findings"])
     assert parse_bill("Room Rent 500\nNet payable 500")["bill_total"] == 500       # no gross stated: net is the total
+
+
+# --------------------------------------------------------------------------- room rent and approved amount
+from codingict.ingest.bundle import approved_amount, room_limit, room_rent  # noqa: E402
+
+PREAUTH_LIMIT = """SYNTHETIC DEMO DATA
+Pre-authorisation approval, cashless
+Patient Name: Asha Verma
+UHID: DH-204511
+Approved amount: 12,000.00
+Enhancement requested: 3,500.00 (pending)
+Room category approved: Semi Private, room rent limit 4,000 per day"""
+
+
+def test_room_limit_and_approved_amount_are_read():
+    assert room_limit(["Room rent limit 4,000 per day"]) == 4000
+    assert room_limit(["Eligible room rent: Rs. 5000/day"]) == 5000
+    assert room_limit(["Room rent capped at 1% of sum insured"]) is None          # a share is not worked out
+    assert room_limit(["Room rent (3 days) 13,500.00"]) is None                    # a bill line is not a limit
+    assert approved_amount(["Authorised amount: 60,000.00"]) == 60000
+
+
+def test_room_rent_per_day_from_columns_days_or_stay():
+    cols = [{"description": "Room Rent - Semi Private (4 days) | 4 | 4500", "amount": 18000, "category": "room"},
+            {"description": "ICU Charges (1 day) | 1 | 12000", "amount": 12000, "category": "room"}]
+    assert room_rent(cols, 4) == {"per_day": 4500, "days": 4, "line": "Room Rent - Semi Private (4 days)"}
+    assert room_rent([{"description": "Room Rent (3 days)", "amount": 13500}], None)["per_day"] == 4500
+    assert room_rent([{"description": "Bed charges", "amount": 9000}], 2)["per_day"] == 4500
+    assert room_rent([{"description": "ICU charges", "amount": 9000}], 2) is None
+
+
+def test_bundle_flags_room_rent_over_limit_and_bill_over_approved(client):
+    j = _post(client, _zip({"discharge.txt": DISCHARGE.encode(), "bill.txt": BILL.encode(),
+                            "preauth.txt": PREAUTH_LIMIT.encode()})).json()
+    rep = j["report"]
+    kinds = {m["kind"]: m for m in rep["money"]}
+    room = kinds["room_rent"]
+    assert (room["limit"], room["billed_per_day"], room["days"], room["excess"]) == (4000, 4500, 3, 1500)
+    over = kinds["over_approved"]
+    assert (over["approved"], over["bill_total"], over["gap"], over["enhancement_pending"]) == (12000, 15500, 3500, True)
+    text = " | ".join(i["issue"] for i in rep["check"])
+    assert "above the pre-authorised limit of 4,000" in text and "enhancement is pending" in text
+
+
+def test_no_money_flags_within_limits(client):
+    ok = PREAUTH_LIMIT.replace("4,000 per day", "5,000 per day").replace("12,000.00", "20,000.00")
+    j = _post(client, _zip({"discharge.txt": DISCHARGE.encode(), "bill.txt": BILL.encode(), "preauth.txt": ok.encode()})).json()
+    assert j["report"]["money"] == []
