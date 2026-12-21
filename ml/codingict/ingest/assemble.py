@@ -177,6 +177,22 @@ class Cases:
             self._save(c, tx)
             return {"case": c, "how": "new case", "duplicate": False, "conflict": False, "new": True}
 
+    def attach_to(self, cid: str, doc: dict, ident: dict, how: str) -> dict:
+        """File a document in a known case: the rest of a patient bundle, once its first document found or opened the
+        case. The same file already in any case is not added again. Same answer shape as attach."""
+        with self.lock, self.db.transaction() as tx:
+            tx.lock("intake_cases")
+            for c in self._all(tx):
+                if any(d["sha256"] == doc["sha256"] and d.get("pages") == doc.get("pages") for d in c["documents"]):
+                    return {"case": c, "how": "same file", "duplicate": True, "conflict": False, "new": False}
+            c = self.get(cid, tx)
+            c["documents"].append({**doc, "at": time.time(), "matched_by": how, "identity": ident})
+            for k in ("hospital_id", "abha", "admission", "name_key"):
+                c[k] = c.get(k) or ident.get(k)
+            c["patient"] = c.get("patient") or ident.get("name")
+            self._save(c, tx)
+            return {"case": c, "how": how, "duplicate": False, "conflict": False, "new": False}
+
     def move(self, cid: str, sha256: str, to: str) -> dict:
         """A person moves a document to another case (the fix for a wrong or missing match)."""
         with self.lock, self.db.transaction() as tx:      # both cases change together or not at all

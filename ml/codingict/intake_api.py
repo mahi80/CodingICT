@@ -31,7 +31,7 @@ async def _body(request: Request) -> bytes:
 @router.get("/limits")
 def limits() -> dict:
     return {"max_mb": intake.MAX_BYTES // (1024 * 1024), "max_pages": intake.MAX_PAGES, "max_csv_rows": intake.MAX_CSV_ROWS,
-            "ocr": intake.ocr_available(), "types": ["pdf", "docx", "png", "jpeg", "tiff", "txt", "csv", "sas7bdat", "xpt", "sas"]}
+            "ocr": intake.ocr_available(), "types": ["pdf", "docx", "xlsx", "png", "jpeg", "tiff", "txt", "csv", "sas7bdat", "xpt", "sas"]}
 
 
 @router.post("/document")

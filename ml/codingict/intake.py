@@ -25,6 +25,8 @@ from pathlib import Path
 
 MAX_BYTES = 12 * 1024 * 1024
 MAX_DOCX_UNPACKED = 4 * MAX_BYTES   # a .docx is a zip: 12 MB of it can declare gigabytes, all read into memory on opening
+MAX_XLSX_UNPACKED = 4 * MAX_BYTES   # an .xlsx is a zip too, held to the same bound
+MAX_XLSX_CELLS = 200_000            # a hospital bill or lab sheet is far smaller; more is read up to here and flagged
 MAX_PAGES = 30
 MAX_CSV_ROWS = 200
 MAX_CELL_CHARS = 20_000
@@ -78,7 +80,7 @@ def _finding(severity: str, fid: str, message: str, page: int | None = None) -> 
 
 # --------------------------------------------------------------------------- type sniffing
 def sniff(data: bytes, filename: str = "") -> str:
-    """pdf | docx | png | jpeg | tiff | csv | txt. Magic bytes first; the name only breaks ties."""
+    """pdf | docx | xlsx | png | jpeg | tiff | csv | txt. Magic bytes first; the name only breaks ties."""
     if data[:5] == b"%PDF-":
         return "pdf"
     if data[:4] == b"PK\x03\x04":
@@ -94,9 +96,17 @@ def sniff(data: bytes, filename: str = "") -> str:
                         raise IntakeError(f"The text of this Word file is larger than {MAX_BYTES // (1024 * 1024)} MB. "
                                           "It was not opened.")
                     return "docx"
+                if "xl/workbook.xml" in z.namelist():
+                    if sum(i.file_size for i in z.infolist()) > MAX_XLSX_UNPACKED:
+                        raise IntakeError(f"This Excel file unpacks to more than {MAX_XLSX_UNPACKED // (1024 * 1024)} MB. "
+                                          "It was not opened.")
+                    return "xlsx"
         except zipfile.BadZipFile as e:
             raise IntakeError("The file looks like a zip archive but cannot be opened.") from e
-        raise IntakeError("Only Word (.docx) archives are accepted, not other zip files.")
+        raise IntakeError("Only Word (.docx) and Excel (.xlsx) archives are accepted here, not other zip files. "
+                          "A zip of a patient's documents goes to the patient bundle upload.")
+    if data[:8] == b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1":
+        raise IntakeError("This is an old Office file (.xls or .doc). Save it as .xlsx or .docx and upload that.")
     if data[:8] == b"\x89PNG\r\n\x1a\n":
         return "png"
     if data[:3] == b"\xff\xd8\xff":
@@ -249,6 +259,39 @@ def _docx_pages(data: bytes) -> list[dict]:
     return [{"page": 1, "method": "text", "text": _tidy("\n".join(parts)), "confidence": None}]
 
 
+def _xlsx_pages(data: bytes, extra: list[dict]) -> list[dict]:
+    """Each sheet is a page: its rows as "cell | cell | cell" lines, values as shown (formulas read as their last
+    saved result). Empty rows and columns are dropped. openpyxl parses the XML through defusedxml when it is
+    installed, as it is here, so entity tricks in a workbook are refused."""
+    import openpyxl
+    try:
+        wb = openpyxl.load_workbook(io.BytesIO(data), read_only=True, data_only=True)
+    except Exception as e:  # noqa: BLE001 - any failure to open is a damaged or fake file to the person
+        raise IntakeError("The Excel file is damaged or not a real .xlsx.") from e
+    pages, cells = [], 0
+    try:
+        for n, ws in enumerate(wb.worksheets, start=1):
+            lines = []
+            for row in ws.iter_rows(values_only=True):
+                vals = ["" if v is None else (v.isoformat()[:10] if hasattr(v, "isoformat") else str(v).strip()) for v in row]
+                cells += len(vals)
+                if any(vals):
+                    while vals and not vals[-1]:
+                        vals.pop()
+                    lines.append(" | ".join(vals))
+                if cells > MAX_XLSX_CELLS:
+                    extra.append(_finding("soft", "sheet-cut", f"The workbook has more than {MAX_XLSX_CELLS:,} cells; "
+                                          f"reading stopped in sheet '{ws.title}'.", n))
+                    break
+            pages.append({"page": n, "method": "text", "text": _tidy(f"Sheet: {ws.title}\n" + "\n".join(lines)),
+                          "confidence": None})
+            if cells > MAX_XLSX_CELLS:
+                break
+    finally:
+        wb.close()
+    return pages or [{"page": 1, "method": "text", "text": "", "confidence": None}]
+
+
 # --------------------------------------------------------------------------- quality
 def _quality(kind: str, pages: list[dict], findings: list[dict]) -> dict:
     total = sum(len(p["text"]) for p in pages)
@@ -311,6 +354,8 @@ def extract_document(data: bytes, filename: str = "") -> dict:
             extra.append(_finding("soft", "ocr-unavailable", "Some pages are scans and this server has no OCR engine, so they were skipped."))
     elif kind == "docx":
         pages = _docx_pages(data)
+    elif kind == "xlsx":
+        pages = _xlsx_pages(data, extra)
     elif kind in ("png", "jpeg", "tiff"):
         if not ocr_available():
             raise IntakeUnavailable("Reading images needs an OCR engine, which is not installed on this server. Upload the typed note or a text PDF.")

@@ -13,8 +13,8 @@ from pathlib import Path
 
 from ..intake import MAX_BYTES, IntakeError, sniff
 
-ALLOWED = {"pdf", "docx", "png", "jpeg", "tiff", "txt"}
-_EXT = {"pdf": {".pdf"}, "docx": {".docx"}, "png": {".png"}, "jpeg": {".jpg", ".jpeg"}, "tiff": {".tif", ".tiff"},
+ALLOWED = {"pdf", "docx", "xlsx", "png", "jpeg", "tiff", "txt"}
+_EXT = {"pdf": {".pdf"}, "docx": {".docx"}, "xlsx": {".xlsx", ".xlsm"}, "png": {".png"}, "jpeg": {".jpg", ".jpeg"}, "tiff": {".tif", ".tiff"},
         "txt": {".txt", ".text", ""}}
 _EICAR = b"EICAR-STANDARD-ANTIVIRUS-TEST-FILE"
 

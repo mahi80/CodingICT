@@ -12,7 +12,23 @@ type Case = { id: string; created: number; patient: string | null; hospital_id: 
 type Full = Omit<Case, "documents"> & { documents: Doc[] };
 type Seg = { case_id: string; patient: string | null; pages: number[]; how: string; duplicate: boolean; conflict: boolean; new: boolean };
 
-const TYPE: Record<string, string> = { invoice: "Bill", clinical_note: "Clinical note", discharge_summary: "Discharge summary" };
+type Issue = { file: string | null; issue: string };
+type BundleFile = { name: string; type?: string; case_id?: string; how?: string; refused?: string; duplicate?: boolean; other_patient?: string };
+type Bundle = {
+  bundle: string; case_id: string | null; patient: { name: string | null; hospital_id: string | null; abha: string | null };
+  files: BundleFile[]; skipped: { name: string; why: string }[];
+  report: { status: "ready" | "check" | "needs_fixing"; needs_fixing: Issue[]; check: Issue[]; admission: string | null; discharge: string | null };
+};
+
+const TYPE: Record<string, string> = {
+  invoice: "Bill", clinical_note: "Clinical note", discharge_summary: "Discharge summary", lab_report: "Lab report",
+  authorisation: "Pre-authorisation", policy: "Policy", prescription: "Prescription",
+};
+const STATUS: Record<Bundle["report"]["status"], { label: string; color: string }> = {
+  ready: { label: "Ready", color: "#1d7a3a" },
+  check: { label: "Ready, with points to check", color: "#a86200" },
+  needs_fixing: { label: "Needs fixing before the claim", color: "#b42318" },
+};
 
 export default function CasesPage() {
   const [list, setList] = useState<Case[]>([]);
@@ -20,6 +36,7 @@ export default function CasesPage() {
   const [log, setLog] = useState<{ file: string; segs: Seg[]; reasons: string[] }[]>([]);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const [bundle, setBundle] = useState<Bundle | null>(null);
 
   const load = useCallback(async () => {
     const r = await fetch("/api/ingest/cases", { cache: "no-store" });
@@ -52,6 +69,19 @@ export default function CasesPage() {
     await load();
   }
 
+  async function uploadBundle(files: FileList | null) {
+    const f = files?.[0];
+    if (!f) return;
+    setBusy(true); setErr(null); setBundle(null);
+    const r = await fetch("/api/ingest/bundle", { method: "POST", body: await f.arrayBuffer(), headers: fileNameHeader(f.name) });
+    const j = await r.json().catch(() => null);
+    setBusy(false);
+    if (!r.ok) { setErr(`${f.name}: ${typeof j?.detail === "string" ? j.detail : `the server answered ${r.status}`}`); return; }
+    setBundle(j);
+    await load();
+    if (j.case_id) open(j.case_id);
+  }
+
   return (
     <div className="grid" style={{ maxWidth: 1080 }}>
       <div>
@@ -62,9 +92,43 @@ export default function CasesPage() {
         <label className="row" style={{ gap: 12 }}>
           <span className="btn primary" role="button">{busy ? "Filing…" : "Upload documents"}</span>
           <input type="file" multiple hidden disabled={busy} onChange={(e) => { upload(e.target.files); e.target.value = ""; }}
-            accept=".pdf,.png,.jpg,.jpeg,.tif,.tiff,.txt,.docx" />
-          <span className="muted small">PDF, image, Word or text; several at once</span>
+            accept=".pdf,.png,.jpg,.jpeg,.tif,.tiff,.txt,.docx,.xlsx" />
+          <span className="muted small">PDF, image, Word, Excel or text; several at once</span>
         </label>
+        <label className="row" style={{ gap: 12 }}>
+          <span className="btn" role="button">{busy ? "Reading…" : "Upload patient bundle (.zip)"}</span>
+          <input type="file" hidden disabled={busy} onChange={(e) => { uploadBundle(e.target.files); e.target.value = ""; }} accept=".zip" />
+          <span className="muted small">One zip per patient stay: every file is read, filed in one case, and checked for gaps</span>
+        </label>
+        {bundle && (
+          <div className="grid" aria-live="polite" style={{ gap: 8 }}>
+            <div className="row" style={{ gap: 12, alignItems: "baseline" }}>
+              <strong style={{ color: STATUS[bundle.report.status].color }}>{STATUS[bundle.report.status].label}</strong>
+              <span className="muted small">{bundle.bundle} · {bundle.patient.name ?? "no patient name found"}
+                {bundle.patient.hospital_id ? ` · ${bundle.patient.hospital_id}` : ""}
+                {bundle.report.admission ? ` · ${bundle.report.admission} to ${bundle.report.discharge ?? "?"}` : ""}</span>
+            </div>
+            {bundle.report.needs_fixing.length > 0 && (
+              <ul className="small" style={{ margin: 0, color: "#b42318" }}>
+                {bundle.report.needs_fixing.map((i, k) => <li key={k}>{i.file ? `${i.file}: ` : ""}{i.issue}</li>)}
+              </ul>)}
+            {bundle.report.check.length > 0 && (
+              <ul className="small" style={{ margin: 0, color: "#a86200" }}>
+                {bundle.report.check.map((i, k) => <li key={k}>{i.file ? `${i.file}: ` : ""}{i.issue}</li>)}
+              </ul>)}
+            <table className="t small">
+              <thead><tr><th>File</th><th>Read as</th><th>Filed</th></tr></thead>
+              <tbody>{bundle.files.map((f) => (
+                <tr key={f.name}>
+                  <td>{f.name}</td>
+                  <td>{f.refused ? <span style={{ color: "#b42318" }}>not read</span> : TYPE[f.type ?? ""] ?? f.type}</td>
+                  <td className="muted">{f.refused ?? (f.other_patient ? `another patient: ${f.other_patient}` : f.duplicate ? "already filed" : f.how)}</td>
+                </tr>))}
+                {bundle.skipped.map((s) => <tr key={s.name}><td>{s.name}</td><td style={{ color: "#b42318" }}>skipped</td><td className="muted">{s.why}</td></tr>)}
+              </tbody>
+            </table>
+          </div>
+        )}
         {err && <div className="err" role="alert">{err}</div>}
         {log.length > 0 && (
           <table className="t small">
