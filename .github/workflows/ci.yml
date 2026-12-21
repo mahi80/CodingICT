@@ -3,6 +3,16 @@ on:
   push:
   pull_request:
 jobs:
+  terraform:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: infra/aws-ecs } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with: { terraform_version: "1.14.3" }
+      - run: terraform fmt -check -recursive -diff
+      - run: terraform init -backend=false -input=false
+      - run: terraform validate
   ml:
     runs-on: ubuntu-latest
     defaults: { run: { working-directory: ml } }
@@ -11,7 +21,7 @@ jobs:
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
       - run: pip install torch==2.15.0 --index-url https://download.pytorch.org/whl/cpu
-      - run: pip install -e ".[dev,names]" && python -m spacy download en_core_web_sm
+      - run: pip install -e ".[dev,names,aws]" && python -m spacy download en_core_web_sm
       - run: pytest -q
   ml-postgres:
     runs-on: ubuntu-latest
@@ -102,7 +112,7 @@ jobs:
         run: |
           pip install --upgrade pip "setuptools>=84.1"
           pip install torch==2.15.0 --index-url https://download.pytorch.org/whl/cpu
-          pip install -e ".[dev,names]" pip-audit
+          pip install -e ".[dev,names,aws]" pip-audit
           IGNORE=$(grep -oE '^[A-Z]+-[A-Za-z0-9-]+' ../security/audit-exceptions.txt | sed 's/^/--ignore-vuln /' | tr '\n' ' ')
           pip-audit --skip-editable --progress-spinner off $IGNORE
       - name: Web packages (npm audit, high and critical)

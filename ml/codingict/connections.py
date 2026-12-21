@@ -142,7 +142,12 @@ def _ai() -> dict:
         return _line("ai", "AI second opinion", "The note and the proposed codes, for a second look", "OpenRouter (HTTPS)",
                      "ready", "The second opinion is asked of an outside provider, so note text leaves this server. "
                               "Use it with real patient notes only under an agreement that covers that.")
-    return _line("ai", "AI second opinion", "The note and the proposed codes, for a second look", "Ollama (local) or OpenRouter",
+    if provider == "bedrock" and _set("BEDROCK_MODEL_ID") and (_set("AWS_REGION") or _set("AWS_DEFAULT_REGION")):
+        return _line("ai", "AI second opinion", "The note and the proposed codes, for a second look",
+                     "Amazon Bedrock, in your AWS account", "ready",
+                     "The second opinion runs in your own AWS account and region. Use it with real patient notes only "
+                     "once the AWS Business Associate Addendum is accepted for that account.")
+    return _line("ai", "AI second opinion", "The note and the proposed codes, for a second look", "Ollama (local), OpenRouter or Amazon Bedrock",
                  "needs_setup", "No provider is set (CODINGICT_LLM_PROVIDER). A flow with the second-opinion step then "
                                 "sends every claim to a coder.")
 

@@ -331,12 +331,12 @@ def _consensus(s, cfg, ctx):
 
 
 @node("llm.review", "LLM second opinion", "model",
-      "A large language model (OpenRouter or local Ollama) audits the proposed codes and E/M against the note. Agreement is "
+      "A large language model (OpenRouter, Amazon Bedrock or local Ollama) audits the proposed codes and E/M against the note. Agreement is "
       "required before a claim can be finalized without a human; any objection, low confidence or outage goes to a person.",
       outputs=["agree", "disagree"],
-      fields=[Field_("provider", "Provider", "select", "default", options=["default", "ollama", "openrouter"],
+      fields=[Field_("provider", "Provider", "select", "default", options=["default", "ollama", "openrouter", "bedrock"],
                      help="default = CODINGICT_LLM_PROVIDER on the server"),
-              Field_("model", "Model", "text", "", help="Blank = server default (OLLAMA_MODEL / OPENROUTER_MODEL)"),
+              Field_("model", "Model", "text", "", help="Blank = server default (OLLAMA_MODEL / OPENROUTER_MODEL / BEDROCK_MODEL_ID)"),
               Field_("min_confidence", "Minimum LLM confidence to accept", "number", 0.7),
               Field_("on_error", "If the LLM is unavailable", "select", "disagree", options=["disagree"],
                      help="An unavailable LLM always sends the claim to a human")],

@@ -1,0 +1,76 @@
+# Deploy to AWS (infra/aws-ecs). Run by hand from the Actions tab; nothing runs on push.
+# It needs a GitHub environment named staging or production with these variables (not secrets: there are no keys):
+#   AWS_REGION, AWS_DEPLOY_ROLE_ARN, ECS_CLUSTER, ECR_API, ECR_WEB   (from `terraform output`)
+# Give the production environment required reviewers, so a production deploy waits for an approval.
+name: deploy-aws
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: staging or production
+        type: choice
+        options: [staging, production]
+        default: staging
+
+permissions:
+  contents: read
+  id-token: write   # GitHub OIDC -> the deploy role; no AWS keys are stored
+
+concurrency:
+  group: deploy-aws-${{ inputs.environment }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    env:
+      TAG: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Build and push the images
+        run: |
+          docker build -f ml/Dockerfile -t "${{ vars.ECR_API }}:$TAG" .
+          docker build -f web/Dockerfile -t "${{ vars.ECR_WEB }}:$TAG" .
+          docker push "${{ vars.ECR_API }}:$TAG"
+          docker push "${{ vars.ECR_WEB }}:$TAG"
+
+      - name: Stop on a critical finding in either image
+        run: |
+          for repo in "${{ vars.ECR_API }}" "${{ vars.ECR_WEB }}"; do
+            name="${repo#*/}"
+            aws ecr wait image-scan-complete --repository-name "$name" --image-id imageTag="$TAG"
+            critical=$(aws ecr describe-image-scan-findings --repository-name "$name" --image-id imageTag="$TAG" \
+              --query 'imageScanFindings.findingSeverityCounts.CRITICAL' --output text)
+            echo "$name: critical findings: $critical"
+            if [ "$critical" != "None" ] && [ "$critical" != "0" ]; then exit 1; fi
+          done
+
+      - name: Roll the services to the new images
+        run: |
+          roll() {   # service, container, image
+            td=$(aws ecs describe-services --cluster "${{ vars.ECS_CLUSTER }}" --services "$1" \
+                   --query 'services[0].taskDefinition' --output text)
+            aws ecs describe-task-definition --task-definition "$td" --query taskDefinition > td.json
+            jq --arg c "$2" --arg img "$3" '
+              .containerDefinitions |= map(if .name == $c then .image = $img else . end)
+              | {family, taskRoleArn, executionRoleArn, networkMode, containerDefinitions, volumes,
+                 requiresCompatibilities, cpu, memory, runtimePlatform}' td.json > new.json
+            arn=$(aws ecs register-task-definition --cli-input-json file://new.json \
+                    --query 'taskDefinition.taskDefinitionArn' --output text)
+            aws ecs update-service --cluster "${{ vars.ECS_CLUSTER }}" --service "$1" --task-definition "$arn" > /dev/null
+            echo "$1 -> $arn"
+          }
+          roll api api "${{ vars.ECR_API }}:$TAG"
+          roll web web "${{ vars.ECR_WEB }}:$TAG"
+          aws ecs wait services-stable --cluster "${{ vars.ECS_CLUSTER }}" --services api web

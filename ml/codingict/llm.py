@@ -1,17 +1,20 @@
 """LLM providers for the "cognitive" steps: OpenRouter (hosted models) and Ollama (local models).
 
 Configuration (environment variables, read at call time):
-  CODINGICT_LLM_PROVIDER   openrouter | ollama | none        (default: none)
+  CODINGICT_LLM_PROVIDER   openrouter | ollama | bedrock | none   (default: none)
   OPENROUTER_API_KEY       required for openrouter
   OPENROUTER_MODEL         e.g. "meta-llama/llama-3.3-70b-instruct" (any OpenRouter model id)
   OPENROUTER_BASE_URL      default https://openrouter.ai/api/v1
   OLLAMA_BASE_URL          default http://127.0.0.1:11434
   OLLAMA_MODEL             e.g. "llama3.1:8b"
+  BEDROCK_MODEL_ID         required for bedrock: a model or inference-profile id enabled in the account
+  AWS_REGION               the Bedrock region (on AWS this is set for the task); credentials come from the task role
 
 Privacy: OpenRouter sends note text to a third party. Names, IDs, dates, phones, emails, addresses and ages over
 89 are taken out first (deid.py), but that is pattern matching, not a guarantee: use it only with de-identified
 notes, or under a BAA with every provider involved. Ollama runs
-inside your own environment, so PHI stays put.
+inside your own environment, so PHI stays put. Amazon Bedrock runs in your own AWS account and region: it is
+HIPAA-eligible once the AWS Business Associate Addendum is accepted, and the same details are still held back.
 
 The LLM never bills on its own. It is a second opinion: when it disagrees with
 the pipeline, the flow sends the encounter to a human coder.
@@ -47,6 +50,9 @@ class LLMSettings:
         if prov == "ollama":
             return cls(prov, model or os.environ.get("OLLAMA_MODEL", "llama3.1:8b"),
                        os.environ.get("OLLAMA_BASE_URL", "http://127.0.0.1:11434"))
+        if prov == "bedrock":
+            return cls(prov, model or os.environ.get("BEDROCK_MODEL_ID", ""),
+                       os.environ.get("AWS_REGION") or os.environ.get("AWS_DEFAULT_REGION", ""))
         return cls("none")
 
     @property
@@ -56,6 +62,8 @@ class LLMSettings:
             return bool(os.environ.get("OPENROUTER_API_KEY"))
         if self.provider == "ollama":
             return bool(os.environ.get("OLLAMA_BASE_URL")) or os.environ.get("CODINGICT_LLM_PROVIDER", "").lower() == "ollama"
+        if self.provider == "bedrock":
+            return bool(self.model and self.base_url)
         return False
 
     def public(self) -> dict:
@@ -121,7 +129,41 @@ def _chat(messages: list[dict], settings: LLMSettings, json_mode: bool) -> str:
             return data["message"]["content"]
         except KeyError as e:
             raise LLMError(f"unexpected Ollama response: {str(data)[:300]}") from e
-    raise LLMError("No LLM provider configured (set CODINGICT_LLM_PROVIDER to openrouter or ollama)")
+    if settings.provider == "bedrock":
+        return _bedrock(messages, settings)
+    raise LLMError("No LLM provider configured (set CODINGICT_LLM_PROVIDER to openrouter, ollama or bedrock)")
+
+
+def _bedrock_client(region: str, timeout: float):
+    """A Bedrock runtime client. Credentials come from boto3's usual chain: the ECS task role on AWS."""
+    try:
+        import boto3
+        from botocore.config import Config
+    except ImportError as e:
+        raise LLMError("boto3 is not installed (pip install '.[aws]')") from e
+    return boto3.client("bedrock-runtime", region_name=region,
+                        config=Config(read_timeout=timeout, connect_timeout=10, retries={"max_attempts": 2}))
+
+
+def _bedrock(messages: list[dict], settings: LLMSettings, client=None) -> str:
+    """One Converse call. System messages go in `system`; the rest alternate user and assistant."""
+    if not settings.ready:
+        raise LLMError("Bedrock needs BEDROCK_MODEL_ID and AWS_REGION")
+    system = [{"text": m["content"]} for m in messages if m.get("role") == "system"]
+    turns = [{"role": m["role"], "content": [{"text": m["content"]}]} for m in messages if m.get("role") in ("user", "assistant")]
+    req = {"modelId": settings.model, "messages": turns, "inferenceConfig": {"temperature": settings.temperature}}
+    if system:
+        req["system"] = system
+    try:
+        data = (client or _bedrock_client(settings.base_url, settings.timeout)).converse(**req)
+    except LLMError:
+        raise
+    except Exception as e:  # botocore errors: access denied, throttling, a model not enabled in the account
+        raise LLMError(f"Bedrock call failed: {type(e).__name__}: {str(e)[:300]}") from e
+    try:
+        return "".join(part.get("text", "") for part in data["output"]["message"]["content"])
+    except (KeyError, TypeError) as e:
+        raise LLMError(f"unexpected Bedrock response: {str(data)[:300]}") from e
 
 
 def _parse_json(text: str) -> dict:

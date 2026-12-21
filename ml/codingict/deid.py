@@ -149,7 +149,7 @@ def enabled(provider: str) -> bool:
         return True
     if v in ("off", "0", "false", "no"):
         return False
-    return provider == "openrouter"
+    return provider in ("openrouter", "bedrock")
 
 
 @dataclass
