@@ -87,7 +87,8 @@ def one_at_a_time(root, data: bytes):
                 del _SAME[mark]
 
 
-def _take_in(data: bytes, filename: str, actor: str, expect: str | None, engine: str, assemble: bool) -> dict:
+def _take_in(data: bytes, filename: str, actor: str, expect: str | None, engine: str, assemble: bool,
+             target: str | None = None, confirm: bool = False, ask: bool = False) -> dict:
     """A person's upload: refuse what was erased, check and read the file, record the reading, and file it in its
     patient's case when asked. Blocking, and a scan can take a minute to read, so it runs on a worker thread."""
     from .api import ws
@@ -98,7 +99,7 @@ def _take_in(data: bytes, filename: str, actor: str, expect: str | None, engine:
         ext = extractions().record(out, filename, actor)
         out["extraction"] = {"sha256": ext["sha256"], "version": ext["version"], "id": ext["id"]}
         if assemble:
-            out["assembly"] = _assemble(out, filename)
+            out["assembly"] = _assemble(out, filename, target=target, confirm=confirm, ask=ask, actor=actor)
             if out["assembly"]["needs_person"]:
                 out["route"] = "human_review"
                 out["reasons"] = out["reasons"] + out["assembly"]["reasons"]
@@ -107,9 +108,14 @@ def _take_in(data: bytes, filename: str, actor: str, expect: str | None, engine:
 
 @router.post("/document")
 async def document(request: Request, filename: str = "", expect: str | None = None, engine: str = "auto",
-                   assemble: bool = False, x_file_name: str | None = Header(default=None)) -> dict:
+                   assemble: bool = False, case_id: str | None = None, confirm: bool = False, ask: bool = False,
+                   x_file_name: str | None = Header(default=None)) -> dict:
     """The file is the body. Its name comes in the X-File-Name header, percent-encoded, so that it is in no address
     and no request log; `?filename=` is still read for callers that send it there.
+
+    With assemble: `case_id` files it in that case (the uploader chose it; a file naming another patient waits for
+    `confirm=true`); `ask=true` files it only on an ABHA or hospital-ID match and otherwise returns the likely cases
+    for the uploader to choose (POST /ingest/cases/{cid}/documents, or /ingest/cases/new).
 
     The file is read on a worker thread (`reading`), never on the event loop: while a scan is being read the server
     answers everything else."""
@@ -123,7 +129,11 @@ async def document(request: Request, filename: str = "", expect: str | None = No
         raise HTTPException(422, str(e)) from None
     actor = (request.headers.get("x-user-email") or "local-user").lower()
     try:
-        return await reading(_take_in, data, filename, actor, expect, engine, assemble)
+        from functools import partial
+        return await reading(partial(_take_in, target=case_id, confirm=confirm, ask=ask),
+                             data, filename, actor, expect, engine, assemble)
+    except LookupError as e:
+        raise HTTPException(404, str(e)) from None
     except Erased as e:
         raise HTTPException(409, str(e)) from None
     except Rejected as e:
@@ -208,13 +218,61 @@ def _cases():
     return Cases(ws().root / "cases.sqlite")
 
 
-def _assemble(out: dict, filename: str, sender: str | None = None) -> dict:
+def _case_ident(c: dict) -> dict:
+    return {"name": c.get("patient"), "name_key": c.get("name_key"), "hospital_id": c.get("hospital_id"),
+            "abha": c.get("abha"), "admission": c.get("admission")}
+
+
+def _public(ident: dict) -> dict:
+    return {k: ident.get(k) for k in ("name", "hospital_id", "abha", "admission")}
+
+
+def _file_into(out: dict, filename: str, target: str, confirm: bool, actor: str) -> dict:
+    """The uploader named the case. A file that reads as another patient's is held until they confirm."""
+    from .ingest.assemble import identity
+    from .ingest.bundle import differs
+    cases = _cases()
+    case = cases.get(target)                                  # LookupError -> 404
+    own = identity(out["text"])
+    doc = {"sha256": out["file"]["sha256"], "filename": filename or "upload", "type": out["class"]["label"], "pages": None}
+    other = differs(own, _case_ident(case))
+    if other and not confirm:
+        return {"needs_confirm": True, "case_id": target, "patient": case.get("patient"), "conflict": other,
+                "document": doc, "identity": _public(own), "segments": [], "needs_person": True,
+                "reasons": [f"this file names {other}; confirm before adding it to {case.get('patient') or target}"]}
+    how = f"added to this case by {actor}" + (f", although it names {other}" if other else "")
+    r = cases.attach_to(target, doc, own, how)
+    if other and not r["duplicate"]:
+        c = cases.get(target)
+        c["flags"].append(f"{doc['filename']}: names {other}; added by {actor} after a warning. Check before coding.")
+        with cases.lock, cases.db.transaction() as tx:
+            cases._save(c, tx)
+    reasons = [f"this file is already in case {r['case']['id']}; it was not added again"] if r["duplicate"] else []
+    return {"segments": [{"case_id": r["case"]["id"], "patient": r["case"].get("patient"), "pages": [1], "how": r["how"],
+                          "duplicate": r["duplicate"], "conflict": bool(other), "new": False}],
+            "reasons": reasons, "needs_person": bool(reasons or other)}
+
+
+def _assemble(out: dict, filename: str, sender: str | None = None, target: str | None = None, confirm: bool = False,
+              ask: bool = False, actor: str = "intake") -> dict:
     """Attach each patient's pages to the right case; one upload can hold several patients. `sender` is the system
-    that posted the file (inbound_api.py): it is kept with the document, and it is the actor in the case registry."""
+    that posted the file (inbound_api.py): it is kept with the document, and it is the actor in the case registry.
+    `target` and `ask` are for a person uploading on the Cases page (see `document`)."""
     from .ingest.assemble import identity, page_texts, split
+    if target:
+        return _file_into(out, filename, target, confirm, actor)
     pages = page_texts(out["text"], out["layout"]["blocks"])
     segs = split(pages) if len(pages) > 1 else [{"pages": [1], "identity": identity(out["text"])}]
     cases = _cases()
+    if ask and len(segs) == 1 and not cases.strong_match(segs[0]["identity"]):
+        ident = segs[0]["identity"]
+        doc = {"sha256": out["file"]["sha256"], "filename": filename or "upload", "type": out["class"]["label"]}
+        known = ident.get("name") or ident.get("hospital_id") or ident.get("abha")
+        return {"needs_choice": True, "document": doc, "identity": _public(ident), "suggestions": cases.suggest(ident),
+                "segments": [], "needs_person": True,
+                "reasons": [("this file names " + ", ".join(v for v in (ident.get("name"), ident.get("hospital_id")) if v)
+                             + " but no case has that hospital ID or ABHA number") if known else
+                            "no patient name or ID could be read in this file", "choose the patient it belongs to"]}
     results, reasons = [], []
     for s in segs:
         doc = {"sha256": out["file"]["sha256"], "filename": filename or "upload", "type": out["class"]["label"],
@@ -251,6 +309,61 @@ def case_one(cid: str) -> dict:
 class Move(BaseModel):
     sha256: str = Field(min_length=16, max_length=64)
     to: str = Field(min_length=3, max_length=40)
+
+
+class FileDoc(BaseModel):
+    sha256: str = Field(min_length=64, max_length=64, pattern="^[0-9a-f]{64}$")
+    confirm: bool = False
+
+
+def _held(sha256: str) -> tuple[dict, dict]:
+    """The document as it was read and recorded at upload (doc fields, identity); refuses an unknown or erased one."""
+    from .ingest.assemble import identity
+    try:
+        ext = extractions().summary(sha256)
+    except LookupError:
+        raise HTTPException(404, "no document with that fingerprint was uploaded here") from None
+    if ext.get("erased") or not ext.get("current"):
+        raise HTTPException(409, "that document was erased from this workspace")
+    cur = ext["current"]
+    doc = {"sha256": sha256, "filename": cur.get("filename") or "upload", "type": (cur.get("class") or {}).get("label"),
+           "pages": None}
+    return doc, identity(cur.get("text") or "")
+
+
+@router.post("/cases/{cid}/documents")
+def case_add(cid: str, body: FileDoc, x_user_email: str | None = Header(default=None)) -> dict:
+    """File an uploaded document in this case: the uploader's choice, recorded as theirs."""
+    from .ingest.bundle import differs
+    actor = (x_user_email or "local-user").lower()
+    doc, own = _held(body.sha256)
+    cases = _cases()
+    try:
+        case = cases.get(cid)
+    except LookupError as e:
+        raise HTTPException(404, str(e)) from None
+    other = differs(own, _case_ident(case))
+    if other and not body.confirm:
+        raise HTTPException(409, f"This file names {other}. Confirm to add it to {case.get('patient') or cid} anyway.")
+    r = cases.attach_to(cid, doc, own, f"chosen by {actor}" + (f", although it names {other}" if other else ""))
+    if other and not r["duplicate"]:
+        c = cases.get(cid)
+        c["flags"].append(f"{doc['filename']}: names {other}; filed here by {actor} after a warning. Check before coding.")
+        with cases.lock, cases.db.transaction() as tx:
+            cases._save(c, tx)
+    return {"case_id": r["case"]["id"], "duplicate": r["duplicate"], "how": r["how"]}
+
+
+@router.post("/cases/new")
+def case_new(body: FileDoc, x_user_email: str | None = Header(default=None)) -> dict:
+    """Open a new case for an uploaded document: the uploader says it is a patient with no case yet."""
+    actor = (x_user_email or "local-user").lower()
+    doc, own = _held(body.sha256)
+    r = _cases().open_new(doc, own, f"new case opened by {actor}")
+    if r["new"]:
+        from .case_registry import attach_intake
+        attach_intake(r["case"]["id"], own, actor)
+    return {"case_id": r["case"]["id"], "duplicate": r["duplicate"], "how": r["how"]}
 
 
 @router.post("/cases/{cid}/move")
