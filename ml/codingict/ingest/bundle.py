@@ -164,6 +164,67 @@ def _first(rx: re.Pattern, text: str) -> dt.date | None:
     return None
 
 
+# --------------------------------------------------------------------------- room rent and the approved amount
+_MONEY = r"(?:rs\.?|₹|inr)?\s*(\d[\d,]*(?:\.\d{1,2})?)"
+_LIMIT = re.compile(r"(?:room\s*(?:rent|charges?)[^\n]{0,60}?(?:limit|capping|capped|cap\b|eligib\w*|up\s*to|max(?:imum)?|"
+                    r"not\s+exceeding)|(?:eligible|entitled|allowed|admissible)\s+room\s*(?:rent|charges?))[^\n\d]{0,25}"
+                    + _MONEY, re.I)
+_APPROVED = re.compile(r"(?:approved|authori[sz]ed|sanctioned)\s+amount\s*[:\-]?\s*" + _MONEY, re.I)
+_PENDING = re.compile(r"enhancement[^\n]{0,80}\bpending\b|\bpending\b[^\n]{0,40}enhancement", re.I)
+_ROOM_LINE = re.compile(r"room\s*rent|room\s*charges?|bed\s*charges?|ward\s*charges?", re.I)
+_NOT_ROOM = re.compile(r"\b(icu|iccu|nicu|picu|hdu|nursing)\b", re.I)
+_DAYS_IN = re.compile(r"\b(\d{1,3})\s*(?:days?|nights?)\b", re.I)
+
+
+def _num(s: str) -> float:
+    return float(s.replace(",", ""))
+
+
+def room_limit(texts: list[str]) -> float | None:
+    """The room rent a day the insurer allows, as a pre-authorisation or policy states it ("room rent limit 4,000
+    per day"). A limit stated as a share of the sum insured is not worked out here."""
+    for t in texts:
+        for m in _LIMIT.finditer(t or ""):
+            after = (t[m.end():m.end() + 6] or "").lstrip()
+            if after.startswith("%"):
+                continue
+            v = _num(m.group(1))
+            if v >= 100:
+                return v
+    return None
+
+
+def approved_amount(texts: list[str]) -> float | None:
+    for t in texts:
+        m = _APPROVED.search(t or "")
+        if m:
+            return _num(m.group(1))
+    return None
+
+
+def room_rent(items: list[dict], stay_days: int | None) -> dict | None:
+    """Room rent a day from the bill's room lines (not ICU or nursing): the rate a line states as quantity and rate
+    columns, else its amount over the days it names, else over the nights of the stay."""
+    rates = []
+    for it in items or []:
+        desc, amt = it.get("description") or "", float(it.get("amount") or 0)
+        if not _ROOM_LINE.search(desc) or _NOT_ROOM.search(desc) or amt <= 0:
+            continue
+        cols = [_num(c) for c in re.findall(r"(?<![\w.])(\d[\d,]*(?:\.\d{1,2})?)(?![\w.])", desc.split("|", 1)[1])] \
+            if "|" in desc else []
+        if len(cols) >= 2 and cols[-2] >= 1 and abs(cols[-2] * cols[-1] - amt) <= 1:
+            rates.append((cols[-1], int(cols[-2]), desc.split("|")[0].strip()))
+            continue
+        m = _DAYS_IN.search(desc)
+        days = int(m.group(1)) if m else stay_days
+        if days:
+            rates.append((round(amt / days, 2), days, desc.split("|")[0].strip()))
+    if not rates:
+        return None
+    per_day, days, line = max(rates)
+    return {"per_day": per_day, "days": days, "line": line}
+
+
 # --------------------------------------------------------------------------- the report
 def report(entries: list[dict], skipped: list[dict], patient: dict) -> dict:
     """entries: one per file read or refused: {name, type?, reasons[], refused?, other_patient?, duplicate?,
@@ -214,7 +275,34 @@ def report(entries: list[dict], skipped: list[dict], patient: dict) -> dict:
         fix.append({"file": None, "issue": f"discharge ({max(dischs).isoformat()}) is before admission "
                     f"({min(admits).isoformat()})"})
 
+    # Money the insurer is likely to hold back: room rent above the pre-authorised limit, and a bill above the
+    # approved amount. Advice for the desk before discharge; the insurer's own rules decide.
+    money = []
+    texts = [e.get("text", "") for e in mine]
+    bills = [e["bill"] for e in mine if e.get("type") == "invoice" and e.get("bill")]
+    stay = (max(dischs) - min(admits)).days if admits and dischs and max(dischs) >= min(admits) else None
+    limit = room_limit([e.get("text", "") for e in mine if e.get("type") in ("authorisation", "policy")] + texts)
+    room = room_rent([it for b in bills for it in b.get("items") or []], max(stay, 1) if stay is not None else None)
+    if limit and room and room["per_day"] > limit + 0.5:
+        over = (room["per_day"] - limit) * room["days"]
+        share = 1 - limit / room["per_day"]
+        money.append({"kind": "room_rent", "limit": limit, "billed_per_day": room["per_day"], "days": room["days"],
+                      "excess": round(over, 2), "proportion": round(share, 4)})
+        check.append({"file": None, "issue": f"room rent {room['per_day']:,.0f} a day is above the pre-authorised limit of "
+                      f"{limit:,.0f} a day: about {over:,.0f} over {room['days']} days may be disallowed, and a policy with "
+                      f"proportionate deduction may cut room-linked charges (consultation, nursing, procedures) by about "
+                      f"{share:.0%} as well"})
+    approved = approved_amount([e.get("text", "") for e in mine if e.get("type") == "authorisation"])
+    billed = max((b.get("bill_total") or 0 for b in bills), default=0)
+    if approved and billed > approved + 0.5:
+        pending = any(_PENDING.search(t or "") for t in texts)
+        money.append({"kind": "over_approved", "approved": approved, "bill_total": billed, "gap": round(billed - approved, 2),
+                      "enhancement_pending": pending})
+        check.append({"file": None, "issue": f"bill total {billed:,.0f} is {billed - approved:,.0f} above the approved "
+                      f"amount {approved:,.0f}" + ("; an enhancement is pending, so wait for it before discharge"
+                                                   if pending else "; ask the insurer for an enhancement before discharge")})
+
     return {"status": "needs_fixing" if fix else ("check" if check else "ready"), "needs_fixing": fix, "check": check,
-            "documents": dict(types), "missing": missing, "expected_missing": expected_missing,
+            "money": money, "documents": dict(types), "missing": missing, "expected_missing": expected_missing,
             "admission": min(admits).isoformat() if admits else None,
             "discharge": max(dischs).isoformat() if dischs else None}
