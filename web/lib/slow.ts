@@ -9,7 +9,7 @@ const minutes = Math.max(5, Math.min(120, Number(process.env.UPLOAD_WAIT_MINUTES
 const patient = new Agent({ headersTimeout: minutes * 60_000, bodyTimeout: minutes * 60_000, connectTimeout: 30_000 });
 
 // The API addresses that read files or batches, and so may take longer than five minutes.
-export const SLOW_PATHS = ["ingest/document", "intake/document", "intake/csv", "intake/sas", "intake/bill", "inbound/files",
+export const SLOW_PATHS = ["ingest/document", "ingest/bundle", "intake/document", "intake/csv", "intake/sas", "intake/bill", "inbound/files",
   "inbound/documents"];
 
 export function isSlow(method: string, target: string): boolean {

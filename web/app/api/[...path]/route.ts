@@ -11,7 +11,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { auth, AUTH_DISABLED } from "@/auth";
 import { BACKEND, backendHeaders } from "@/lib/backend";
 import { readBody } from "@/lib/body";
-import { FILE_NAME_HEADER, MAX_UPLOAD } from "@/lib/limits";
+import { FILE_NAME_HEADER, MAX_BUNDLE, MAX_UPLOAD } from "@/lib/limits";
 import { isSlow, slowFetch } from "@/lib/slow";
 
 type Ctx = { params: Promise<{ path: string[] }> };
@@ -34,7 +34,8 @@ async function forward(req: NextRequest, ctx: Ctx, session: Session | null) {
   // below what Next.js keeps of a body that a file which lost its end on the way is refused too (lib/body.ts).
   let body: BodyInit | undefined;
   if (!["GET", "HEAD"].includes(req.method)) {
-    const read = await readBody(req, MAX_UPLOAD, "The file is too large.");
+    const limit = target === "ingest/bundle" ? MAX_BUNDLE : MAX_UPLOAD;      // a patient's whole zip, or one file
+    const read = await readBody(req, limit, "The file is too large.");
     if (!read.ok) return NextResponse.json({ detail: read.detail }, { status: read.status });
     body = read.bytes as BodyInit;
   }

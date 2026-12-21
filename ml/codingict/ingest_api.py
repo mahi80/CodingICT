@@ -136,6 +136,72 @@ async def document(request: Request, filename: str = "", expect: str | None = No
         raise HTTPException(422, str(e))
 
 
+@router.post("/bundle")
+async def bundle(request: Request, engine: str = "auto", x_file_name: str | None = Header(default=None)) -> dict:
+    """One patient's documents as one zip (ingest/bundle.py). Each file is read like a single upload, one after
+    another; all of this patient's files go into one case; the answer is per file plus one data-quality report."""
+    from .ingest.bundle import MAX_BUNDLE_BYTES, BundleError, unpack
+    from .intake import upload_name
+    data = await request.body()
+    if len(data) > MAX_BUNDLE_BYTES:
+        raise HTTPException(413, f"The zip is larger than {MAX_BUNDLE_BYTES // (1024 * 1024)} MB.")
+    try:
+        zipname = upload_name(x_file_name, "")
+        files, skipped = unpack(data)
+    except (BundleError, IntakeError) as e:
+        raise HTTPException(422, str(e)) from None
+    actor = (request.headers.get("x-user-email") or "local-user").lower()
+    read: list[tuple[str, dict]] = []
+    entries: list[dict] = []
+    for name, body in files:
+        try:
+            read.append((name, await reading(_take_in, body, name, actor, None, engine, False)))
+        except (Erased, Rejected, IntakeError, ValueError) as e:
+            entries.append({"name": name, "refused": str(e)})
+        except LLMError as e:
+            entries.append({"name": name, "refused": f"the reading service is unavailable ({e})"})
+    return await reading(_file_bundle, zipname, read, entries, skipped)
+
+
+def _file_bundle(zipname: str, read: list[tuple[str, dict]], entries: list[dict], skipped: list[dict]) -> dict:
+    """Decide the bundle's patient, file every document, and write the report. Blocking (database): worker thread."""
+    from .case_registry import attach_intake
+    from .ingest.assemble import identity
+    from .ingest.bundle import _known, bundle_identity, differs, report
+    idents = {name: identity(out["text"]) for name, out in read}
+    patient = bundle_identity(list(idents.values()))
+    cases = _cases()
+    case_id = None
+    for name, out in read:
+        own = idents[name]
+        doc = {"sha256": out["file"]["sha256"], "filename": name, "type": out["class"]["label"], "pages": None,
+               "bundle": zipname or "bundle.zip"}
+        other = differs(own, patient)
+        e = {"name": name, "type": out["class"]["label"], "reasons": out["reasons"], "text": out["text"],
+             "bill": (out.get("record") or {}).get("bill"), "sha256": out["file"]["sha256"]}
+        if other:
+            r = cases.attach(doc, own)
+            e["other_patient"] = other
+        else:
+            ident = {**patient, **{k: v for k, v in own.items() if v}}
+            if case_id is None:
+                r = cases.attach(doc, ident if _known(ident) else own)
+                case_id = r["case"]["id"]
+            else:
+                r = cases.attach_to(case_id, doc, ident, "same patient bundle")
+            e["no_identity"] = not _known(own)
+        e.update(case_id=r["case"]["id"], duplicate=r["duplicate"], how=r["how"])
+        if r.get("new"):
+            e["canonical_case_id"] = attach_intake(r["case"]["id"], own if other else patient, "intake")
+        entries.append(e)
+    rep = report(entries, skipped, patient)
+    order = {n: i for i, (n, _) in enumerate(read)}
+    files = sorted(({k: v for k, v in e.items() if k not in ("text", "bill")} for e in entries),
+                   key=lambda e: order.get(e["name"], len(order)))
+    return {"bundle": zipname or "bundle.zip", "case_id": case_id, "patient": {k: patient.get(k) for k in
+            ("name", "hospital_id", "abha", "admission")}, "files": files, "skipped": skipped, "report": rep}
+
+
 def _cases():
     from .api import ws
     from .ingest.assemble import Cases
