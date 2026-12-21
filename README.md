@@ -157,6 +157,11 @@ npm install && npm run dev                            # http://localhost:3000
 
 Or `docker compose up` (set `AUTH_SECRET`, and the sign-in variables below, in your shell or a `.env` file).
 
+**Keys and settings:** [`ml/.env.example`](ml/.env.example) lists every key the API reads and
+[`web/.env.example`](web/.env.example) every key the web app reads, each marked `[SECRET]`, `[REQUIRED]` or `[OPTIONAL]`,
+with where its value comes from. Only these examples are committed; real `.env` files are git-ignored. Deployed values
+live in the Render dashboard (or AWS Secrets Manager, `infra/aws-ecs`).
+
 Tests: `cd ml && pytest` (rules, MDM, pipeline, LangGraph pause/resume, flow validation, GRPO, LLM routing with a fake model, sign-in approval, backend token, the blueprint's Appendix B safety scenarios, claim edits with effective dates and replay, shadow mode, and several request threads at once). `cd web && npm run typecheck && npm run build`.
 
 ## Train on your own data

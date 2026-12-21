@@ -29,8 +29,14 @@ artifacts/autolearn.json
 artifacts/market.json
 artifacts/cases.sqlite*
 artifacts/tpa.sqlite*
+# Real settings files hold secrets; only the documented examples are committed
+.env
+.env.*
 web/.env*
+ml/.env*
+!.env.example
 !web/.env.example
+!ml/.env.example
 
 # licensed or third-party terms: never commit
 data/reference/rxnorm/
