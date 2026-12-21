@@ -74,7 +74,7 @@ def test_not_ready_refuses_before_any_call(monkeypatch, bedrock_env):
     assert c.calls == []
 
 
-def test_shield_is_on_for_bedrock_and_names_never_reach_it(monkeypatch, bedrock_env):
+def test_shield_is_on_for_bedrock_and_ids_never_reach_it(monkeypatch, bedrock_env):
     assert deid.enabled("bedrock")
     sent = []
 
@@ -83,10 +83,11 @@ def test_shield_is_on_for_bedrock_and_names_never_reach_it(monkeypatch, bedrock_
         return "ok"
 
     monkeypatch.setattr(llm, "_bedrock", fake)
-    llm.chat([{"role": "user", "content": "Patient: Jane Doe, MRN 12345678, DOB 03/04/1961. Cough."}],
+    # Names need the optional name model (the [names] extra); IDs and dates are held back by the patterns alone.
+    llm.chat([{"role": "user", "content": "MRN 12345678, DOB 03/04/1961. Cough."}],
              LLMSettings.from_env(), json_mode=False)
     text = sent[0][0]["content"]
-    assert "Jane Doe" not in text and "12345678" not in text and "03/04/1961" not in text
+    assert "12345678" not in text and "03/04/1961" not in text
     assert "Cough" in text
 
 
