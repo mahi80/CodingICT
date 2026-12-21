@@ -116,13 +116,29 @@ def bundle_identity(idents: list[dict]) -> dict:
     return out
 
 
+def similar_names(a: str | None, b: str | None) -> bool:
+    """The same person written two ways: an initial for a middle name ("ramesh c joshi"), a name left out, a small
+    spelling slip. First and last names must still agree."""
+    if not a or not b:
+        return False
+    if a == b:
+        return True
+    from difflib import SequenceMatcher
+    ta, tb = a.split(), b.split()
+    if ta[0] == tb[0] and ta[-1] == tb[-1]:
+        mid_a, mid_b = ta[1:-1], tb[1:-1]
+        if not mid_a or not mid_b or all(any(y.startswith(x) or x.startswith(y) for y in mid_b) for x in mid_a):
+            return True
+    return SequenceMatcher(None, a, b).ratio() >= 0.9
+
+
 def differs(ident: dict, patient: dict) -> str | None:
     """Why a file's own identity is another patient's, or None when it is (or may be) this bundle's patient."""
     if ident.get("abha") and patient.get("abha") and ident["abha"] != patient["abha"]:
         return f"ABHA number {ident['abha']}, not {patient['abha']}"
     if ident.get("hospital_id") and patient.get("hospital_id") and hid_key(ident["hospital_id"]) != hid_key(patient["hospital_id"]):
         return f"hospital ID {ident['hospital_id']}, not {patient['hospital_id']}"
-    if ident.get("name_key") and patient.get("name_key") and ident["name_key"] != patient["name_key"] \
+    if ident.get("name_key") and patient.get("name_key") and not similar_names(ident["name_key"], patient["name_key"]) \
             and not (ident.get("abha") and ident["abha"] == patient.get("abha")) \
             and not (ident.get("hospital_id") and hid_key(ident["hospital_id"]) == hid_key(patient.get("hospital_id"))):
         return f"patient name '{ident.get('name')}', not '{patient.get('name')}'"
