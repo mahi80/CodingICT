@@ -15,11 +15,13 @@ export function backendHeaders(extra: Record<string, string> = {}): Record<strin
 export type Access = { status: "pending" | "approved" | "denied"; admin: boolean };
 
 /** Record a sign-in (or re-check one) and return what the backend says this person may do. */
-export async function recordLogin(email: string, name?: string | null, provider?: string, emailVerified = false): Promise<Access> {
+export async function recordLogin(email: string, name?: string | null, provider?: string, emailVerified = false,
+                                  msTenant: string | null = null): Promise<Access> {
   const r = await fetch(`${BACKEND}/auth/users/login`, {
     method: "POST",
     headers: backendHeaders({ "content-type": "application/json" }),
-    body: JSON.stringify({ email, name: name ?? null, provider: provider ?? null, email_verified: emailVerified }),
+    body: JSON.stringify({ email, name: name ?? null, provider: provider ?? null, email_verified: emailVerified,
+                          ms_tenant: msTenant }),
     cache: "no-store",
   });
   if (!r.ok) throw new Error(`backend ${r.status}`);
