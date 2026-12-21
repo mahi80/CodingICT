@@ -19,8 +19,58 @@ const CONCEPT_MODELS: Record<string, string> = {
   automl_ensemble: "AutoML ensemble",
 };
 
+type Desk = {
+  claims: number; cashless: number; reimbursement: number;
+  preauth_decision_minutes: { n: number; median: number | null; p90: number | null };
+  bill_to_settlement_hours: { n: number; median: number | null; p90: number | null };
+  within_irdai_limit_pct: number | null; query_rate_pct: number | null; denial_rate_pct: number | null;
+  enhancement_rate_pct: number | null; payment_failure_pct: number | null; payments: number;
+};
+const num = (v: number | null, unit = "") => (v === null || v === undefined ? "–" : `${v}${unit}`);
+
+// India: there is no coding model trained on WHO ICD-10 charts yet, so the coding report below is the US model's,
+// shown only as how measurement works. What India does measure today is the claims desk, from its own events.
+function IndiaMeasures() {
+  const [d, setD] = useState<Desk | null>(null);
+  useEffect(() => { fetch("/api/tpa/metrics", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).then(setD).catch(() => null); }, []);
+  return (
+    <div className="grid" style={{ gap: 16, marginBottom: 24 }}>
+      <div className="card" style={{ borderColor: "var(--warning)" }}>
+        <h2 style={{ marginTop: 0 }}>India: what is measured</h2>
+        <p className="small" style={{ margin: 0 }}>
+          <b>Coding (WHO ICD-10): not measured yet.</b> No hospital&apos;s coded charts have been loaded, so there is no India
+          coding model to score. In a pilot, the hospital&apos;s coders review claims for a few weeks in shadow mode; that gives
+          the labelled charts, and this page then shows the same report for the India model: share auto-coded, accuracy of
+          what was auto-coded, by specialty. Until then, the report further down is the <b>US model (ICD-10-CM, synthetic
+          notes)</b>, shown only to explain how every model is measured.
+        </p>
+      </div>
+      <div className="card">
+        <h2 style={{ marginTop: 0 }}>Claims desk (this market, from its own claim events)</h2>
+        {!d ? <div className="muted small">Loading…</div> : d.claims === 0 ? <div className="muted small">No cashless or reimbursement claims yet.</div> : (
+          <>
+            <div className="grid g4">
+              <div className="card stat"><div className="v">{num(d.within_irdai_limit_pct, "%")}</div><div className="l">Decided within the IRDAI time limits</div></div>
+              <div className="card stat"><div className="v">{num(d.preauth_decision_minutes.median, " min")}</div><div className="l">Pre-auth decision, median (n={d.preauth_decision_minutes.n})</div></div>
+              <div className="card stat"><div className="v">{num(d.bill_to_settlement_hours.median, " h")}</div><div className="l">Final bill to settlement, median (n={d.bill_to_settlement_hours.n})</div></div>
+              <div className="card stat"><div className="v">{num(d.query_rate_pct, "%")}</div><div className="l">Claims with a query</div></div>
+            </div>
+            <div className="muted small" style={{ marginTop: 8 }}>
+              {d.claims} claims ({d.cashless} cashless, {d.reimbursement} reimbursement) · denied {num(d.denial_rate_pct, "%")} ·
+              enhancement asked {num(d.enhancement_rate_pct, "%")} · payment failures {num(d.payment_failure_pct, "%")} of {d.payments}.
+              Synthetic demo claims count like any other: these are operating measures of this desk, not benchmarks.
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function Metrics() {
   const params = useSearchParams();
+  const [market, setMarket] = useState<string | null>(null);
+  useEffect(() => { fetch("/api/market", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).then((m) => setMarket(m?.market ?? null)).catch(() => null); }, []);
   const [models, setModels] = useState<ModelInfo[]>([]);
   const [model, setModel] = useState<string | null>(params.get("model"));
   const [rep, setRep] = useState<Report | null>(null);
@@ -38,9 +88,10 @@ function Metrics() {
 
   return (
     <>
+      {market === "IN" && <IndiaMeasures />}
       <div className="header">
         <div>
-          <h1>Model metrics</h1>
+          <h1>{market === "IN" ? "How a coding model is measured (US model, for illustration)" : "Model metrics"}</h1>
           <div className="muted">
             Held-out test set: {rep.dataset.test} encounters{rep.dataset.synthetic ? " (synthetic)" : ` from ${rep.dataset.source}`}. Nothing here was tuned on these encounters.
           </div>
