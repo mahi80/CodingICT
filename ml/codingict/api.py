@@ -603,7 +603,7 @@ def review(eid: str, req: ReviewRequest, x_user_email: str | None = Header(defau
 
 class QueryRequest(BaseModel):
     issues: list[str] | None = None
-    provider: str | None = Field(default=None, pattern="^(ollama|openrouter)$")
+    provider: str | None = Field(default=None, pattern="^(ollama|openrouter|bedrock)$")
 
 
 @app.post("/encounters/{eid}/query")
@@ -631,7 +631,9 @@ def llm_settings() -> dict:
     return {"default": LLMSettings.from_env().public(),
             "ollama": LLMSettings.from_env("ollama").public(),
             "openrouter": LLMSettings.from_env("openrouter").public(),
-            "privacy": "OpenRouter sends note text to a third-party API; use Ollama to keep notes on your own servers."}
+            "bedrock": LLMSettings.from_env("bedrock").public(),
+            "privacy": "OpenRouter sends note text to a third-party API; use Ollama to keep notes on your own servers, "
+                       "or Amazon Bedrock in your own AWS account under the AWS BAA."}
 
 
 class EditCheck(BaseModel):

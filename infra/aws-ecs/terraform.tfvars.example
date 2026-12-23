@@ -1,0 +1,33 @@
+# Copy to staging.tfvars (or production.tfvars). Those files are NOT committed (.gitignore).
+# Secret values go in TF_VAR_api_secret_values / TF_VAR_web_secret_values, or in that uncommitted file.
+
+environment        = "staging"
+region             = "ap-south-1"
+alert_email        = "ops@example.com"
+monthly_budget_usd = 300
+
+# Staging may run without a domain (plain HTTP, synthetic data only). Production needs both.
+certificate_arn = ""
+public_url      = ""
+
+llm_provider     = "bedrock"
+bedrock_model_id = "" # a model or inference profile enabled in this account and region
+
+api_settings = {
+  CODINGICT_ASSURANCE_SECONDS = "3600"
+  ADMINS_CAN_CODE             = "1"
+}
+
+web_settings = {
+  AUTH_GOOGLE_ID      = ""
+  UPLOAD_WAIT_MINUTES = "30"
+}
+
+# api_secret_values = {
+#   ADMIN_EMAILS          = "..."
+#   OUTBOX_SIGNING_SECRET = "..."
+#   SMTP_PASSWORD         = "..."
+# }
+# web_secret_values = {
+#   AUTH_GOOGLE_SECRET = "..."
+# }

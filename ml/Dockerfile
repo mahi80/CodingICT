@@ -8,7 +8,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 RUN pip install --no-cache-dir torch==2.15.0 --index-url https://download.pytorch.org/whl/cpu
 COPY ml/pyproject.toml ./ml/
 COPY ml/codingict ./ml/codingict
-RUN pip install --no-cache-dir ./ml
+RUN pip install --no-cache-dir "./ml[aws]"
 # The name finder of the patient-detail shield (deid.py). A failed install leaves the shield on its patterns only.
 RUN (pip install --no-cache-dir "./ml[names]" && python -m spacy download en_core_web_sm) \
  || echo "name finder not installed; the shield uses its patterns only"

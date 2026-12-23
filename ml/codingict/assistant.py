@@ -218,7 +218,7 @@ def reply(ws, message: str, encounter_id: str | None = None) -> dict:
         return {"text": "Ask me about the review queue, an encounter, your flows, or paste a note to run.", "actions": [], "chips": CHIPS}
     intent, args = _intent(message, encounter_id)
     s = LLMSettings.from_env()
-    hosted = s.provider == "openrouter"
+    hosted = s.provider in ("openrouter", "bedrock")
 
     if intent == "unknown":
         d = _llm_route(message)
